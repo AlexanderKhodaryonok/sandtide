@@ -1,0 +1,8 @@
+{
+  "width": 24,
+  "depth": 24,
+  "height": 6,
+  "economyTickMs": 100,
+  "waterTickMs": 200,
+  "maxWaterLevel": 4
+}

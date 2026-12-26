@@ -1,0 +1,8 @@
+{
+  "0": { "name": "Air", "solid": false, "maxHp": 0, "erodible": false },
+  "1": { "name": "DrySand", "solid": true, "maxHp": 30, "erodible": true, "erosionTicks": 10 },
+  "2": { "name": "WetSand", "solid": true, "maxHp": 100, "erodible": false },
+  "3": { "name": "DriftwoodPlank", "solid": true, "maxHp": 60, "erodible": false },
+  "4": { "name": "SluiceClosed", "solid": true, "maxHp": 80, "erodible": false },
+  "5": { "name": "SluiceOpen", "solid": false, "maxHp": 80, "erodible": false }
+}

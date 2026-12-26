@@ -1,0 +1,14 @@
+{
+  "name": "@sandtide/core-sim",
+  "version": "0.1.0",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@sandtide/shared-data": "*"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "resources": [
+    "Driftwood", "Planks", "Sand", "Stone",
+    "SugarCane", "Rum", "Fish", "Rations",
+    "Coal", "Saltpeter", "Gunpowder",
+    "IronOre", "IronIngot", "Tools", "Cannonballs", "Piastres"
+  ],
+  "buildings": {
+    "Sawmill": { "cost": { "Driftwood": 4 }, "inputs": { "Driftwood": 1 }, "outputs": { "Planks": 2 }, "cycleTicks": 30 },
+    "Distillery": { "cost": { "Planks": 4 }, "inputs": { "SugarCane": 2, "Driftwood": 1 }, "outputs": { "Rum": 1 }, "cycleTicks": 40 },
+    "CoalMine": { "cost": { "Planks": 6 }, "inputs": { "Rum": 1 }, "outputs": { "Coal": 2 }, "cycleTicks": 50 },
+    "PowderMill": { "cost": { "Planks": 6, "Stone": 4 }, "inputs": { "Coal": 1, "Saltpeter": 1 }, "outputs": { "Gunpowder": 2 }, "cycleTicks": 40 },
+    "FalconetTurret": { "cost": { "Planks": 6, "IronIngot": 2 }, "ammoCapacity": 10, "ammoInputs": { "Gunpowder": 1, "Cannonballs": 1 } }
+  }
+}
