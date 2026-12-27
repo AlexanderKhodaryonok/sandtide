@@ -13,6 +13,7 @@ export * from "./economy/buildings/Warehouse";
 export * from "./economy/buildings/Sawmill";
 export * from "./economy/buildings/Distillery";
 export * from "./economy/buildings/Quarry";
+export * from "./economy/buildings/FalconetTurret";
 export * from "./economy/buildings/BuildingManager";
 export * from "./economy/logistics/DeliveryEvent";
 export * from "./economy/logistics/DeliveryRequest";

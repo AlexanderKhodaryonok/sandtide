@@ -4,6 +4,7 @@ import { RESOURCE_COUNT, ResourceType, createStartStock } from "../resources/Res
 import { Building } from "./Building";
 import { BuildRejectReason, BuildingType, getBuildingDef } from "./BuildingDef";
 import { Distillery } from "./Distillery";
+import { FalconetTurret } from "./FalconetTurret";
 import { Quarry } from "./Quarry";
 import { Sawmill } from "./Sawmill";
 import { Warehouse } from "./Warehouse";
@@ -126,6 +127,8 @@ export class BuildingManager {
         return new Distillery(id, x, y, z);
       case BuildingType.Quarry:
         return new Quarry(id, x, y, z);
+      case BuildingType.FalconetTurret:
+        return new FalconetTurret(id, x, y, z);
     }
   }
 

@@ -13,7 +13,8 @@ const TOOLS: { label: string; type: BlockType }[] = [
 const BUILDINGS: { label: string; type: BuildingType }[] = [
   { label: "Лесопилка", type: BuildingType.Sawmill },
   { label: "Винокурня", type: BuildingType.Distillery },
-  { label: "Каменоломня", type: BuildingType.Quarry }
+  { label: "Каменоломня", type: BuildingType.Quarry },
+  { label: "Фальконет", type: BuildingType.FalconetTurret }
 ];
 
 const RESOURCES: { label: string; type: ResourceType }[] = [

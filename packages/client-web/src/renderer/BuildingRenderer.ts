@@ -7,7 +7,9 @@ const STYLES: Record<number, { color: number; height: number }> = {
   [BuildingType.Warehouse]: { color: 0x0f766e, height: 1.5 },
   [BuildingType.Sawmill]: { color: 0x15803d, height: 1.25 },
   [BuildingType.Distillery]: { color: 0x9333ea, height: 1.7 },
-  [BuildingType.Quarry]: { color: 0x475569, height: 1.1 }
+  [BuildingType.Quarry]: { color: 0x475569, height: 1.1 },
+  // Used only for the placement ghost; FalconetRenderer draws the real tower.
+  [BuildingType.FalconetTurret]: { color: 0x9c8c6e, height: 1.3 }
 };
 
 /** What a gauge is filled with: the resource its buffer holds. */
@@ -102,6 +104,7 @@ export class BuildingRenderer {
   /** Puts a block on every new building and sets the gauges to how full the buffers are now. */
   public sync(buildings: readonly Building[]): void {
     for (const building of buildings) {
+      if (building.type === BuildingType.FalconetTurret) continue;
       let gauges = this.gauges.get(building.id);
       if (!gauges) {
         gauges = this.add(building);
@@ -116,8 +119,9 @@ export class BuildingRenderer {
   /** Shows where the building would go: green when it can be built there, red when it cannot. */
   public showGhost(type: BuildingType, x: number, y: number, z: number, ok: boolean): void {
     const size = getBuildingDef(type).size;
+    const offset = (size - 1) * 0.5;
     this.ghost.geometry = this.bodyGeometry(type);
-    this.ghost.position.set(x + size * 0.5, y - 0.5 + STYLES[type].height * 0.5, z + size * 0.5);
+    this.ghost.position.set(x + offset, y - 0.5 + STYLES[type].height * 0.5, z + offset);
     this.ghostMaterial.color.setHex(ok ? GHOST_OK : GHOST_BLOCKED);
     this.ghost.visible = true;
   }
@@ -135,7 +139,8 @@ export class BuildingRenderer {
     body.receiveShadow = true;
 
     const block = new THREE.Group();
-    block.position.set(building.x + def.size * 0.5, building.y - 0.5, building.z + def.size * 0.5);
+    const offset = (def.size - 1) * 0.5;
+    block.position.set(building.x + offset, building.y - 0.5, building.z + offset);
     block.add(body);
 
     const hasInput = def.inputStorage > 0;

@@ -4,6 +4,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { BuildingRenderer } from "./BuildingRenderer";
 import { CarrierRenderer, readWalkerPosition } from "./CarrierRenderer";
 import { DualGridBuilder } from "./DualGridBuilder";
+import { FalconetRenderer } from "./FalconetRenderer";
 
 // The test carrier: a capsule ~0.4 cells wide standing on the floor of its cell.
 const UNIT_RADIUS = 0.2;
@@ -28,6 +29,7 @@ export class VoxelScene {
   private readonly unitMesh: THREE.Mesh;
   private readonly goalMarker: THREE.Mesh;
   private readonly buildingRenderer: BuildingRenderer;
+  private readonly falconetRenderer: FalconetRenderer;
   private readonly carrierRenderer: CarrierRenderer;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
@@ -113,6 +115,7 @@ export class VoxelScene {
 
     this.scene.add(this.oceanPlane, this.terrainGroup, this.waterMesh, this.unitMesh, this.goalMarker);
     this.buildingRenderer = new BuildingRenderer(this.scene);
+    this.falconetRenderer = new FalconetRenderer(this.scene);
     this.carrierRenderer = new CarrierRenderer(this.scene, sim.logistics.carriers.length);
 
     window.addEventListener("resize", this.onResize);
@@ -327,6 +330,7 @@ export class VoxelScene {
     this.waterMesh.instanceMatrix.needsUpdate = true;
 
     this.buildingRenderer.sync(this.sim.buildings.getAll());
+    this.falconetRenderer.sync(this.sim.buildings.getAll());
     this.updateGhost();
     this.syncUnit();
     this.carrierRenderer.sync(this.sim.logistics.carriers, this.sim.tick, this.sim.tickProgress);

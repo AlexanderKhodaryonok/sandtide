@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import economyConfig from "../../shared-data/economy.json";
 import {
-  BlockType, BuildRejectReason, BuildingType, Distillery, Quarry, RESOURCE_COUNT,
+  BlockType, BuildRejectReason, BuildingType, Distillery, FalconetTurret, Quarry, RESOURCE_COUNT,
   ResourceType, Sawmill, SimulationEngine, VoxelGrid, Warehouse, getBuildingDef
 } from "../src";
 
@@ -56,6 +56,7 @@ describe("economy config", () => {
     const sawmill = getBuildingDef(BuildingType.Sawmill);
     const distillery = getBuildingDef(BuildingType.Distillery);
     const quarry = getBuildingDef(BuildingType.Quarry);
+    const falconet = getBuildingDef(BuildingType.FalconetTurret);
     const warehouse = getBuildingDef(BuildingType.Warehouse);
 
     expect(sawmill.size).toBe(2);
@@ -73,6 +74,12 @@ describe("economy config", () => {
     expect(Array.from(quarry.inputs)).toEqual([0, 1, 0]);
     expect(Array.from(quarry.outputs)).toEqual([0, 0, 2]);
     expect([quarry.cycleTicks, quarry.inputStorage, quarry.outputStorage]).toEqual([60, 4, 10]);
+
+    expect(falconet.size).toBe(1);
+    expect(falconet.cost[ResourceType.Planks]).toBe(12);
+    expect(Array.from(falconet.inputs)).toEqual([0, 0, 1]);
+    expect(Array.from(falconet.outputs)).toEqual([0, 0, 0]);
+    expect([falconet.cycleTicks, falconet.inputStorage, falconet.outputStorage]).toEqual([30, 5, 0]);
 
     expect([warehouse.size, warehouse.inputStorage, warehouse.outputStorage]).toEqual([2, 0, 100]);
   });
@@ -142,6 +149,28 @@ describe("buildings", () => {
     expect(distillery.takeGoods(ResourceType.Planks, 1)).toBe(false);
     expect(distillery.takeGoods(ResourceType.Rum, 1)).toBe(true);
     expect(distillery.receiveGoods(ResourceType.Planks, 1)).toBe(true);
+  });
+
+  it("holds five cannonballs in a falconet's buffer and takes nothing else", () => {
+    const falconet = new FalconetTurret(1, 10, 2, 10);
+
+    expect([falconet.getAmmoCount(), falconet.getReceiveRoom(), falconet.getInputFill()]).toEqual([0, 5, 0]);
+    expect(falconet.receiveGoods(ResourceType.Planks, 1)).toBe(false);
+    expect(falconet.receiveGoods(ResourceType.Rum, 1)).toBe(false);
+    expect(falconet.receiveGoods(ResourceType.Cannonballs, 5)).toBe(true);
+    expect(falconet.receiveGoods(ResourceType.Cannonballs, 1)).toBe(false);
+    expect([falconet.getAmmoCount(), falconet.getReceiveRoom(), falconet.getInputFill()]).toEqual([5, 0, 1]);
+    // The gun is not a supplier: its rounds are not offered to other buildings.
+    expect(falconet.getGoodsCount(ResourceType.Cannonballs)).toBe(0);
+    expect(falconet.getOutputFill()).toBe(0);
+
+    expect(falconet.takeGoods(ResourceType.Planks, 1)).toBe(false);
+    expect(falconet.takeGoods(ResourceType.Cannonballs, 2)).toBe(true);
+    expect(falconet.takeGoods(ResourceType.Cannonballs, 4)).toBe(false);
+    expect([falconet.getAmmoCount(), falconet.getReceiveRoom()]).toEqual([3, 2]);
+    expect(falconet.returnGoods(ResourceType.Rum, 1)).toBe(false);
+    expect(falconet.returnGoods(ResourceType.Cannonballs, 2)).toBe(true);
+    expect(falconet.getAmmoCount()).toBe(5);
   });
 
   it("keeps a warehouse's storage for all its resources alike", () => {

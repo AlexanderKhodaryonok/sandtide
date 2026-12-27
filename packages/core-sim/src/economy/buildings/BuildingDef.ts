@@ -5,7 +5,8 @@ export enum BuildingType {
   Warehouse = 0,
   Sawmill = 1,
   Distillery = 2,
-  Quarry = 3
+  Quarry = 3,
+  FalconetTurret = 4
 }
 
 /** Why a building cannot be put where the player asked for it. None when it can. */
