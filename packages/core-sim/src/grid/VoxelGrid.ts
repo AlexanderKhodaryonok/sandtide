@@ -1,6 +1,6 @@
 import gridConfig from "../../../shared-data/grid.json";
 import materialsConfig from "../../../shared-data/materials.json";
-import { BlockType, isSolidBlock } from "./BlockType";
+import { BlockType, isClimbableBlock, isSolidBlock } from "./BlockType";
 
 export class VoxelGrid {
   public readonly width: number = gridConfig.width;
@@ -37,6 +37,18 @@ export class VoxelGrid {
 
   public getFlatIndex(x: number, z: number): number {
     return x + z * this.width;
+  }
+
+  public getX(index: number): number {
+    return index % this.width;
+  }
+
+  public getZ(index: number): number {
+    return ((index / this.width) | 0) % this.depth;
+  }
+
+  public getY(index: number): number {
+    return (index / (this.width * this.depth)) | 0;
   }
 
   public setBlock(x: number, y: number, z: number, type: BlockType): boolean {
@@ -84,5 +96,34 @@ export class VoxelGrid {
       }
     }
     return collapsedCount;
+  }
+
+  public isStandable(x: number, y: number, z: number): boolean {
+    if (y < 1 || !this.isInBounds(x, y, z)) return false;
+    if (isSolidBlock(this.blockType[this.getIndex(x, y, z)] as BlockType)) return false;
+    return isSolidBlock(this.blockType[this.getIndex(x, y - 1, z)] as BlockType);
+  }
+
+  /**
+   * Step between two horizontally adjacent cells. Same level is always walkable;
+   * one level up or down (climb/descend) requires the block under the upper cell
+   * to be climbable. Larger height differences are never passable.
+   */
+  public canStep(
+    fromX: number, fromY: number, fromZ: number,
+    toX: number, toY: number, toZ: number
+  ): boolean {
+    const dx = toX - fromX;
+    const dy = toY - fromY;
+    const dz = toZ - fromZ;
+    if (Math.abs(dx) + Math.abs(dz) !== 1 || Math.abs(dy) > 1) return false;
+    if (!this.isStandable(fromX, fromY, fromZ) || !this.isStandable(toX, toY, toZ)) return false;
+    if (dy === 0) return true;
+
+    const upperX = dy > 0 ? toX : fromX;
+    const upperY = dy > 0 ? toY : fromY;
+    const upperZ = dy > 0 ? toZ : fromZ;
+    const support = this.blockType[this.getIndex(upperX, upperY - 1, upperZ)] as BlockType;
+    return isClimbableBlock(support);
   }
 }

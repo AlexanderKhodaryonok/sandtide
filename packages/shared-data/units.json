@@ -1,0 +1,7 @@
+{
+  "carrier": {
+    "walkSpeedCellsPerSec": 2.5,
+    "climbSpeedCellsPerSec": 1.5
+  },
+  "testUnitSpawn": { "x": 11, "y": 1, "z": 11 }
+}

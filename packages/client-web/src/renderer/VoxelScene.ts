@@ -1,7 +1,17 @@
-import { BlockType, SimulationEngine } from "@sandtide/core-sim";
+import { BlockType, GridPos, SimulationEngine } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { DualGridBuilder } from "./DualGridBuilder";
+
+// The test carrier: a capsule ~0.4 cells wide standing on the floor of its cell.
+const UNIT_RADIUS = 0.2;
+const UNIT_BODY_HEIGHT = 0.35;
+// A press that moved further than this before its release was a camera drag, not a click.
+const CLICK_SLOP_PX = 4;
+// Nudges a hit point off the face it landed on, into the free cell in front of that face.
+const FACE_NUDGE = 0.1;
+// Lifts the goal marker off the top of a block so the two do not z-fight.
+const MARKER_LIFT = 0.03;
 
 export class VoxelScene {
   private readonly scene = new THREE.Scene();
@@ -13,11 +23,17 @@ export class VoxelScene {
   private readonly gridBuilder = new DualGridBuilder();
   private readonly waterMesh: THREE.InstancedMesh;
   private readonly oceanPlane: THREE.Mesh;
+  private readonly unitMesh: THREE.Mesh;
+  private readonly goalMarker: THREE.Mesh;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
   private readonly dummy = new THREE.Object3D();
+  private readonly unitFrom = new THREE.Vector3();
+  private readonly unitTo = new THREE.Vector3();
 
   private lastSignature = "";
+  private lastUnitTick = -1;
+  private movePress: { button: number; x: number; y: number } | null = null;
 
   constructor(
     private readonly container: HTMLElement,
@@ -67,9 +83,31 @@ export class VoxelScene {
     });
     this.waterMesh = new THREE.InstancedMesh(waterGeo, waterMat, sim.grid.totalCells);
 
-    this.scene.add(this.oceanPlane, this.terrainGroup, this.waterMesh);
+    const unitGeo = new THREE.CapsuleGeometry(UNIT_RADIUS, UNIT_BODY_HEIGHT, 6, 16);
+    const unitMat = new THREE.MeshStandardMaterial({
+      color: 0xff2020,
+      emissive: 0x8a0000,
+      roughness: 0.4
+    });
+    this.unitMesh = new THREE.Mesh(unitGeo, unitMat);
+    this.unitMesh.castShadow = true;
+
+    const markerGeo = new THREE.RingGeometry(0.28, 0.44, 32);
+    markerGeo.rotateX(-Math.PI / 2);
+    const markerMat = new THREE.MeshBasicMaterial({
+      color: 0xff1744,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false
+    });
+    this.goalMarker = new THREE.Mesh(markerGeo, markerMat);
+    this.goalMarker.visible = false;
+
+    this.scene.add(this.oceanPlane, this.terrainGroup, this.waterMesh, this.unitMesh, this.goalMarker);
     window.addEventListener("resize", this.onResize);
     this.renderer.domElement.addEventListener("pointerdown", this.onPointerDown);
+    this.renderer.domElement.addEventListener("pointerup", this.onPointerUp);
+    this.renderer.domElement.addEventListener("pointercancel", this.onPointerCancel);
   }
 
   private setupLights(): void {
@@ -92,16 +130,17 @@ export class VoxelScene {
   }
 
   private onPointerDown = (e: PointerEvent): void => {
+    if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
+      // The order goes out on release (onPointerUp), so dragging with these buttons still moves the camera.
+      e.preventDefault();
+      this.movePress = { button: e.button, x: e.clientX, y: e.clientY };
+      return;
+    }
     if (e.button !== 0 && e.button !== 2) return;
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
-    this.raycaster.setFromCamera(this.pointer, this.camera);
-    const hits = this.raycaster.intersectObjects(this.hitTargets, false);
-    if (hits.length === 0 || hits[0].instanceId === undefined) return;
+    const hit = this.pickTerrain(e);
+    if (hit === null) return;
 
-    const hit = hits[0];
     const inst = hit.object as THREE.InstancedMesh;
     const mat = new THREE.Matrix4();
     inst.getMatrixAt(hit.instanceId!, mat);
@@ -122,6 +161,65 @@ export class VoxelScene {
       });
     }
   };
+
+  private onPointerUp = (e: PointerEvent): void => {
+    const press = this.movePress;
+    this.movePress = null;
+    if (press === null || e.button !== press.button) return;
+
+    const dx = e.clientX - press.x;
+    const dy = e.clientY - press.y;
+    if (dx * dx + dy * dy > CLICK_SLOP_PX * CLICK_SLOP_PX) return;
+
+    const goal = this.pickMoveGoal(e);
+    if (goal !== null) {
+      this.sim.enqueueCommand({ type: "MOVE_TEST_UNIT", x: goal.x, y: goal.y, z: goal.z });
+    }
+  };
+
+  private onPointerCancel = (): void => {
+    this.movePress = null;
+  };
+
+  /** Frontmost terrain block under the pointer, or null over the sea and the sky. */
+  private pickTerrain(e: PointerEvent): THREE.Intersection | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hits = this.raycaster.intersectObjects(this.hitTargets, false);
+    if (hits.length === 0 || hits[0].instanceId === undefined) return null;
+    return hits[0];
+  }
+
+  /**
+   * The cell a move order aims at: the free cell in front of the clicked face, or the
+   * ground below it when that cell is in the air. A face looking out over the sea or off
+   * the grid sends the unit to the top of the clicked block instead.
+   */
+  private pickMoveGoal(e: PointerEvent): GridPos | null {
+    const hit = this.pickTerrain(e);
+    if (hit === null || !hit.face) return null;
+
+    const free = hit.point.clone().addScaledVector(hit.face.normal, FACE_NUDGE);
+    const block = hit.point.clone().addScaledVector(hit.face.normal, -FACE_NUDGE);
+    const goal = this.findSurfaceBelow(Math.round(free.x), Math.round(free.y), Math.round(free.z));
+    if (goal !== null) return goal;
+    return this.findSurfaceBelow(
+      Math.round(block.x),
+      this.sim.grid.height - 1,
+      Math.round(block.z)
+    );
+  }
+
+  /** The highest cell of a column that a unit can stand in at or below y. */
+  private findSurfaceBelow(x: number, y: number, z: number): GridPos | null {
+    for (; y >= 1; y--) {
+      if (this.sim.grid.isStandable(x, y, z)) return { x, y, z };
+    }
+    return null;
+  }
 
   private computeTerrainSignature(): string {
     const bt = this.sim.grid.blockType;
@@ -165,7 +263,42 @@ export class VoxelScene {
 
     this.waterMesh.count = wCount;
     this.waterMesh.instanceMatrix.needsUpdate = true;
+
+    this.syncUnit();
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Plays sim events into the scene and puts the capsule where the sim is between its last two ticks. */
+  private syncUnit(): void {
+    for (const event of this.sim.drainEvents()) {
+      if (event.type === "TEST_UNIT_PATH_FAILED") {
+        this.goalMarker.position.set(event.x, event.y - 0.5 + MARKER_LIFT, event.z);
+        this.goalMarker.visible = true;
+      } else {
+        this.goalMarker.visible = false;
+      }
+    }
+
+    const tick = this.sim.tick;
+    if (tick !== this.lastUnitTick) {
+      this.lastUnitTick = tick;
+      this.unitFrom.copy(this.unitTo);
+      this.readUnitPosition(this.unitTo);
+      // Further than any step or fall of one cell moves it in a tick (a respawn): follow at once.
+      if (this.unitFrom.distanceToSquared(this.unitTo) > 1) this.unitFrom.copy(this.unitTo);
+    }
+    this.unitMesh.position.lerpVectors(this.unitFrom, this.unitTo, this.sim.tickProgress);
+  }
+
+  /** The unit's place inside its current step, as the centre of the capsule. */
+  private readUnitPosition(target: THREE.Vector3): void {
+    const unit = this.sim.testUnit;
+    const t = unit.stepProgress;
+    target.set(
+      unit.x + (unit.nextX - unit.x) * t,
+      unit.y + (unit.nextY - unit.y) * t - 0.5 + UNIT_RADIUS + UNIT_BODY_HEIGHT * 0.5,
+      unit.z + (unit.nextZ - unit.z) * t
+    );
   }
 
   private onResize = (): void => {
@@ -179,6 +312,8 @@ export class VoxelScene {
   public dispose(): void {
     window.removeEventListener("resize", this.onResize);
     this.renderer.domElement.removeEventListener("pointerdown", this.onPointerDown);
+    this.renderer.domElement.removeEventListener("pointerup", this.onPointerUp);
+    this.renderer.domElement.removeEventListener("pointercancel", this.onPointerCancel);
     this.renderer.domElement.remove();
     this.renderer.dispose();
   }

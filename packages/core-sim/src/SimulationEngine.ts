@@ -1,18 +1,30 @@
 import gridConfig from "../../shared-data/grid.json";
+import unitsConfig from "../../shared-data/units.json";
 import { BlockType } from "./grid/BlockType";
+import { Pathfinder } from "./grid/Pathfinder";
 import { VoxelGrid } from "./grid/VoxelGrid";
 import { SeededRandom } from "./math/SeededRandom";
+import { MoveStatus, TestUnit } from "./units/TestUnit";
 import { WaterSystem } from "./water/WaterSystem";
 
 export type SimCommand =
   | { type: "PLACE_BLOCK"; x: number; y: number; z: number; block: BlockType }
-  | { type: "TOGGLE_SLUICES" };
+  | { type: "TOGGLE_SLUICES" }
+  | { type: "MOVE_TEST_UNIT"; x: number; y: number; z: number };
+
+export type SimEvent =
+  | { type: "TEST_UNIT_MOVE_STARTED"; x: number; y: number; z: number }
+  | { type: "TEST_UNIT_ARRIVED"; x: number; y: number; z: number }
+  | { type: "TEST_UNIT_PATH_FAILED"; x: number; y: number; z: number };
 
 export class SimulationEngine {
   public readonly grid: VoxelGrid;
   public readonly water: WaterSystem;
   public readonly rng: SeededRandom;
+  public readonly testUnit: TestUnit;
 
+  private readonly pathfinder: Pathfinder;
+  private events: SimEvent[] = [];
   private tickCount = 0;
   private accumulatorMs = 0;
 
@@ -21,6 +33,8 @@ export class SimulationEngine {
     this.grid = new VoxelGrid();
     this.water = new WaterSystem(this.grid);
     this.initOrganicIsland();
+    this.pathfinder = new Pathfinder(this.grid);
+    this.testUnit = new TestUnit(this.grid, this.pathfinder, unitsConfig.testUnitSpawn);
   }
 
   private initOrganicIsland(): void {
@@ -78,7 +92,26 @@ export class SimulationEngine {
           this.grid.blockType[i] = BlockType.SluiceClosed;
         }
       }
+    } else if (cmd.type === "MOVE_TEST_UNIT") {
+      this.moveTestUnit(cmd.x, cmd.y, cmd.z);
     }
+  }
+
+  /** Events raised since the last call, oldest first. */
+  public drainEvents(): SimEvent[] {
+    const events = this.events;
+    this.events = [];
+    return events;
+  }
+
+  /** Number of the current tick: counts up by one with every step(). */
+  public get tick(): number {
+    return this.tickCount;
+  }
+
+  /** Share of the current tick that has already elapsed, 0..1: for renders that interpolate between ticks. */
+  public get tickProgress(): number {
+    return this.accumulatorMs / gridConfig.economyTickMs;
   }
 
   public update(deltaMs: number): void {
@@ -94,6 +127,28 @@ export class SimulationEngine {
     this.tickCount++;
     if (this.tickCount % 2 === 0) {
       this.water.step();
+    }
+    this.stepTestUnit();
+  }
+
+  private moveTestUnit(x: number, y: number, z: number): void {
+    const status = this.testUnit.moveTo(x, y, z);
+    if (status === MoveStatus.Rejected) {
+      this.events.push({ type: "TEST_UNIT_PATH_FAILED", x, y, z });
+    } else if (status === MoveStatus.Arrived) {
+      this.events.push({ type: "TEST_UNIT_ARRIVED", x, y, z });
+    } else {
+      this.events.push({ type: "TEST_UNIT_MOVE_STARTED", x, y, z });
+    }
+  }
+
+  private stepTestUnit(): void {
+    const unit = this.testUnit;
+    const status = unit.step(gridConfig.economyTickMs);
+    if (status === MoveStatus.Arrived) {
+      this.events.push({ type: "TEST_UNIT_ARRIVED", x: unit.x, y: unit.y, z: unit.z });
+    } else if (status === MoveStatus.Blocked) {
+      this.events.push({ type: "TEST_UNIT_PATH_FAILED", x: unit.goalX, y: unit.goalY, z: unit.goalZ });
     }
   }
 }
