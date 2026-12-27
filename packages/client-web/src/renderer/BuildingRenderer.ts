@@ -18,7 +18,7 @@ const MODEL_FACTORIES: Partial<Record<BuildingType, () => BuildingModel>> = {
 /** Bounding-box heights of the buildings drawn by their own renderers, for their ghost only. */
 const GHOST_BOX_HEIGHTS: Partial<Record<BuildingType, number>> = {
   [BuildingType.TownHall]: 1.5,
-  [BuildingType.FalconetTurret]: 1.3
+  [BuildingType.FalconetTurret]: 2.6
 };
 
 const GHOST_OPACITY = 0.55;

@@ -76,7 +76,7 @@ describe("economy config", () => {
     expect(Array.from(quarry.outputs)).toEqual([0, 0, 2]);
     expect([quarry.cycleTicks, quarry.inputStorage, quarry.outputStorage]).toEqual([60, 4, 10]);
 
-    expect(falconet.size).toBe(1);
+    expect(falconet.size).toBe(2);
     expect(falconet.cost[ResourceType.Planks]).toBe(12);
     expect(Array.from(falconet.inputs)).toEqual([0, 0, 1]);
     expect(Array.from(falconet.outputs)).toEqual([0, 0, 0]);

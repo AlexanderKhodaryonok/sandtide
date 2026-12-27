@@ -154,7 +154,7 @@ describe("siege phases and town hall", () => {
     expect(sim.grid.setBlock(19, 2, 19, BlockType.WetSand)).toBe(false);
     expect(sim.grid.setBlock(19, 0, 19, BlockType.Air)).toBe(false);
     expect(sim.canBuild(BuildingType.FalconetTurret, 19, 1, 19)).not.toBe(BuildRejectReason.None);
-    expect(sim.canBuild(BuildingType.FalconetTurret, 17, 1, 19)).toBe(BuildRejectReason.None);
+    expect(sim.canBuild(BuildingType.FalconetTurret, 16, 1, 19)).toBe(BuildRejectReason.None);
   });
 
   it("starts wave 1 immediately on START_ASSAULT and ignores repeat orders in combat", () => {

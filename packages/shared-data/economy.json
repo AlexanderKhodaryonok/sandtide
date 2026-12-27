@@ -6,6 +6,6 @@
     "Sawmill": { "size": 2, "cost": { "Planks": 6 }, "cycleTicks": 40, "inputStorage": 0, "outputStorage": 8, "inputs": {}, "outputs": { "Planks": 1 } },
     "Distillery": { "size": 2, "cost": { "Planks": 8 }, "cycleTicks": 50, "inputStorage": 6, "outputStorage": 6, "inputs": { "Planks": 1 }, "outputs": { "Rum": 1 } },
     "Quarry": { "size": 2, "cost": { "Planks": 10 }, "cycleTicks": 60, "inputStorage": 4, "outputStorage": 10, "inputs": { "Rum": 1 }, "outputs": { "Cannonballs": 2 } },
-    "FalconetTurret": { "size": 1, "cost": { "Planks": 12 }, "cycleTicks": 30, "inputStorage": 5, "outputStorage": 0, "inputs": { "Cannonballs": 1 }, "outputs": {} }
+    "FalconetTurret": { "size": 2, "cost": { "Planks": 12 }, "cycleTicks": 30, "inputStorage": 5, "outputStorage": 0, "inputs": { "Cannonballs": 1 }, "outputs": {} }
   }
 }

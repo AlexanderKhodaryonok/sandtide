@@ -40,25 +40,35 @@ function flatWorld(): { grid: VoxelGrid; buildings: BuildingManager; logistics: 
 }
 
 describe("falconet turret", () => {
-  it("takes one cell on a solid block, on the ground or on a wall, and charges twelve planks", () => {
+  it("takes a 2×2 footprint on solid ground or on a wall, and charges twelve planks", () => {
     const sim = new SimulationEngine();
     placeWarehouse(sim);
 
     const onGround = buildTurret(sim, 37, 1, 46);
     expect(sim.buildings.getStock(ResourceType.Planks)).toBe(13);
-    expect(sim.grid.buildingId[sim.grid.getIndex(37, 1, 46)]).toBe(onGround.id);
-    expect(sim.grid.buildingId[sim.grid.getIndex(37, 2, 46)]).toBe(onGround.id);
+    for (let dz = 0; dz < 2; dz++) {
+      for (let dx = 0; dx < 2; dx++) {
+        expect(sim.grid.buildingId[sim.grid.getIndex(37 + dx, 1, 46 + dz)]).toBe(onGround.id);
+        expect(sim.grid.buildingId[sim.grid.getIndex(37 + dx, 2, 46 + dz)]).toBe(onGround.id);
+      }
+    }
+    // A second tower may not overlap the four-cell footprint.
+    expect(buildReason(sim, 38, 1, 46)).toBe(BuildRejectReason.Obstructed);
 
-    expect(sim.grid.setBlock(38, 1, 46, BlockType.WetSand)).toBe(true);
-    const onWall = buildTurret(sim, 38, 2, 46);
-    expect([onWall.x, onWall.y, onWall.z]).toEqual([38, 2, 46]);
+    for (let dz = 0; dz < 2; dz++) {
+      for (let dx = 0; dx < 2; dx++) {
+        expect(sim.grid.setBlock(37 + dx, 1, 44 + dz, BlockType.WetSand)).toBe(true);
+      }
+    }
+    const onWall = buildTurret(sim, 37, 2, 44);
+    expect([onWall.x, onWall.y, onWall.z]).toEqual([37, 2, 44]);
     expect(sim.buildings.getStock(ResourceType.Planks)).toBe(1);
-    expect(sim.grid.isCellVacant(38, 2, 46)).toBe(false);
-    expect(sim.grid.setBlock(38, 1, 46, BlockType.Air)).toBe(false);
-    expect(sim.canBuild(BuildingType.FalconetTurret, 38, 2, 46)).toBe(BuildRejectReason.Obstructed);
+    expect(sim.grid.isCellVacant(38, 2, 45)).toBe(false);
+    expect(sim.grid.setBlock(38, 1, 45, BlockType.Air)).toBe(false);
+    expect(sim.canBuild(BuildingType.FalconetTurret, 37, 2, 44)).toBe(BuildRejectReason.Obstructed);
   });
 
-  it("refuses a cell below ground, off the grid, without support, or without the planks to pay for it", () => {
+  it("refuses a footprint below ground, off the grid, without support, or without the planks to pay for it", () => {
     const sim = new SimulationEngine();
     placeWarehouse(sim);
 
@@ -68,16 +78,20 @@ describe("falconet turret", () => {
     expect(buildReason(sim, 34, 1, 46)).toBe(BuildRejectReason.Obstructed);
 
     buildTurret(sim, 37, 1, 46);
-    buildTurret(sim, 38, 1, 46);
+    buildTurret(sim, 37, 1, 49);
     expect(sim.buildings.getStock(ResourceType.Planks)).toBe(1);
-    expect(buildReason(sim, 37, 1, 49)).toBe(BuildRejectReason.NotEnoughResources);
+    expect(buildReason(sim, 41, 1, 46)).toBe(BuildRejectReason.NotEnoughResources);
     expect(sim.buildings.count).toBe(3);
   });
 
   it("keeps its five cannonballs until carriers can climb up to a wall-top gun", () => {
     const sim = new SimulationEngine();
     placeWarehouse(sim);
-    expect(sim.grid.setBlock(37, 1, 46, BlockType.WetSand)).toBe(true);
+    for (let dz = 0; dz < 2; dz++) {
+      for (let dx = 0; dx < 2; dx++) {
+        expect(sim.grid.setBlock(37 + dx, 1, 46 + dz, BlockType.WetSand)).toBe(true);
+      }
+    }
     const turret = buildTurret(sim, 37, 2, 46);
 
     // The wall stands alone, so the gun has no access cell at its level: orders wait.
@@ -131,7 +145,7 @@ describe("falconet turret", () => {
     const turret = buildings.place(BuildingType.FalconetTurret, 30, 1, 46) as FalconetTurret;
     expect([quarry, turret].every((b) => b !== null)).toBe(true);
     // Trails reach the quarry on the warehouse's east side and the turret on its west.
-    for (const [x, z] of [[36, 46], [31, 46], [32, 46], [33, 46]]) {
+    for (const [x, z] of [[36, 46], [32, 46], [33, 46]]) {
       expect(grid.setTrail(x, 1, z, true)).toBe(true);
     }
     // Take the rum away so the quarry stays idle: the only quarry rounds are the two put by hand.

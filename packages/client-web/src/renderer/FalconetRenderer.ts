@@ -2,13 +2,17 @@ import { Building, BuildingType } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
-// A falconet on a small stone bastion tower: a tapering shaft with a flared
-// corbel, a battlemented top deck and the gun peeking through the embrasure
-// facing +Z. The floor of the footprint is y = 0, so it rests on the block
-// under the tower.
+// A falconet on a stone bastion tower: a tapering shaft with a flared corbel,
+// a battlemented top deck and the gun peeking through the embrasure facing +Z.
+// The tower is modelled on a 1×1 base and scaled to fill its 2×2 (four-cell)
+// footprint at twice the height; the gun itself keeps its original size.
+// The floor of the footprint is y = 0, so it rests on the block under the tower.
 const ELEVATION = 0.17; // barrel tilt up, radians
 const GUN_SCALE = 0.8;
-const DECK_Y = 1.16; // top of the tower platform, where the gun stands
+const TOWER_SCALE = 2; // 2×2-cell base and double height
+const TOWER_DECK_Y = 1.16; // top of the unscaled tower platform
+const DECK_Y = TOWER_DECK_Y * TOWER_SCALE; // top of the enlarged platform, where the gun stands
+const GUN_Z = 0.44; // gun stands at the front embrasure of the wider deck
 const CHARGE_SPHERES = 5;
 
 const STONE = new THREE.MeshStandardMaterial({ color: 0xb7a683, roughness: 0.9 });
@@ -83,29 +87,35 @@ export class FalconetRenderer {
       building.z + (size - 1) * 0.5
     );
 
+    // The tower structure is built at 1× scale and doubled as a whole to fill the
+    // 2×2 footprint and stand twice as tall; the gun below is added unscaled.
+    const tower = new THREE.Group();
+    tower.scale.setScalar(TOWER_SCALE);
+    root.add(tower);
+
     // Stone tower: plinth, tapering shaft with a dark band, flared corbel, platform.
-    this.part(root, PLINTH_GEO, STONE_DARK, 0, 0.08, 0);
-    this.part(root, SHAFT_GEO, STONE, 0, 0.55, 0);
-    this.part(root, BAND_GEO, STONE_DARK, 0, 0.55, 0);
-    this.part(root, CORBEL_GEO, STONE_DARK, 0, 1.02, 0);
-    this.part(root, PLATFORM_GEO, STONE, 0, 1.13, 0);
+    this.part(tower, PLINTH_GEO, STONE_DARK, 0, 0.08, 0);
+    this.part(tower, SHAFT_GEO, STONE, 0, 0.55, 0);
+    this.part(tower, BAND_GEO, STONE_DARK, 0, 0.55, 0);
+    this.part(tower, CORBEL_GEO, STONE_DARK, 0, 1.02, 0);
+    this.part(tower, PLATFORM_GEO, STONE, 0, 1.13, 0);
 
     // Battlements around the platform; the +Z slot is left open as an embrasure.
     for (let i = 1; i < 8; i++) {
       const angle = (i * Math.PI) / 4;
       this.part(
-        root, MERLON_GEO, STONE,
-        Math.sin(angle) * 0.38, DECK_Y + 0.085, Math.cos(angle) * 0.38,
+        tower, MERLON_GEO, STONE,
+        Math.sin(angle) * 0.38, TOWER_DECK_Y + 0.085, Math.cos(angle) * 0.38,
         0, angle, 0
       );
     }
 
     // Arrow slit on the front face of the shaft.
-    this.part(root, SLIT_GEO, SLIT, 0, 0.58, 0.382);
+    this.part(tower, SLIT_GEO, SLIT, 0, 0.58, 0.382);
 
-    // Gun on the platform, aimed out through the embrasure.
+    // Gun on the platform, aimed out through the embrasure, in its original size.
     const gun = new THREE.Group();
-    gun.position.set(0, DECK_Y, 0.10);
+    gun.position.set(0, DECK_Y, GUN_Z);
     gun.scale.setScalar(GUN_SCALE);
     root.add(gun);
     this.part(gun, BED_GEO, WOOD, 0, 0.225, 0);
@@ -129,10 +139,10 @@ export class FalconetRenderer {
     this.part(gun, TRUNNION_GEO, IRON_DARK, 0, 0.45, -0.06, 0, 0, Math.PI / 2);
 
     // Charge indicator: black balls in a rack on the tower's right side, bottom up.
-    this.part(root, RACK_GEO, WOOD_DARK, 0.415, 0.58, 0);
+    this.part(tower, RACK_GEO, WOOD_DARK, 0.415, 0.58, 0);
     const balls: THREE.Mesh[] = [];
     for (let i = 0; i < CHARGE_SPHERES; i++) {
-      const ball = this.part(root, BALL_GEO, BALL, 0.452, 0.37 + i * 0.092, 0);
+      const ball = this.part(tower, BALL_GEO, BALL, 0.452, 0.37 + i * 0.092, 0);
       ball.visible = false;
       balls.push(ball);
     }
