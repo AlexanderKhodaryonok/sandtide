@@ -1,11 +1,13 @@
 import { PropType, VoxelGrid } from "@sandtide/core-sim";
+import terrainConfig from "../../../shared-data/terrain.json";
 import { SimplexNoise2D, ridgedMultifractal, valueNoise2D } from "./MountainNoise";
 
 export const MOUNTAIN_SAMPLES_PER_CELL = 4;
 export const MOUNTAIN_STEP = 1 / MOUNTAIN_SAMPLES_PER_CELL;
 
-// Reference-style rock massifs: every logical CliffRock cluster is blown up
-// three times wider (away from the central canyon) and three times taller.
+// A small mesh margin beyond the protected tree border lets the rim tuck under
+// the smoothed ground while the rendered cliff massifs keep their large x3 scale.
+const MOUNTAIN_APRON_CELLS = terrainConfig.mountain.treeBufferCells;
 const ROCK_VISUAL_SCALE = 3;
 const MIN_SCALED_COMPONENT_CELLS = 50;
 const EDGE_BLEND_WIDTH = 0.75;
@@ -31,6 +33,14 @@ const FLUTE_AMPLITUDE = 5.0;
 const FLUTE_BROAD_AMPLITUDE = 2.2;
 const FLUTE_WARP_FREQ = 0.023;
 const FLUTE_DEPTH_FREQ = 0.031;
+
+// Warping the whole coordinate field before the ridged pass bends long rock ribs
+// from summit to foot instead of leaving straight radial spokes.
+const RIDGE_WARP_FREQ = 0.041;
+const RIDGE_WARP_AMPLITUDE = 6.4;
+// The rim is tucked this far under the smoothed ground so the grass/sand mesh,
+// not a coplanar sheet, hides the outer edge of the mountain.
+const SKIRT_TUCK = 0.14;
 
 const SLOPE_DETAIL_AMPLITUDE = 0.085;
 
@@ -132,10 +142,15 @@ function chamferDistance(
   }
 }
 
+export interface MountainSample {
+  height: number;
+  normalY: number;
+}
+
 /**
- * Visual rock field at 0.25-cell resolution. Logical CliffRock components are
- * rescaled x3 away from the centre of the island and x3 vertically, then shaped
- * into broad rounded massifs with radial erosion flutes and ridge creases.
+ * Visual rock field at 0.25-cell resolution. Logical CliffRock clusters are
+ * blown up x3 away from the central canyon and x3 vertically, then shaped into
+ * broad massifs with domain-warped radial folds and ridge creases.
  */
 export class MountainHeightField {
   private constructor(
@@ -152,6 +167,10 @@ export class MountainHeightField {
     public readonly oreRatio: Float32Array,
     public readonly used: Uint8Array,
     public readonly cellActive: Uint8Array,
+    /** 0 = meadow/grass floor, 1 = sand floor, interpolated from the nearest open ground. */
+    public readonly groundSand: Float32Array,
+    /** How much of the node sits over logical SlopeRock/CliffRock rather than open soil. */
+    public readonly rockBase: Float32Array,
     public readonly maxHeight: number
   ) {}
 
@@ -159,12 +178,14 @@ export class MountainHeightField {
     grid: VoxelGrid,
     topType: Uint8Array,
     topY: Int16Array,
-    groundTopY: Int16Array
+    groundTopY: Int16Array,
+    groundSandCells: Float32Array
   ): MountainHeightField | null {
     const W = grid.width;
     const D = grid.depth;
     const H = grid.height;
     const total = W * D;
+
     const centerX = W * 0.5 - 0.5;
 
     // Label the original CliffRock clusters and choose how far each one expands.
@@ -286,7 +307,8 @@ export class MountainHeightField {
     }
 
     // Remap the large CliffRock clusters three times outward from the central
-    // canyon, keeping the playable centre corridor open.
+    // canyon. This restores the broad, dramatic massifs while the margin below
+    // keeps the rim tucked under the surrounding ground.
     const visualCliff = new Uint8Array(total);
     for (let ci = 1; ci < comps.length; ci++) {
       const comp = comps[ci];
@@ -308,17 +330,46 @@ export class MountainHeightField {
       }
     }
 
-    const visualType = new Uint8Array(total);
+    const renderMask = new Uint8Array(total);
+    const renderComp = new Uint8Array(total);
+    const seededMask = new Uint8Array(total);
+    for (let i = 0; i < total; i++) {
+      if (visualCliff[i] !== 0) {
+        seededMask[i] = 1;
+        renderMask[i] = 1;
+        renderComp[i] = visualCliff[i];
+      } else if (topType[i] !== 0) {
+        seededMask[i] = 1;
+        renderMask[i] = 1;
+      }
+    }
+    const apron = Math.max(0, MOUNTAIN_APRON_CELLS);
+    for (let z = 0; z < D; z++) {
+      for (let x = 0; x < W; x++) {
+        const flat = z * W + x;
+        if (seededMask[flat] === 0) continue;
+        const compId = renderComp[flat];
+        for (let dz = -apron; dz <= apron; dz++) {
+          const nz = z + dz;
+          if (nz < 0 || nz >= D) continue;
+          for (let dx = -apron; dx <= apron; dx++) {
+            const nx = x + dx;
+            if (nx < 0 || nx >= W) continue;
+            const nf = nz * W + nx;
+            renderMask[nf] = 1;
+            if (compId !== 0 && renderComp[nf] === 0) renderComp[nf] = compId;
+          }
+        }
+      }
+    }
+
     let minX = W;
     let maxX = -1;
     let minZ = D;
     let maxZ = -1;
     for (let z = 0; z < D; z++) {
       for (let x = 0; x < W; x++) {
-        const flat = z * W + x;
-        const type = visualCliff[flat] !== 0 ? 2 : topType[flat] !== 0 ? 1 : 0;
-        visualType[flat] = type;
-        if (type === 0) continue;
+        if (renderMask[z * W + x] === 0) continue;
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (z < minZ) minZ = z;
@@ -341,6 +392,7 @@ export class MountainHeightField {
     const cellComp = new Uint8Array(coarseCount);
     const cellBase = new Float32Array(coarseCount);
     const groundRef = new Float32Array(coarseCount).fill(NO_GROUND);
+    const groundKindRef = new Float32Array(coarseCount).fill(NO_GROUND);
     const oreCell = new Uint8Array(coarseCount);
 
     for (let lz = 0; lz < ch; lz++) {
@@ -350,14 +402,15 @@ export class MountainHeightField {
         const local = lz * cw + lx;
         if (gx < 0 || gx >= W || gz < 0 || gz >= D) {
           groundRef[local] = -0.5;
+          groundKindRef[local] = 0;
           cellBase[local] = -0.5;
           continue;
         }
         const flat = gz * W + gx;
         const type = topType[flat];
         origType[local] = type;
-        cellRock[local] = visualType[flat] !== 0 ? 1 : 0;
-        cellComp[local] = visualCliff[flat];
+        cellRock[local] = renderMask[flat];
+        cellComp[local] = renderComp[flat];
         if (type !== 0) {
           const top = topY[flat];
           cellBase[local] = top + 0.5;
@@ -368,6 +421,7 @@ export class MountainHeightField {
         } else {
           const ground = groundTopY[flat] >= 0 ? groundTopY[flat] + 0.5 : -0.5;
           groundRef[local] = ground;
+          groundKindRef[local] = groundSandCells[flat];
           cellBase[local] = ground;
         }
       }
@@ -384,12 +438,14 @@ export class MountainHeightField {
     while (head < tail) {
       const cur = groundQueue[head++];
       const value = groundRef[cur];
+      const kind = groundKindRef[cur];
       const cx = cur % cw;
       const cz = (cur / cw) | 0;
       if (cx > 0) {
         const n = cur - 1;
         if (groundRef[n] === NO_GROUND) {
           groundRef[n] = value;
+          groundKindRef[n] = kind;
           groundQueue[tail++] = n;
         }
       }
@@ -397,6 +453,7 @@ export class MountainHeightField {
         const n = cur + 1;
         if (groundRef[n] === NO_GROUND) {
           groundRef[n] = value;
+          groundKindRef[n] = kind;
           groundQueue[tail++] = n;
         }
       }
@@ -404,6 +461,7 @@ export class MountainHeightField {
         const n = cur - cw;
         if (groundRef[n] === NO_GROUND) {
           groundRef[n] = value;
+          groundKindRef[n] = kind;
           groundQueue[tail++] = n;
         }
       }
@@ -411,12 +469,14 @@ export class MountainHeightField {
         const n = cur + cw;
         if (groundRef[n] === NO_GROUND) {
           groundRef[n] = value;
+          groundKindRef[n] = kind;
           groundQueue[tail++] = n;
         }
       }
     }
     for (let i = 0; i < coarseCount; i++) {
       if (groundRef[i] === NO_GROUND) groundRef[i] = 0.5;
+      if (groundKindRef[i] === NO_GROUND) groundKindRef[i] = 0;
     }
 
     let relaxedBase = cellBase;
@@ -563,6 +623,8 @@ export class MountainHeightField {
     }
 
     const heights = new Float32Array(nodeCount);
+    const groundSand = new Float32Array(nodeCount);
+    const rockBase = new Float32Array(nodeCount);
     const ridgeNoise = new SimplexNoise2D(MOUNTAIN_SEED + 301);
     let maxHeight = -Infinity;
     for (let iz = 0; iz < rows; iz++) {
@@ -617,8 +679,21 @@ export class MountainHeightField {
               groundRef[c10] * w10 +
               groundRef[c01] * w01 +
               groundRef[c11] * w11;
+        const sandMix = clamp01(
+          groundKindRef[c00] * w00 +
+          groundKindRef[c10] * w10 +
+          groundKindRef[c01] * w01 +
+          groundKindRef[c11] * w11
+        );
 
         const idx = iz * cols + ix;
+        groundSand[idx] = sandMix;
+        let rockWeight = 0;
+        if (origType[c00] !== 0) rockWeight += w00;
+        if (origType[c10] !== 0) rockWeight += w10;
+        if (origType[c01] !== 0) rockWeight += w01;
+        if (origType[c11] !== 0) rockWeight += w11;
+        rockBase[idx] = rockWeight;
         let mountain = base;
         const comp = compAt[idx];
         if (comp !== 0) {
@@ -626,6 +701,12 @@ export class MountainHeightField {
           const dCliff = cliffDist[idx];
           const edgeMask = smoothstep(0, FOOTPRINT_EDGE_FADE, dCliff);
           const detailMask = smoothstep(0, CLIFF_DETAIL_MASK_RADIUS, dCliff);
+          const warpX =
+            (valueNoise2D(wx * RIDGE_WARP_FREQ + 13.7, wz * RIDGE_WARP_FREQ - 6.2, MOUNTAIN_SEED + 91) - 0.5) *
+            RIDGE_WARP_AMPLITUDE;
+          const warpZ =
+            (valueNoise2D(wx * RIDGE_WARP_FREQ - 8.4, wz * RIDGE_WARP_FREQ + 12.6, MOUNTAIN_SEED + 92) - 0.5) *
+            RIDGE_WARP_AMPLITUDE;
           const peaks = compPeaks[comp];
           let peakRelief = 0;
           let fluteAccum = 0;
@@ -642,18 +723,19 @@ export class MountainHeightField {
             if (detailMask > 0) {
               const band = smoothstep(0.05, 0.16, q) * (1 - smoothstep(0.82, 0.98, q)) * detailMask;
               if (band > 0) {
-                const angle = Math.atan2(dz, dx);
+                // The polar angle uses warped coordinates so folds snake downhill.
+                const angle = Math.atan2(dz + warpZ * 0.7, dx + warpX * 0.7);
                 const warp =
                   (valueNoise2D(wx * FLUTE_WARP_FREQ + 11.3, wz * FLUTE_WARP_FREQ - 4.7, MOUNTAIN_SEED + 81) - 0.5) * 1.4;
                 const warp2 =
                   (valueNoise2D(wx * 0.016 - 7.1, wz * 0.016 + 3.9, MOUNTAIN_SEED + 82) - 0.5) * 1.2;
                 const k = pk.fluteK;
                 const k2 = Math.max(2, Math.round(k * 0.5));
-                const grooves = 1 - Math.abs(Math.sin((angle + warp) * k + warp2));
-                const broad = 1 - Math.abs(Math.sin(angle * k2 - warp2 * 1.7));
+                const grooves = Math.pow(1 - Math.abs(Math.sin((angle + warp) * k + warp2)), 1.3);
+                const broad = Math.pow(1 - Math.abs(Math.sin(angle * k2 - warp2 * 1.7)), 1.12);
                 const weight = peakHeight * band;
                 fluteAccum +=
-                  ((grooves - 0.62) * FLUTE_AMPLITUDE + (broad - 0.62) * FLUTE_BROAD_AMPLITUDE) * weight;
+                  ((grooves - 0.56) * FLUTE_AMPLITUDE + (broad - 0.58) * FLUTE_BROAD_AMPLITUDE) * weight;
                 fluteWeight += weight;
               }
             }
@@ -662,8 +744,8 @@ export class MountainHeightField {
           if (detailMask > 0) {
             const ridge = ridgedMultifractal(
               ridgeNoise,
-              wx,
-              wz,
+              wx + warpX,
+              wz + warpZ,
               RIDGE_OCTAVES,
               RIDGE_BASE_FREQUENCY,
               RIDGE_LACUNARITY,
@@ -692,7 +774,7 @@ export class MountainHeightField {
           mountain = MAX_MOUNTAIN_Y + (mountain - MAX_MOUNTAIN_Y) * HEIGHT_SOFT_CEILING;
         }
         const edge = smoothstep(0, EDGE_BLEND_WIDTH, rockDist[idx]);
-        const h = ground + (mountain - ground) * edge;
+        const h = ground + (mountain - ground) * edge - (1 - edge) * SKIRT_TUCK;
         heights[idx] = h;
         if (used[idx] === 1 && h > maxHeight) maxHeight = h;
       }
@@ -722,8 +804,61 @@ export class MountainHeightField {
       oreRatio,
       used,
       cellActive,
+      groundSand,
+      rockBase,
       maxHeight
     );
+  }
+
+  /** True when a rendered rock quad covers this world point. */
+  public covers(wx: number, wz: number): boolean {
+    const fx = (wx - this.originX) / MOUNTAIN_STEP;
+    const fz = (wz - this.originZ) / MOUNTAIN_STEP;
+    if (fx < 0 || fz < 0 || fx > this.cols - 1 || fz > this.rows - 1) return false;
+    let qx = Math.floor(fx);
+    let qz = Math.floor(fz);
+    if (qx >= this.cols - 1) qx = this.cols - 2;
+    if (qz >= this.rows - 1) qz = this.rows - 2;
+    const cx = (qx / MOUNTAIN_SAMPLES_PER_CELL) | 0;
+    const cz = (qz / MOUNTAIN_SAMPLES_PER_CELL) | 0;
+    return this.cellActive[cz * this.cellsX + cx] !== 0;
+  }
+
+  /**
+   * Height and slope of the rendered surface triangle at a world point. Uses the
+   * same diagonal split as buildTerrainIndices, so props sit exactly on the mesh.
+   */
+  public sampleSurface(wx: number, wz: number, out: MountainSample): boolean {
+    if (!this.covers(wx, wz)) return false;
+    const fx = (wx - this.originX) / MOUNTAIN_STEP;
+    const fz = (wz - this.originZ) / MOUNTAIN_STEP;
+    let i = Math.floor(fx);
+    let j = Math.floor(fz);
+    if (i >= this.cols - 1) i = this.cols - 2;
+    if (j >= this.rows - 1) j = this.rows - 2;
+    const u = clamp01(fx - i);
+    const v = clamp01(fz - j);
+    const row0 = j * this.cols;
+    const row1 = row0 + this.cols;
+    const y00 = this.heights[row0 + i];
+    const y10 = this.heights[row0 + i + 1];
+    const y01 = this.heights[row1 + i];
+    const y11 = this.heights[row1 + i + 1];
+    let height: number;
+    let dhdx: number;
+    let dhdz: number;
+    if (v <= u) {
+      height = y00 + (y10 - y00) * u + (y11 - y10) * v;
+      dhdx = (y10 - y00) * MOUNTAIN_SAMPLES_PER_CELL;
+      dhdz = (y11 - y10) * MOUNTAIN_SAMPLES_PER_CELL;
+    } else {
+      height = y00 + (y01 - y00) * v + (y11 - y01) * u;
+      dhdx = (y11 - y01) * MOUNTAIN_SAMPLES_PER_CELL;
+      dhdz = (y01 - y00) * MOUNTAIN_SAMPLES_PER_CELL;
+    }
+    out.height = height;
+    out.normalY = 1 / Math.sqrt(1 + dhdx * dhdx + dhdz * dhdz);
+    return true;
   }
 
   /** Height of the rendered mountain triangles at a world position, or NaN outside. */

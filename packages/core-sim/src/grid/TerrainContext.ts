@@ -25,6 +25,8 @@ export interface GenerationContext {
   readonly used: Uint8Array;
   /** Flat cells reserved for paths (canyons) where no props may grow. */
   readonly reserved: Uint8Array;
+  /** Flat cells next to mountain rock where tall vegetation must not grow. */
+  readonly mountainBuffer: Uint8Array;
   /** Flat cells flattened to grove ground so units and squads always have a clear spawn. */
   readonly clearing: Uint8Array;
   readonly coastDistance: Int16Array;
@@ -59,6 +61,7 @@ export function createGenerationContext(
     radius,
     used: new Uint8Array(grid.width * grid.depth),
     reserved: new Uint8Array(grid.width * grid.depth),
+    mountainBuffer: new Uint8Array(grid.width * grid.depth),
     clearing: new Uint8Array(grid.width * grid.depth),
     coastDistance: computeCoastDistance(grid),
     exclusions

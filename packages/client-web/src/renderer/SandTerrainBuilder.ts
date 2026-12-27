@@ -1,5 +1,6 @@
 import { BlockType, isSlopeOrCliffBlock, isSolidBlock, VoxelGrid } from "@sandtide/core-sim";
 import * as THREE from "three";
+import type { SurfaceProbe } from "./SurfaceProbe";
 
 // Heightfield sand mesher: every column's top is bevelled with a rounded shoulder inside
 // its footprint, coastlines erode smoothly into the sea, and height steps become steep
@@ -147,6 +148,8 @@ export class SandTerrainBuilder {
   private readonly normal: THREE.CanvasTexture;
   private sandMesh: THREE.Mesh | null = null;
   private heightField: Float32Array | null = null;
+  private fieldActive: Uint8Array | null = null;
+  private readonly sampleScratch: SurfaceProbe = { height: 0, normalY: 1, rock: false };
   private fieldSx = 0;
   private fieldSz = 0;
   private fieldN = MAX_SAMPLES;
@@ -566,6 +569,7 @@ export class SandTerrainBuilder {
     geo.computeBoundingSphere();
     this.setMeshGeometry(this.sandMesh, geo);
     this.heightField = F;
+    this.fieldActive = quadFlags;
     this.fieldSx = sx;
     this.fieldSz = sz;
     this.fieldX0 = wx0;
@@ -573,32 +577,63 @@ export class SandTerrainBuilder {
   }
 
   /**
+   * Height and slope of the rendered sand/sod triangle at a world position.
+   * Uses the same diagonal split as the mesh indices.
+   */
+  public sampleSurface(wx: number, wz: number, out: SurfaceProbe): boolean {
+    const field = this.heightField;
+    const active = this.fieldActive;
+    if (field === null || active === null) return false;
+    const fx = (wx - this.fieldX0) * this.fieldN;
+    const fz = (wz - this.fieldZ0) * this.fieldN;
+    if (fx < 0 || fz < 0 || fx > this.fieldSx - 1 || fz > this.fieldSz - 1) {
+      return false;
+    }
+    let i0 = Math.floor(fx);
+    let j0 = Math.floor(fz);
+    if (i0 >= this.fieldSx - 1) i0 = this.fieldSx - 2;
+    if (j0 >= this.fieldSz - 1) j0 = this.fieldSz - 2;
+    if (active[j0 * (this.fieldSx - 1) + i0] !== 1) return false;
+    const tx = Math.max(0, Math.min(1, fx - i0));
+    const tz = Math.max(0, Math.min(1, fz - j0));
+    const row0 = j0 * this.fieldSx;
+    const row1 = row0 + this.fieldSx;
+    const y00 = field[row0 + i0];
+    const y10 = field[row0 + i0 + 1];
+    const y01 = field[row1 + i0];
+    const y11 = field[row1 + i0 + 1];
+    if (y00 < -50 || y10 < -50 || y01 < -50 || y11 < -50) return false;
+    let height: number;
+    let dhdx: number;
+    let dhdz: number;
+    if (tz <= tx) {
+      height = y00 + (y10 - y00) * tx + (y11 - y10) * tz;
+      dhdx = (y10 - y00) * this.fieldN;
+      dhdz = (y11 - y10) * this.fieldN;
+    } else {
+      height = y00 + (y01 - y00) * tz + (y11 - y01) * tx;
+      dhdx = (y11 - y01) * this.fieldN;
+      dhdz = (y01 - y00) * this.fieldN;
+    }
+    out.height = height;
+    out.normalY = 1 / Math.sqrt(1 + dhdx * dhdx + dhdz * dhdz);
+    out.rock = false;
+    return true;
+  }
+
+  /**
    * Height of the rendered sand surface at a world position, or NaN when no sand
    * mesh covers it. Uses the same smoothed heightfield the terrain mesh was built from.
    */
   public sampleHeight(wx: number, wz: number): number {
-    const field = this.heightField;
-    if (field === null) return NaN;
-    const fx = (wx - this.fieldX0) * this.fieldN;
-    const fz = (wz - this.fieldZ0) * this.fieldN;
-    if (fx < 0 || fz < 0 || fx > this.fieldSx - 1 || fz > this.fieldSz - 1) return NaN;
-
-    const i0 = Math.floor(fx);
-    const j0 = Math.floor(fz);
-    const i1 = Math.min(i0 + 1, this.fieldSx - 1);
-    const j1 = Math.min(j0 + 1, this.fieldSz - 1);
-    const tx = fx - i0;
-    const tz = fz - j0;
-    const a = field[j0 * this.fieldSx + i0];
-    const b = field[j0 * this.fieldSx + i1];
-    const c = field[j1 * this.fieldSx + i0];
-    const d = field[j1 * this.fieldSx + i1];
-    if (a < -50 || b < -50 || c < -50 || d < -50) return NaN;
-    return (a + (b - a) * tx) * (1 - tz) + (c + (d - c) * tx) * tz;
+    return this.sampleSurface(wx, wz, this.sampleScratch)
+      ? this.sampleScratch.height
+      : NaN;
   }
 
   private clearHeightField(): void {
     this.heightField = null;
+    this.fieldActive = null;
     this.fieldSx = 0;
     this.fieldSz = 0;
     this.fieldN = MAX_SAMPLES;

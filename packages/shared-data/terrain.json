@@ -60,7 +60,8 @@
     "gorgeAnglesDeg": [90],
     "gorgeWidthCells": 5,
     "gorgeMeanderCells": 1.5,
-    "gorgeMeanderFrequency": 2.4
+    "gorgeMeanderFrequency": 2.4,
+    "treeBufferCells": 2
   },
   "oreVeins": {
     "countPerRadius": 0.2,

@@ -4,7 +4,7 @@ import { SeededRandom } from "../math/SeededRandom";
 import { BlockType } from "./BlockType";
 import { MOUNTAIN_CLIFF, MOUNTAIN_SLOPE, MountainField } from "./MountainGenerator";
 import {
-  placeBeachProps, placeBoulders, placeForestTrees, placeOreVeins
+  markMountainTreeBuffer, placeBeachProps, placeBoulders, placeForestTrees, placeOreVeins
 } from "./PropPlacer";
 import { placeStoneDeposits } from "./StoneDepositPlacer";
 import { GenerationContext, createGenerationContext } from "./TerrainContext";
@@ -25,6 +25,7 @@ export class IslandGenerator {
     const ctx = createGenerationContext(grid, rng, centerX, centerZ, radius);
     markSpawnClearings(ctx);
     fillBiomes(ctx, rng.nextInt(1, 0x7fffffff));
+    markMountainTreeBuffer(ctx);
     placeOreVeins(ctx);
     placeStoneDeposits(ctx);
     placeForestTrees(ctx);

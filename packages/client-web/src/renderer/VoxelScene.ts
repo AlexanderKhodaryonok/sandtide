@@ -8,6 +8,7 @@ import {
   SiegePhase,
   SimulationEngine,
   SquadFacing,
+  isSolidBlock,
   squadFacingFromVector
 } from "@sandtide/core-sim";
 import * as THREE from "three";
@@ -22,6 +23,7 @@ import { MountainMesher } from "./MountainMesher";
 import { PropRenderer } from "./PropRenderer";
 import { SandTerrainBuilder } from "./SandTerrainBuilder";
 import { SquadAimPreview, SquadRenderer } from "./SquadRenderer";
+import type { SurfaceProbe } from "./SurfaceProbe";
 import { TownHallRenderer } from "./TownHallRenderer";
 import { TrailRenderer } from "./TrailRenderer";
 import { DraftLink, TrapRenderer } from "./TrapRenderer";
@@ -158,6 +160,11 @@ export class VoxelScene {
   private lastTrailVersion = -1;
   private lastPropVersion = -1;
   private propPickTarget: THREE.Object3D | null = null;
+  private readonly columnTopSolid: Int16Array;
+  private readonly mountainProbe: SurfaceProbe = { height: 0, normalY: 1, rock: true };
+  private readonly sandProbe: SurfaceProbe = { height: 0, normalY: 1, rock: false };
+  private readonly surfaceProbe: SurfaceProbe = { height: 0, normalY: 1, rock: false };
+  private readonly waterProbe: SurfaceProbe = { height: 0, normalY: 1, rock: false };
   private lastUnitTick = -1;
   private movePress: { button: number; x: number; y: number } | null = null;
   private trailStroke: TrailStroke | null = null;
@@ -185,6 +192,7 @@ export class VoxelScene {
     const centerX = width * 0.5 - 0.5;
     const centerZ = depth * 0.5 - 0.5;
     const span = Math.max(width, depth);
+    this.columnTopSolid = new Int16Array(width * depth).fill(-1);
 
     this.scene.background = new THREE.Color(0x7dd3fc);
     this.scene.fog = new THREE.FogExp2(0x7dd3fc, 0.33 / span);
@@ -882,6 +890,53 @@ export class VoxelScene {
     return { x: aim.goal.x, y: aim.goal.y, z: aim.goal.z, facing: aim.facing };
   }
 
+  /** Topmost rendered terrain height (mountain or smoothed land) at a world point. */
+  public getSurfaceHeightAt(wx: number, wz: number): number {
+    return this.sampleRenderedSurface(wx, wz, this.surfaceProbe)
+      ? this.surfaceProbe.height
+      : NaN;
+  }
+
+  private sampleRenderedSurface(
+    wx: number, wz: number, out: SurfaceProbe
+  ): boolean {
+    const hasMountain = this.mountainBuilder.sampleSurface(wx, wz, this.mountainProbe);
+    const hasGround = this.sandBuilder.sampleSurface(wx, wz, this.sandProbe);
+    let source: SurfaceProbe | null = null;
+    if (hasMountain && hasGround) {
+      source = this.mountainProbe.height >= this.sandProbe.height
+        ? this.mountainProbe
+        : this.sandProbe;
+    } else if (hasMountain) {
+      source = this.mountainProbe;
+    } else if (hasGround) {
+      source = this.sandProbe;
+    }
+    if (source === null) return false;
+    out.height = source.height;
+    out.normalY = source.normalY;
+    out.rock = source.rock;
+    return true;
+  }
+
+  private refreshWaterOccluders(): void {
+    const grid = this.sim.grid;
+    const W = grid.width;
+    const D = grid.depth;
+    for (let z = 0; z < D; z++) {
+      for (let x = 0; x < W; x++) {
+        let top = -1;
+        for (let y = grid.height - 1; y >= 0; y--) {
+          const type = grid.blockType[grid.getIndex(x, y, z)] as BlockType;
+          if (!isSolidBlock(type)) continue;
+          top = y;
+          break;
+        }
+        this.columnTopSolid[z * W + x] = top;
+      }
+    }
+  }
+
   public syncAndRender(): void {
     this.syncLinkState();
     this.syncCameraMode();
@@ -894,14 +949,19 @@ export class VoxelScene {
       this.gridBuilder.rebuildMesh(this.sim.grid, this.terrainGroup, this.hitTargets);
       this.sandBuilder.rebuildMesh(this.sim.grid);
       this.mountainBuilder.rebuild(this.sim.grid);
+      this.refreshWaterOccluders();
     }
     const propVersion = this.sim.grid.propVersion;
     const propsChanged = propVersion !== this.lastPropVersion;
-    if (propsChanged) {
-      this.lastPropVersion = propVersion;
-      this.propRenderer.rebuild(this.sim.grid);
+    if (propsChanged) this.lastPropVersion = propVersion;
+    if (terrainChanged || propsChanged) {
+      this.propRenderer.rebuild(
+        this.sim.grid,
+        (wx, wz, out) => this.sampleRenderedSurface(wx, wz, out),
+        this.mountainBuilder.vegetationCeiling
+      );
+      this.syncPropHitTarget();
     }
-    if (terrainChanged || propsChanged) this.syncPropHitTarget();
     const trailVersion = this.sim.grid.trailVersion;
     if (terrainChanged || trailVersion !== this.lastTrailVersion) {
       this.lastTrailVersion = trailVersion;
@@ -919,11 +979,20 @@ export class VoxelScene {
           const idx = this.sim.grid.getIndex(x, y, z);
           const w = waterLevel[idx];
           if (w > 0) {
+            const flat = this.sim.grid.getFlatIndex(x, z);
+            if (y <= this.columnTopSolid[flat]) continue;
+            const h = (w / 4) * 0.86;
+            const waterTop = y - 0.5 + h;
+            if (
+              this.sampleRenderedSurface(x, z, this.waterProbe) &&
+              this.waterProbe.height + 0.02 >= waterTop
+            ) {
+              continue;
+            }
             if (wCount >= this.waterCapacity) {
               this.waterRendered = wCount;
               this.growWaterMesh(wCount + 1);
             }
-            const h = (w / 4) * 0.86;
             this.dummy.position.set(x, y - 0.5 + h * 0.5, z);
             this.dummy.scale.set(1, h, 1);
             this.dummy.updateMatrix();

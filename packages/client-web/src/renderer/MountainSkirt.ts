@@ -1,0 +1,97 @@
+import * as THREE from "three";
+import {
+  MOUNTAIN_SAMPLES_PER_CELL,
+  MOUNTAIN_STEP,
+  MountainHeightField
+} from "./MountainHeightField";
+
+const SKIRT_BOTTOM_Y = 0;
+
+/**
+ * Vertical rock apron around the outer rim of the rendered mountain footprint.
+ * Its top follows the (slightly tucked-under) surface edge and its bottom reaches
+ * Y = 0 below both grass and sand, closing the gap where water used to show through.
+ */
+export function buildMountainSkirtGeometry(
+  field: MountainHeightField
+): THREE.BufferGeometry | null {
+  const S = MOUNTAIN_SAMPLES_PER_CELL;
+  const positions: number[] = [];
+  const ground: number[] = [];
+  const rock: number[] = [];
+  const ore: number[] = [];
+  const cavity: number[] = [];
+  const indices: number[] = [];
+
+  const isActive = (cx: number, cz: number): boolean =>
+    cx >= 0 && cz >= 0 && cx < field.cellsX && cz < field.cellsZ &&
+    field.cellActive[cz * field.cellsX + cx] !== 0;
+
+  const nodeX = (ix: number): number => field.originX + ix * MOUNTAIN_STEP;
+  const nodeZ = (iz: number): number => field.originZ + iz * MOUNTAIN_STEP;
+  const nodeY = (ix: number, iz: number): number => field.heights[iz * field.cols + ix];
+
+  const addWallSegment = (
+    ax: number, az: number, bx: number, bz: number
+  ): void => {
+    const hA = nodeY(ax, az);
+    const hB = nodeY(bx, bz);
+    const base = positions.length / 3;
+    positions.push(
+      nodeX(ax), hA, nodeZ(az),
+      nodeX(bx), hB, nodeZ(bz),
+      nodeX(bx), SKIRT_BOTTOM_Y, nodeZ(bz),
+      nodeX(ax), SKIRT_BOTTOM_Y, nodeZ(az)
+    );
+    // Walls are rock regardless of the ground type at their foot.
+    for (let i = 0; i < 4; i++) {
+      ground.push(0);
+      rock.push(1);
+      ore.push(0);
+      cavity.push(0.25);
+    }
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+
+  for (let cz = 0; cz < field.cellsZ; cz++) {
+    for (let cx = 0; cx < field.cellsX; cx++) {
+      if (!isActive(cx, cz)) continue;
+      const bx = cx * S;
+      const bz = cz * S;
+
+      if (!isActive(cx, cz - 1)) {
+        for (let q = 0; q < S; q++) {
+          addWallSegment(bx + q, bz, bx + q + 1, bz);
+        }
+      }
+      if (!isActive(cx, cz + 1)) {
+        for (let q = 0; q < S; q++) {
+          addWallSegment(bx + S - q, bz + S, bx + S - q - 1, bz + S);
+        }
+      }
+      if (!isActive(cx - 1, cz)) {
+        for (let q = 0; q < S; q++) {
+          addWallSegment(bx, bz + S - q, bx, bz + S - q - 1);
+        }
+      }
+      if (!isActive(cx + 1, cz)) {
+        for (let q = 0; q < S; q++) {
+          addWallSegment(bx + S, bz + q, bx + S, bz + q + 1);
+        }
+      }
+    }
+  }
+
+  if (indices.length === 0) return null;
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("aGround", new THREE.Float32BufferAttribute(ground, 1));
+  geo.setAttribute("aRock", new THREE.Float32BufferAttribute(rock, 1));
+  geo.setAttribute("aOre", new THREE.Float32BufferAttribute(ore, 1));
+  geo.setAttribute("aCavity", new THREE.Float32BufferAttribute(cavity, 1));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}

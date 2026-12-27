@@ -1,6 +1,7 @@
 import { PropType, VoxelGrid } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import type { SurfaceProbe, SurfaceSampler } from "./SurfaceProbe";
 
 // Deterministic variation per cell: offsets in cells, full turns, and the requested 0.85..1.25 scale.
 const OFFSET_RANGE = 0.22;
@@ -8,11 +9,24 @@ const SCALE_MIN = 0.85;
 const SCALE_SPAN = 0.4;
 const FULL_TURN = Math.PI * 2;
 const LEAF_COUNT = 8;
+const STEEP_NORMAL_Y = 0.8;
+// Roots sit a hair below the sampled surface so no trunk or rock base floats.
+const ROOT_SINK = 0.04;
+const STEEP_STONE_SINK = 0.1;
 
 interface PropCell {
   readonly x: number;
   readonly y: number;
   readonly z: number;
+}
+
+interface PreparedProp {
+  readonly cell: PropCell;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly scale: number;
 }
 
 function cellHash(x: number, z: number, salt: number): number {
@@ -190,21 +204,62 @@ export class PropRenderer {
     return this.pickMesh;
   }
 
-  public rebuild(grid: VoxelGrid): void {
+  public rebuild(grid: VoxelGrid, sample: SurfaceSampler, rockGreenCeiling: number): void {
     this.clear();
-    const palms: PropCell[] = [];
-    const forests: PropCell[] = [];
-    const boulders: PropCell[] = [];
-    const stones: PropCell[] = [];
+    const palms: PreparedProp[] = [];
+    const forests: PreparedProp[] = [];
+    const boulders: PreparedProp[] = [];
+    const stones: PreparedProp[] = [];
+    const probe: SurfaceProbe = { height: 0, normalY: 1, rock: false };
+
+    const prepare = (
+      x: number, y: number, z: number, tall: boolean
+    ): PreparedProp | null => {
+      const offsetX = (cellHash(x, z, 101) - 0.5) * OFFSET_RANGE;
+      const offsetZ = (cellHash(x, z, 211) - 0.5) * OFFSET_RANGE;
+      const wx = x + offsetX;
+      const wz = z + offsetZ;
+      let surfaceY = y - 0.5;
+      let normalY = 1;
+      let onRock = false;
+      if (sample(wx, wz, probe)) {
+        surfaceY = probe.height;
+        normalY = probe.normalY;
+        onRock = probe.rock;
+      }
+      if (tall && normalY < STEEP_NORMAL_Y) return null;
+      // Rock above the grassy belt is bare granite or snow: no lifted forest there.
+      if (tall && onRock && surfaceY > rockGreenCeiling) return null;
+      const sink = tall
+        ? ROOT_SINK
+        : normalY < STEEP_NORMAL_Y ? STEEP_STONE_SINK : ROOT_SINK;
+      return {
+        cell: { x, y, z },
+        x: wx,
+        y: surfaceY - sink,
+        z: wz,
+        yaw: cellHash(x, z, 307) * FULL_TURN,
+        scale: SCALE_MIN + cellHash(x, z, 401) * SCALE_SPAN
+      };
+    };
 
     for (let y = 1; y < grid.height; y++) {
       for (let z = 0; z < grid.depth; z++) {
         for (let x = 0; x < grid.width; x++) {
           const type = grid.propType[grid.getIndex(x, y, z)] as PropType;
-          if (type === PropType.PalmTree) palms.push({ x, y, z });
-          else if (type === PropType.ForestTree) forests.push({ x, y, z });
-          else if (type === PropType.Boulder) boulders.push({ x, y, z });
-          else if (type === PropType.StoneDeposit) stones.push({ x, y, z });
+          if (type === PropType.PalmTree) {
+            const prop = prepare(x, y, z, true);
+            if (prop !== null) palms.push(prop);
+          } else if (type === PropType.ForestTree) {
+            const prop = prepare(x, y, z, true);
+            if (prop !== null) forests.push(prop);
+          } else if (type === PropType.Boulder) {
+            const prop = prepare(x, y, z, true);
+            if (prop !== null) boulders.push(prop);
+          } else if (type === PropType.StoneDeposit) {
+            const prop = prepare(x, y, z, false);
+            if (prop !== null) stones.push(prop);
+          }
         }
       }
     }
@@ -250,7 +305,8 @@ export class PropRenderer {
       const tint = new THREE.Color();
       for (let i = 0; i < stones.length; i++) {
         this.writeInstanceMatrix(stones[i], i, outcrops, null);
-        const shade = 0.78 + cellHash(stones[i].x, stones[i].z, 911) * 0.34;
+        const cell = stones[i].cell;
+        const shade = 0.78 + cellHash(cell.x, cell.z, 911) * 0.34;
         tint.setRGB(shade, shade * 0.97, shade * 0.92);
         outcrops.setColorAt(i, tint);
       }
@@ -264,9 +320,9 @@ export class PropRenderer {
       this.pickMesh = new THREE.InstancedMesh(this.pickGeometry, this.pickMaterial, total);
       this.pickMesh.visible = false;
       let p = 0;
-      for (let i = 0; i < palms.length; i++) this.writePickMatrix(palms[i], p++);
-      for (let i = 0; i < forests.length; i++) this.writePickMatrix(forests[i], p++);
-      for (let i = 0; i < boulders.length; i++) this.writePickMatrix(boulders[i], p++);
+      for (let i = 0; i < palms.length; i++) this.writePickMatrix(palms[i].cell, p++);
+      for (let i = 0; i < forests.length; i++) this.writePickMatrix(forests[i].cell, p++);
+      for (let i = 0; i < boulders.length; i++) this.writePickMatrix(boulders[i].cell, p++);
       this.pickMesh.instanceMatrix.needsUpdate = true;
       this.pickMesh.computeBoundingSphere();
       this.group.add(this.pickMesh);
@@ -274,15 +330,14 @@ export class PropRenderer {
   }
 
   private writeInstanceMatrix(
-    cell: PropCell, index: number, first: THREE.InstancedMesh, second: THREE.InstancedMesh | null
+    prop: PreparedProp,
+    index: number,
+    first: THREE.InstancedMesh,
+    second: THREE.InstancedMesh | null
   ): void {
-    const offsetX = (cellHash(cell.x, cell.z, 101) - 0.5) * OFFSET_RANGE;
-    const offsetZ = (cellHash(cell.x, cell.z, 211) - 0.5) * OFFSET_RANGE;
-    const yaw = cellHash(cell.x, cell.z, 307) * FULL_TURN;
-    const scale = SCALE_MIN + cellHash(cell.x, cell.z, 401) * SCALE_SPAN;
-    this.dummy.position.set(cell.x + offsetX, cell.y - 0.5, cell.z + offsetZ);
-    this.dummy.rotation.set(0, yaw, 0);
-    this.dummy.scale.setScalar(scale);
+    this.dummy.position.set(prop.x, prop.y, prop.z);
+    this.dummy.rotation.set(0, prop.yaw, 0);
+    this.dummy.scale.setScalar(prop.scale);
     this.dummy.updateMatrix();
     first.setMatrixAt(index, this.dummy.matrix);
     if (second !== null) second.setMatrixAt(index, this.dummy.matrix);
