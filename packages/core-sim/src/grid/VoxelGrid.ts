@@ -1,6 +1,9 @@
 import gridConfig from "../../../shared-data/grid.json";
 import materialsConfig from "../../../shared-data/materials.json";
-import { BlockType, isSolidBlock } from "./BlockType";
+import { BlockType, isClimbableBlock, isSolidBlock } from "./BlockType";
+
+/** Value of buildingId in a cell no building stands in. */
+export const NO_BUILDING = -1;
 
 export class VoxelGrid {
   public readonly width: number = gridConfig.width;
@@ -13,6 +16,8 @@ export class VoxelGrid {
   public readonly waterLevel: Uint8Array;
   public readonly erosionProgress: Uint8Array;
   public readonly seaMask: Uint8Array;
+  /** Id of the building that occupies the cell (the cell a unit would stand in), NO_BUILDING elsewhere. */
+  public readonly buildingId: Int16Array;
 
   constructor() {
     this.totalCells = this.width * this.depth * this.height;
@@ -21,6 +26,7 @@ export class VoxelGrid {
     this.waterLevel = new Uint8Array(this.totalCells);
     this.erosionProgress = new Uint8Array(this.totalCells);
     this.seaMask = new Uint8Array(this.width * this.depth);
+    this.buildingId = new Int16Array(this.totalCells).fill(NO_BUILDING);
   }
 
   public isInBounds(x: number, y: number, z: number): boolean {
@@ -39,6 +45,18 @@ export class VoxelGrid {
     return x + z * this.width;
   }
 
+  public getX(index: number): number {
+    return index % this.width;
+  }
+
+  public getZ(index: number): number {
+    return ((index / this.width) | 0) % this.depth;
+  }
+
+  public getY(index: number): number {
+    return (index / (this.width * this.depth)) | 0;
+  }
+
   public setBlock(x: number, y: number, z: number, type: BlockType): boolean {
     if (!this.isInBounds(x, y, z)) return false;
     if (type !== BlockType.Air && this.seaMask[this.getFlatIndex(x, z)] === 1 && y === 0) {
@@ -52,6 +70,12 @@ export class VoxelGrid {
     }
 
     const idx = this.getIndex(x, y, z);
+    // A building keeps its ground: nothing goes into its cells and the block it stands on stays.
+    if (this.buildingId[idx] !== NO_BUILDING) return false;
+    if (type === BlockType.Air && y + 1 < this.height && this.buildingId[idx + this.width * this.depth] !== NO_BUILDING) {
+      return false;
+    }
+
     this.blockType[idx] = type;
     this.erosionProgress[idx] = 0;
 
@@ -77,6 +101,9 @@ export class VoxelGrid {
 
       const belowIdx = this.getIndex(x, y - 1, z);
       if (!isSolidBlock(this.blockType[belowIdx] as BlockType)) {
+        if (idx + this.width * this.depth < this.totalCells && this.buildingId[idx + this.width * this.depth] !== NO_BUILDING) {
+          continue;
+        }
         this.blockType[idx] = BlockType.Air;
         this.blockHp[idx] = 0;
         this.erosionProgress[idx] = 0;
@@ -84,5 +111,53 @@ export class VoxelGrid {
       }
     }
     return collapsedCount;
+  }
+
+  /** Solid block at (x, y, z); false outside the grid. */
+  public hasSolidBlock(x: number, y: number, z: number): boolean {
+    if (!this.isInBounds(x, y, z)) return false;
+    return isSolidBlock(this.blockType[this.getIndex(x, y, z)] as BlockType);
+  }
+
+  /** Whether a building may stand in the cell: inside the grid, and holding no block, water or building. */
+  public isCellVacant(x: number, y: number, z: number): boolean {
+    if (!this.isInBounds(x, y, z)) return false;
+    const idx = this.getIndex(x, y, z);
+    return (
+      this.blockType[idx] === BlockType.Air &&
+      this.waterLevel[idx] === 0 &&
+      this.buildingId[idx] === NO_BUILDING
+    );
+  }
+
+  public isStandable(x: number, y: number, z: number): boolean {
+    if (y < 1 || !this.isInBounds(x, y, z)) return false;
+    const idx = this.getIndex(x, y, z);
+    if (isSolidBlock(this.blockType[idx] as BlockType)) return false;
+    if (this.buildingId[idx] !== NO_BUILDING) return false;
+    return isSolidBlock(this.blockType[this.getIndex(x, y - 1, z)] as BlockType);
+  }
+
+  /**
+   * Step between two horizontally adjacent cells. Same level is always walkable;
+   * one level up or down (climb/descend) requires the block under the upper cell
+   * to be climbable. Larger height differences are never passable.
+   */
+  public canStep(
+    fromX: number, fromY: number, fromZ: number,
+    toX: number, toY: number, toZ: number
+  ): boolean {
+    const dx = toX - fromX;
+    const dy = toY - fromY;
+    const dz = toZ - fromZ;
+    if (Math.abs(dx) + Math.abs(dz) !== 1 || Math.abs(dy) > 1) return false;
+    if (!this.isStandable(fromX, fromY, fromZ) || !this.isStandable(toX, toY, toZ)) return false;
+    if (dy === 0) return true;
+
+    const upperX = dy > 0 ? toX : fromX;
+    const upperY = dy > 0 ? toY : fromY;
+    const upperZ = dy > 0 ? toZ : fromZ;
+    const support = this.blockType[this.getIndex(upperX, upperY - 1, upperZ)] as BlockType;
+    return isClimbableBlock(support);
   }
 }

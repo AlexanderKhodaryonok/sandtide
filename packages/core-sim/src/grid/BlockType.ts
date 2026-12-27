@@ -15,3 +15,7 @@ export function isSolidBlock(type: BlockType): boolean {
     type === BlockType.SluiceClosed
   );
 }
+
+export function isClimbableBlock(type: BlockType): boolean {
+  return type === BlockType.DriftwoodPlank;
+}

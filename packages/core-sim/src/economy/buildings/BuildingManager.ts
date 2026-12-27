@@ -1,0 +1,146 @@
+import economyConfig from "../../../../shared-data/economy.json";
+import { VoxelGrid } from "../../grid/VoxelGrid";
+import { RESOURCE_COUNT, ResourceType, createStartStock } from "../resources/Resources";
+import { Building } from "./Building";
+import { BuildRejectReason, BuildingType, getBuildingDef } from "./BuildingDef";
+import { Distillery } from "./Distillery";
+import { Quarry } from "./Quarry";
+import { Sawmill } from "./Sawmill";
+import { Warehouse } from "./Warehouse";
+
+/** Tells whether a unit (or anything else) stands in the cell. */
+export type CellOccupancy = (x: number, y: number, z: number) => boolean;
+
+/**
+ * The buildings standing on the island, by id, and the rules for putting up another
+ * one: it needs free cells on solid ground, and the warehouse pays for it. The first
+ * building is always the warehouse everything else is carried to and from.
+ */
+export class BuildingManager {
+  private readonly buildings: Building[] = [];
+  private readonly byId: Map<number, Building> = new Map<number, Building>();
+  private readonly hubBuilding: Warehouse;
+
+  constructor(private readonly grid: VoxelGrid) {
+    const start = economyConfig.startWarehouse;
+    this.hubBuilding = new Warehouse(0, start.x, start.y, start.z);
+    this.register(this.hubBuilding);
+
+    const stock = createStartStock();
+    for (let r = 0; r < stock.length; r++) {
+      this.hubBuilding.receiveGoods(r as ResourceType, stock[r]);
+    }
+  }
+
+  /** The warehouse every delivery starts or ends at. */
+  public get hub(): Warehouse {
+    return this.hubBuilding;
+  }
+
+  public get count(): number {
+    return this.buildings.length;
+  }
+
+  public getAll(): readonly Building[] {
+    return this.buildings;
+  }
+
+  public get(id: number): Building {
+    const building = this.byId.get(id);
+    if (building === undefined) throw new Error(`No building with id ${id}`);
+    return building;
+  }
+
+  /** Units of the resource in the warehouse: the player's stock. */
+  public getStock(resource: ResourceType): number {
+    return this.hubBuilding.getGoodsCount(resource);
+  }
+
+  /**
+   * Whether a building of the type can go with its corner on the cell, and if not, why.
+   * isCellOccupied tells whether a unit stands in a footprint cell.
+   */
+  public canPlace(
+    type: BuildingType,
+    x: number,
+    y: number,
+    z: number,
+    isCellOccupied?: CellOccupancy
+  ): BuildRejectReason {
+    const def = getBuildingDef(type);
+    const grid = this.grid;
+    if (x < 0 || z < 0 || y < 1 || x + def.size > grid.width || z + def.size > grid.depth || y + 1 >= grid.height) {
+      return BuildRejectReason.OutOfBounds;
+    }
+
+    for (let dz = 0; dz < def.size; dz++) {
+      for (let dx = 0; dx < def.size; dx++) {
+        const cx = x + dx;
+        const cz = z + dz;
+        if (!grid.hasSolidBlock(cx, y - 1, cz)) return BuildRejectReason.NoGround;
+        // The body needs its own cells and the ones above them free.
+        if (!grid.isCellVacant(cx, y, cz) || !grid.isCellVacant(cx, y + 1, cz)) return BuildRejectReason.Obstructed;
+      }
+    }
+
+    for (let r = 0; r < RESOURCE_COUNT; r++) {
+      if (this.hubBuilding.getGoodsCount(r as ResourceType) < def.cost[r]) return BuildRejectReason.NotEnoughResources;
+    }
+
+    if (isCellOccupied !== undefined) {
+      for (let dz = 0; dz < def.size; dz++) {
+        for (let dx = 0; dx < def.size; dx++) {
+          if (isCellOccupied(x + dx, y, z + dz)) return BuildRejectReason.UnitInWay;
+        }
+      }
+    }
+    return BuildRejectReason.None;
+  }
+
+  /** Puts the building on the cell (its corner nearest the grid origin) and pays its cost from the warehouse. */
+  public place(type: BuildingType, x: number, y: number, z: number): Building | null {
+    if (this.canPlace(type, x, y, z) !== BuildRejectReason.None) return null;
+
+    const def = getBuildingDef(type);
+    for (let r = 0; r < RESOURCE_COUNT; r++) {
+      this.hubBuilding.takeGoods(r as ResourceType, def.cost[r]);
+    }
+    const building = this.create(type, this.buildings.length, x, y, z);
+    this.register(building);
+    return building;
+  }
+
+  public step(): void {
+    for (let i = 0; i < this.buildings.length; i++) {
+      this.buildings[i].step();
+    }
+  }
+
+  private create(type: BuildingType, id: number, x: number, y: number, z: number): Building {
+    switch (type) {
+      case BuildingType.Warehouse:
+        return new Warehouse(id, x, y, z);
+      case BuildingType.Sawmill:
+        return new Sawmill(id, x, y, z);
+      case BuildingType.Distillery:
+        return new Distillery(id, x, y, z);
+      case BuildingType.Quarry:
+        return new Quarry(id, x, y, z);
+    }
+  }
+
+  /** Marks both levels of the body as the building's and adds it to the list. */
+  private register(building: Building): void {
+    const size = building.def.size;
+    for (let dy = 0; dy <= 1; dy++) {
+      for (let dz = 0; dz < size; dz++) {
+        for (let dx = 0; dx < size; dx++) {
+          const idx = this.grid.getIndex(building.x + dx, building.y + dy, building.z + dz);
+          this.grid.buildingId[idx] = building.id;
+        }
+      }
+    }
+    this.buildings.push(building);
+    this.byId.set(building.id, building);
+  }
+}
