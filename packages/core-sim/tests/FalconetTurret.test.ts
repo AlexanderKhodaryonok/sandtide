@@ -90,9 +90,12 @@ describe("falconet turret", () => {
       expect([carrier.state, carrier.cargo]).toEqual([CarrierState.ToTarget, CANNONBALLS]);
     }
 
-    // A plank against the wall makes (36, 2, 46) reachable and standable.
+    // A plank against the wall makes (36, 2, 46) reachable and standable; a sand
+    // trail runs from the warehouse's gate up onto the plank to the gun's access cell.
     expect(sim.grid.setBlock(36, 1, 46, BlockType.DriftwoodPlank)).toBe(true);
     expect(turret.getAccessCells(sim.grid).length).toBe(1);
+    expect(sim.grid.setTrail(36, 1, 45, true)).toBe(true);
+    expect(sim.grid.setTrail(36, 2, 46, true)).toBe(true);
 
     let sawLoaded = false;
     let ticks = 0;
@@ -123,10 +126,14 @@ describe("falconet turret", () => {
   });
 
   it("prefers cannonballs straight from the quarry, then tops the gun up from the warehouse", () => {
-    const { buildings, logistics } = flatWorld();
+    const { grid, buildings, logistics } = flatWorld();
     const quarry = buildings.place(BuildingType.Quarry, 37, 1, 46) as Workshop;
     const turret = buildings.place(BuildingType.FalconetTurret, 30, 1, 46) as FalconetTurret;
     expect([quarry, turret].every((b) => b !== null)).toBe(true);
+    // Trails reach the quarry on the warehouse's east side and the turret on its west.
+    for (const [x, z] of [[36, 46], [31, 46], [32, 46], [33, 46]]) {
+      expect(grid.setTrail(x, 1, z, true)).toBe(true);
+    }
     // Take the rum away so the quarry stays idle: the only quarry rounds are the two put by hand.
     const hub = buildings.hub;
     expect(hub).not.toBeNull();

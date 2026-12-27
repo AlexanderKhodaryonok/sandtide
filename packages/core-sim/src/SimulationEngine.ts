@@ -30,6 +30,7 @@ import { WaveSystem } from "./water/WaveSystem";
 
 export type SimCommand =
   | { type: "PLACE_BLOCK"; x: number; y: number; z: number; block: BlockType }
+  | { type: "SET_TRAIL"; x: number; y: number; z: number; on: boolean }
   | { type: "BUILD"; building: BuildingType; x: number; y: number; z: number }
   | { type: "TOGGLE_SLUICES" }
   | { type: "START_ASSAULT" }
@@ -157,6 +158,8 @@ export class SimulationEngine {
       if (placed && previous === BlockType.SluiceClosed && cmd.block === BlockType.SluiceOpen) {
         this.openSluiceAt(cmd.x, cmd.y, cmd.z);
       }
+    } else if (cmd.type === "SET_TRAIL") {
+      this.grid.setTrail(cmd.x, cmd.y, cmd.z, cmd.on);
     } else if (cmd.type === "BUILD") {
       this.build(cmd.building, cmd.x, cmd.y, cmd.z);
     } else if (cmd.type === "TOGGLE_SLUICES") {

@@ -53,9 +53,12 @@ interface GameState {
   sluiceTriggerCounter: number;
   /** Trigger-link mode: click a doubloon, then the sluice it should open. */
   linkMode: boolean;
+  /** Trail brush in hand: LMB paints a sand trail, RMB erases it. */
+  trailTool: boolean;
   setSelectedBlock: (b: BlockType) => void;
   setSelectedBuilding: (b: BuildingType | null) => void;
   selectSquad: (id: number | null) => void;
+  setTrailTool: (on: boolean) => void;
   syncSquads: (squads: SquadHud[]) => void;
   setEconomy: (stock: number[], carriers: number, hasWarehouse: boolean, hasTownHall: boolean) => void;
   syncSiege: (siege: SiegeHud) => void;
@@ -89,19 +92,31 @@ export const useGameStore = create<GameState>((set) => ({
   siege: INITIAL_SIEGE,
   sluiceTriggerCounter: 0,
   linkMode: false,
+  trailTool: false,
   setSelectedBlock: (selectedBlock) =>
-    set({ selectedBlock, selectedBuilding: null, selectedSquadId: null, linkMode: false }),
+    set({
+      selectedBlock, selectedBuilding: null, selectedSquadId: null, linkMode: false, trailTool: false
+    }),
   setSelectedBuilding: (selectedBuilding) =>
     set((s) => ({
       selectedBuilding,
+      trailTool: false,
       linkMode: selectedBuilding !== null ? false : s.linkMode,
       selectedSquadId: selectedBuilding !== null ? null : s.selectedSquadId
     })),
   selectSquad: (selectedSquadId) =>
     set((s) => ({
       selectedSquadId,
+      trailTool: selectedSquadId !== null ? false : s.trailTool,
       selectedBuilding: selectedSquadId !== null ? null : s.selectedBuilding,
       linkMode: selectedSquadId !== null ? false : s.linkMode
+    })),
+  setTrailTool: (trailTool) =>
+    set((s) => ({
+      trailTool,
+      selectedBuilding: trailTool ? null : s.selectedBuilding,
+      selectedSquadId: trailTool ? null : s.selectedSquadId,
+      linkMode: trailTool ? false : s.linkMode
     })),
   syncSquads: (squads) =>
     set((s) => ({
@@ -118,6 +133,7 @@ export const useGameStore = create<GameState>((set) => ({
   setLinkMode: (linkMode) =>
     set((s) => ({
       linkMode,
+      trailTool: linkMode ? false : s.trailTool,
       selectedBuilding: linkMode ? null : s.selectedBuilding,
       selectedSquadId: linkMode ? null : s.selectedSquadId
     })),
@@ -133,6 +149,7 @@ export const useGameStore = create<GameState>((set) => ({
       hasTownHall: false,
       siege: INITIAL_SIEGE,
       sluiceTriggerCounter: 0,
-      linkMode: false
+      linkMode: false,
+      trailTool: false
     })
 }));

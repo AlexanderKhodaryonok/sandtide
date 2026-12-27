@@ -18,6 +18,10 @@ export class VoxelGrid {
   public readonly seaMask: Uint8Array;
   /** Id of the building that occupies the cell (the cell a unit would stand in), NO_BUILDING elsewhere. */
   public readonly buildingId: Int16Array;
+  /** 1 where a sand trail is drawn in that standable cell, 0 elsewhere. */
+  public readonly trailMask: Uint8Array;
+  /** Bumped whenever the trail mask changes, for renderers that rebuild cached meshes. */
+  private trailChanges: number = 0;
 
   constructor() {
     this.totalCells = this.width * this.depth * this.height;
@@ -27,6 +31,11 @@ export class VoxelGrid {
     this.erosionProgress = new Uint8Array(this.totalCells);
     this.seaMask = new Uint8Array(this.width * this.depth);
     this.buildingId = new Int16Array(this.totalCells).fill(NO_BUILDING);
+    this.trailMask = new Uint8Array(this.totalCells);
+  }
+
+  public get trailVersion(): number {
+    return this.trailChanges;
   }
 
   public isInBounds(x: number, y: number, z: number): boolean {
@@ -90,6 +99,7 @@ export class VoxelGrid {
     if (type === BlockType.Air) {
       this.applyColumnGravity(x, y + 1, z);
     }
+    this.sanitizeTrailColumn(x, z);
     return true;
   }
 
@@ -112,6 +122,7 @@ export class VoxelGrid {
         collapsedCount++;
       }
     }
+    this.sanitizeTrailColumn(x, z);
     return collapsedCount;
   }
 
@@ -158,11 +169,66 @@ export class VoxelGrid {
     return isSolidBlock(this.blockType[this.getIndex(x, y - 1, z)] as BlockType);
   }
 
-  /**
-   * Step between two horizontally adjacent cells. Same level is always walkable;
-   * one level up or down (climb/descend) requires the block under the upper cell
-   * to be climbable. Larger height differences are never passable.
-   */
+  /** Whether the cell carries a usable trail: marked, and not covered by water. */
+  public isTrailIndex(index: number): boolean {
+    return this.trailMask[index] === 1 && this.waterLevel[index] === 0;
+  }
+
+  /** Whether a usable trail lies in the cell at (x, y, z). */
+  public hasTrailAt(x: number, y: number, z: number): boolean {
+    if (!this.isInBounds(x, y, z)) return false;
+    return this.isTrailIndex(this.getIndex(x, y, z));
+  }
+
+  /** A trail can be drawn in a free, unflooded cell on sand or a driftwood plank. */
+  public canPlaceTrail(x: number, y: number, z: number): boolean {
+    if (!this.isStandable(x, y, z)) return false;
+    const idx = this.getIndex(x, y, z);
+    if (this.blockType[idx] !== BlockType.Air || this.waterLevel[idx] !== 0) return false;
+    const support = this.blockType[this.getIndex(x, y - 1, z)] as BlockType;
+    return support === BlockType.DrySand || support === BlockType.WetSand ||
+      support === BlockType.DriftwoodPlank;
+  }
+
+  /** Draws or erases a trail. Returns true when the trail state actually changed. */
+  public setTrail(x: number, y: number, z: number, on: boolean): boolean {
+    if (!this.isInBounds(x, y, z)) return false;
+    const idx = this.getIndex(x, y, z);
+    if (on) {
+      if (!this.canPlaceTrail(x, y, z) || this.trailMask[idx] === 1) return false;
+      this.trailMask[idx] = 1;
+    } else {
+      if (this.trailMask[idx] === 0) return false;
+      this.trailMask[idx] = 0;
+    }
+    this.trailChanges++;
+    return true;
+  }
+
+  /** Erases a trail in the cell, if there is one. */
+  public clearTrailAt(x: number, y: number, z: number): boolean { return this.setTrail(x, y, z, false); }
+
+  /** Washes away trails in cells that have just been flooded. */
+  public clearSubmergedTrails(): void {
+    for (let i = 0; i < this.totalCells; i++) {
+      if (this.trailMask[i] !== 1 || this.waterLevel[i] === 0) continue;
+      this.trailMask[i] = 0;
+      this.trailChanges++;
+    }
+  }
+
+  /** Drops trail flags made invalid by a terrain change in the column. */
+  private sanitizeTrailColumn(x: number, z: number): void {
+    for (let y = 0; y < this.height; y++) {
+      const idx = this.getIndex(x, y, z);
+      if (this.trailMask[idx] === 0) continue;
+      if (this.canPlaceTrail(x, y, z)) continue;
+      this.trailMask[idx] = 0;
+      this.trailChanges++;
+    }
+  }
+
+  /** Same-level steps are free; climbing one level needs a climbable support block. */
   public canStep(
     fromX: number, fromY: number, fromZ: number,
     toX: number, toY: number, toZ: number

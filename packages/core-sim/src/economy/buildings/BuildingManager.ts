@@ -162,8 +162,11 @@ export class BuildingManager {
     for (let dy = 0; dy <= 1; dy++) {
       for (let dz = 0; dz < size; dz++) {
         for (let dx = 0; dx < size; dx++) {
-          const idx = this.grid.getIndex(building.x + dx, building.y + dy, building.z + dz);
-          this.grid.buildingId[idx] = building.id;
+          const cx = building.x + dx;
+          const cy = building.y + dy;
+          const cz = building.z + dz;
+          this.grid.buildingId[this.grid.getIndex(cx, cy, cz)] = building.id;
+          this.grid.clearTrailAt(cx, cy, cz);
         }
       }
     }

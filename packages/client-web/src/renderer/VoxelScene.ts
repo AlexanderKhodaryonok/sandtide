@@ -21,6 +21,7 @@ import { FalconetRenderer } from "./FalconetRenderer";
 import { SandTerrainBuilder } from "./SandTerrainBuilder";
 import { SquadAimPreview, SquadRenderer } from "./SquadRenderer";
 import { TownHallRenderer } from "./TownHallRenderer";
+import { TrailRenderer } from "./TrailRenderer";
 import { DraftLink, TrapRenderer } from "./TrapRenderer";
 
 // The test carrier: a capsule ~0.4 cells wide standing on the floor of its cell.
@@ -46,6 +47,14 @@ interface OrderAim {
   readonly startY: number;
   readonly startWorld: THREE.Vector3;
   facing: SquadFacing | null;
+}
+
+interface TrailStroke {
+  readonly pointerId: number;
+  readonly on: boolean;
+  lastX: number;
+  lastY: number;
+  lastZ: number;
 }
 
 function waterNoise(x: number, y: number, cell: number, seed: number): number {
@@ -129,6 +138,7 @@ export class VoxelScene {
   private readonly townHallRenderer: TownHallRenderer;
   private readonly cannonWarningRenderer: CannonWarningRenderer;
   private readonly trapRenderer: TrapRenderer;
+  private readonly trailRenderer: TrailRenderer;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
   private readonly dummy = new THREE.Object3D();
@@ -138,8 +148,10 @@ export class VoxelScene {
   private readonly draftPoint = new THREE.Vector3();
 
   private lastSignature = "";
+  private lastTrailVersion = -1;
   private lastUnitTick = -1;
   private movePress: { button: number; x: number; y: number } | null = null;
+  private trailStroke: TrailStroke | null = null;
   /** Where the pointer last was over the canvas, in client pixels; null while it is off the canvas. */
   private ghostAt: { x: number; y: number } | null = null;
   private orderAim: OrderAim | null = null;
@@ -157,7 +169,8 @@ export class VoxelScene {
     private readonly getSelectedSquadId: () => number | null,
     private readonly selectSquad: (id: number | null) => void,
     private readonly getLinkMode: () => boolean,
-    private readonly setLinkMode: (on: boolean) => void
+    private readonly setLinkMode: (on: boolean) => void,
+    private readonly getTrailTool: () => boolean
   ) {
     const { width, depth } = sim.grid;
     const centerX = width * 0.5 - 0.5;
@@ -254,6 +267,7 @@ export class VoxelScene {
     this.townHallRenderer = new TownHallRenderer(this.scene);
     this.cannonWarningRenderer = new CannonWarningRenderer(this.scene);
     this.trapRenderer = new TrapRenderer(this.scene);
+    this.trailRenderer = new TrailRenderer(this.scene);
 
     window.addEventListener("resize", this.onResize);
     window.addEventListener("keydown", this.onKeyDown);
@@ -320,6 +334,11 @@ export class VoxelScene {
       }
     }
 
+    if (this.getTrailTool()) {
+      this.beginTrailStroke(e);
+      return;
+    }
+
     if (e.button === 2 && this.getSelectedBuilding() !== null) {
       // With a building in hand the right click puts it away instead of digging.
       this.cancelBuilding();
@@ -355,6 +374,10 @@ export class VoxelScene {
   };
 
   private onPointerUp = (e: PointerEvent): void => {
+    if (this.trailStroke !== null && e.pointerId === this.trailStroke.pointerId) {
+      this.endTrailStroke(e.pointerId);
+      return;
+    }
     const press = this.movePress;
     this.movePress = null;
     if (press !== null) {
@@ -373,13 +396,17 @@ export class VoxelScene {
     if (this.orderAim !== null && e.button === 0) this.finishOrderAim(e);
   };
 
-  private onPointerCancel = (): void => {
+  private onPointerCancel = (e: PointerEvent): void => {
     this.movePress = null;
+    if (this.trailStroke !== null && e.pointerId === this.trailStroke.pointerId) {
+      this.endTrailStroke(e.pointerId);
+    }
     this.cancelAim();
   };
 
   private onPointerMove = (e: PointerEvent): void => {
     this.ghostAt = { x: e.clientX, y: e.clientY };
+    if (this.trailStroke !== null) this.continueTrailStroke(e);
     if (this.orderAim !== null) this.updateAimFromPointer(e.clientX, e.clientY);
   };
 
@@ -421,9 +448,78 @@ export class VoxelScene {
   private onWindowBlur = (): void => {
     this.spaceHeld = false;
     this.movePress = null;
+    if (this.trailStroke !== null) this.endTrailStroke(this.trailStroke.pointerId);
     this.cancelAim();
     if (this.getLinkMode()) this.cancelLinking();
   };
+
+  /** LMB paints a trail on the clicked surface cell, RMB erases it; dragging continues the stroke. */
+  private beginTrailStroke(e: PointerEvent): void {
+    if (e.button !== 0 && e.button !== 2) return;
+    const hit = this.pickTerrain(e.clientX, e.clientY);
+    if (hit === null || !hit.face) return;
+    const target = this.frontCell(this.terrainCell(hit), hit.face.normal);
+    const on = e.button === 0;
+    this.sim.executeCommand({ type: "SET_TRAIL", x: target.x, y: target.y, z: target.z, on });
+    this.trailStroke = {
+      pointerId: e.pointerId, on,
+      lastX: target.x, lastY: target.y, lastZ: target.z
+    };
+    try {
+      this.renderer.domElement.setPointerCapture(e.pointerId);
+    } catch {
+      // Pointer capture is only a convenience; a release over the canvas still ends the stroke.
+    }
+    this.ghostAt = { x: e.clientX, y: e.clientY };
+    e.preventDefault();
+  }
+
+  private continueTrailStroke(e: PointerEvent): void {
+    const stroke = this.trailStroke;
+    if (stroke === null || e.pointerId !== stroke.pointerId) return;
+    const hit = this.pickTerrain(e.clientX, e.clientY);
+    if (hit === null || !hit.face) return;
+    const target = this.frontCell(this.terrainCell(hit), hit.face.normal);
+    if (target.x === stroke.lastX && target.y === stroke.lastY && target.z === stroke.lastZ) return;
+
+    // Fill the cells between two pointer samples with a 4-connected Bresenham line:
+    // fast diagonal drags become an even staircase trail instead of leaving gaps or
+    // dragging all cells on one axis first.
+    const fromY = stroke.lastY;
+    if (fromY === target.y) {
+      let x = stroke.lastX;
+      let z = stroke.lastZ;
+      const dx = Math.abs(target.x - x);
+      const dz = Math.abs(target.z - z);
+      const sx = Math.sign(target.x - x);
+      const sz = Math.sign(target.z - z);
+      let err = dx - dz;
+      while (x !== target.x || z !== target.z) {
+        const e2 = err * 2;
+        if (e2 > -dz) {
+          err -= dz;
+          x += sx;
+        } else {
+          err += dx;
+          z += sz;
+        }
+        this.sim.executeCommand({ type: "SET_TRAIL", x, y: fromY, z, on: stroke.on });
+      }
+    } else {
+      this.sim.executeCommand({
+        type: "SET_TRAIL", x: target.x, y: target.y, z: target.z, on: stroke.on
+      });
+    }
+    stroke.lastX = target.x;
+    stroke.lastY = target.y;
+    stroke.lastZ = target.z;
+  }
+
+  private endTrailStroke(pointerId: number): void {
+    const canvas = this.renderer.domElement;
+    if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+    this.trailStroke = null;
+  }
 
   /** Tactical time scale for the next simulation update: 20% while aiming or holding Space. */
   public getSimulationTimeScale(): number {
@@ -632,9 +728,14 @@ export class VoxelScene {
     }
   }
 
-  /** Turn off OrbitControls' left-drag rotation while a squad is selected or a trigger link is being made. */
+  /**
+   * Turn off OrbitControls' left-drag rotation while a squad is selected or a trigger
+   * link is being made, and camera dragging while the trail brush is in hand.
+   */
   private syncCameraMode(): void {
-    this.controls.enableRotate = this.getSelectedSquadId() === null && !this.getLinkMode();
+    const trailTool = this.getTrailTool();
+    this.controls.enableRotate = this.getSelectedSquadId() === null && !this.getLinkMode() && !trailTool;
+    this.controls.enablePan = !trailTool;
   }
 
   /**
@@ -760,10 +861,16 @@ export class VoxelScene {
     this.controls.update();
 
     const sig = this.computeTerrainSignature();
-    if (sig !== this.lastSignature) {
+    const terrainChanged = sig !== this.lastSignature;
+    if (terrainChanged) {
       this.lastSignature = sig;
       this.gridBuilder.rebuildMesh(this.sim.grid, this.terrainGroup, this.hitTargets);
       this.sandBuilder.rebuildMesh(this.sim.grid);
+    }
+    const trailVersion = this.sim.grid.trailVersion;
+    if (terrainChanged || trailVersion !== this.lastTrailVersion) {
+      this.lastTrailVersion = trailVersion;
+      this.trailRenderer.rebuild(this.sim.grid, this.sandBuilder);
     }
 
     const { width, depth, height, waterLevel, seaMask } = this.sim.grid;
@@ -861,6 +968,7 @@ export class VoxelScene {
   public dispose(): void {
     this.spaceHeld = false;
     this.movePress = null;
+    if (this.trailStroke !== null) this.endTrailStroke(this.trailStroke.pointerId);
     this.cancelAim();
     this.linkAnchor = null;
     if (this.getLinkMode()) this.setLinkMode(false);
@@ -869,6 +977,7 @@ export class VoxelScene {
       this.audioCtx = null;
     }
     this.trapRenderer.dispose();
+    this.trailRenderer.dispose();
     this.sandBuilder.dispose();
     window.removeEventListener("resize", this.onResize);
     window.removeEventListener("keydown", this.onKeyDown);

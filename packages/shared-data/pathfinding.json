@@ -1,4 +1,6 @@
 {
   "walkStepCost": 3,
-  "climbStepCost": 5
+  "climbStepCost": 5,
+  "trailWalkStepCost": 1,
+  "trailClimbStepCost": 2
 }

@@ -223,8 +223,8 @@ export function App() {
   const [runId, setRunId] = useState(0);
   const {
     selectedBlock, selectedBuilding, selectedSquadId, squads, stock, carriers, hasWarehouse, hasTownHall,
-    siege, sluiceTriggerCounter, linkMode, setSelectedBlock, setSelectedBuilding, selectSquad, syncSquads,
-    setEconomy, syncSiege, triggerSluices, setLinkMode, resetGame
+    siege, sluiceTriggerCounter, linkMode, trailTool, setSelectedBlock, setSelectedBuilding, selectSquad,
+    setTrailTool, syncSquads, setEconomy, syncSiege, triggerSluices, setLinkMode, resetGame
   } = useGameStore();
 
   useEffect(() => {
@@ -240,7 +240,8 @@ export function App() {
       () => useGameStore.getState().selectedSquadId,
       (id) => useGameStore.getState().selectSquad(id),
       () => useGameStore.getState().linkMode,
-      (on) => useGameStore.getState().setLinkMode(on)
+      (on) => useGameStore.getState().setLinkMode(on),
+      () => useGameStore.getState().trailTool
     );
 
     const syncHud = (): void => {
@@ -346,7 +347,7 @@ export function App() {
                 ? `Нажимной дублон: ${DOUBLOON_COST} досок. Враг на плите открывает связанный шлюз.`
                 : undefined}
               style={buttonStyle(
-                !commandMode && selectedBuilding === null && !linkMode && selectedBlock === t.type
+                !commandMode && selectedBuilding === null && !linkMode && !trailTool && selectedBlock === t.type
               )}
             >
               <span>{t.label}</span>
@@ -355,6 +356,14 @@ export function App() {
               )}
             </button>
           ))}
+          <button
+            onClick={() => setTrailTool(!trailTool)}
+            title="Песчаная тропа: ЛКМ — рисовать, ПКМ — стирать. Носильщики ходят только по тропам; без тропы здание недоступно."
+            style={buttonStyle(!commandMode && selectedBuilding === null && !linkMode && trailTool)}
+          >
+            <span>Тропа</span>
+            <small style={{ fontWeight: 400, opacity: 0.82 }}>только по тропам</small>
+          </button>
           <button
             onClick={() => setLinkMode(!linkMode)}
             disabled={!canLink && !linkMode}
@@ -472,6 +481,7 @@ export function App() {
         fontSize: 11, lineHeight: 1.4
       }}>
         <div>ЛКМ — поставить блок / здание | ПКМ — убрать блок / отложить здание | СКМ / Shift+ЛКМ — отправить носильщика</div>
+        <div>Тропа: ЛКМ — рисовать по песку, ПКМ — стирать (протяжкой). Носильщики ходят только по тропам.</div>
         <div>Отряд: 1/2 или клик — выбрать | ЛКМ по клетке — идти | зажать ЛКМ и потянуть — разворот | Space — замедление 20% | Esc — снять выбор</div>
         <div>Дублон ({DOUBLOON_COST} досок) — клик по плите или «Связка», затем клик по шлюзу. Враг на плите открывает шлюз через 0.5 с, перезарядка 15 с.</div>
         <div>Красное кольцо — пути нет или строить нельзя</div>

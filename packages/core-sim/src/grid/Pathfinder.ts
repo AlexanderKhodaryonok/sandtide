@@ -8,6 +8,16 @@ export interface GridPos {
   readonly z: number;
 }
 
+/** How a route treats sand trails. Normal walkers ignore them; carriers use RequireTrail. */
+export enum PathMode {
+  /** Any walkable cell costs the same as before trails existed. */
+  Any = 0,
+  /** Trails are cheaper, but the search may cut across sand when that is shorter. */
+  PreferTrail = 1,
+  /** Only cells carrying a usable trail are entered (the starting cell is exempt). */
+  RequireTrail = 2
+}
+
 // Neighbours are always tried in this order: 4 horizontal directions, each on the
 // same level, then one level up (climb), then one level down (descend).
 const DIR_X: readonly number[] = [1, -1, 0, 0];
@@ -28,7 +38,10 @@ export class Pathfinder {
   private readonly open: OpenList;
 
   constructor(private readonly grid: VoxelGrid) {
-    this.minStepCost = Math.min(pathfindingConfig.walkStepCost, pathfindingConfig.climbStepCost);
+    const cfg = pathfindingConfig;
+    this.minStepCost = Math.min(
+      cfg.walkStepCost, cfg.climbStepCost, cfg.trailWalkStepCost, cfg.trailClimbStepCost
+    );
     this.gScore = new Int32Array(grid.totalCells);
     this.cameFrom = new Int32Array(grid.totalCells);
     this.closed = new Uint8Array(grid.totalCells);
@@ -36,29 +49,13 @@ export class Pathfinder {
   }
 
   /** Cell indices from start to goal inclusive, or null when there is no route. */
-  public findPath(start: GridPos, goal: GridPos): Int32Array | null {
+  public findPath(start: GridPos, goal: GridPos, mode: PathMode = PathMode.Any): Int32Array | null {
     if (!this.grid.isStandable(start.x, start.y, start.z)) return null;
     if (!this.grid.isStandable(goal.x, goal.y, goal.z)) return null;
 
-    this.gScore.fill(NONE);
-    this.cameFrom.fill(NONE);
-    this.closed.fill(0);
-    this.open.clear();
-
-    const startIdx = this.grid.getIndex(start.x, start.y, start.z);
-    const goalIdx = this.grid.getIndex(goal.x, goal.y, goal.z);
-    this.gScore[startIdx] = 0;
-    const startH = this.heuristic(start.x, start.z, goal);
-    this.open.push(startIdx, startH, startH);
-
-    while (this.open.count > 0) {
-      const current = this.open.pop();
-      if (this.closed[current] === 1) continue;
-      if (current === goalIdx) return this.reconstruct(goalIdx);
-      this.closed[current] = 1;
-      this.expand(current, goal);
-    }
-    return null;
+    if (mode === PathMode.RequireTrail) return this.search(start, goal, true, true);
+    if (mode === PathMode.PreferTrail) return this.search(start, goal, false, true);
+    return this.search(start, goal, false, false);
   }
 
   /**
@@ -88,11 +85,37 @@ export class Pathfinder {
     return -1;
   }
 
-  private expand(current: number, goal: GridPos): void {
-    const x = this.grid.getX(current);
-    const y = this.grid.getY(current);
-    const z = this.grid.getZ(current);
+  private search(
+    start: GridPos, goal: GridPos, trailOnly: boolean, useTrailCost: boolean
+  ): Int32Array | null {
+    this.gScore.fill(NONE);
+    this.cameFrom.fill(NONE);
+    this.closed.fill(0);
+    this.open.clear();
+
+    const startIdx = this.grid.getIndex(start.x, start.y, start.z);
+    const goalIdx = this.grid.getIndex(goal.x, goal.y, goal.z);
+    this.gScore[startIdx] = 0;
+    const startH = this.heuristic(start.x, start.z, goal);
+    this.open.push(startIdx, startH, startH);
+
+    while (this.open.count > 0) {
+      const current = this.open.pop();
+      if (this.closed[current] === 1) continue;
+      if (current === goalIdx) return this.reconstruct(goalIdx);
+      this.closed[current] = 1;
+      this.expand(current, goal, trailOnly, useTrailCost);
+    }
+    return null;
+  }
+
+  private expand(current: number, goal: GridPos, trailOnly: boolean, useTrailCost: boolean): void {
+    const grid = this.grid;
+    const x = grid.getX(current);
+    const y = grid.getY(current);
+    const z = grid.getZ(current);
     const g = this.gScore[current];
+    const cfg = pathfindingConfig;
 
     for (let d = 0; d < DIR_X.length; d++) {
       const nx = x + DIR_X[d];
@@ -102,10 +125,19 @@ export class Pathfinder {
       for (let s = 0; s < STEP_DY.length; s++) {
         const dy = STEP_DY[s];
         const ny = y + dy;
-        if (!this.grid.canStep(x, y, z, nx, ny, nz)) continue;
+        if (!grid.canStep(x, y, z, nx, ny, nz)) continue;
 
-        const nIdx = this.grid.getIndex(nx, ny, nz);
-        const gNew = g + (dy === 0 ? pathfindingConfig.walkStepCost : pathfindingConfig.climbStepCost);
+        const nIdx = grid.getIndex(nx, ny, nz);
+        const onTrail = grid.isTrailIndex(nIdx);
+        if (trailOnly && !onTrail) continue;
+
+        let stepCost: number;
+        if (useTrailCost && onTrail) {
+          stepCost = dy === 0 ? cfg.trailWalkStepCost : cfg.trailClimbStepCost;
+        } else {
+          stepCost = dy === 0 ? cfg.walkStepCost : cfg.climbStepCost;
+        }
+        const gNew = g + stepCost;
         const gOld = this.gScore[nIdx];
         if (gOld !== NONE && gNew >= gOld) continue;
 

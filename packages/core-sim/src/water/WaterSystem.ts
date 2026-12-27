@@ -57,6 +57,7 @@ export class WaterSystem {
     }
 
     waterLevel.set(this.nextWater);
+    this.grid.clearSubmergedTrails();
     this.processErosion();
   }
 

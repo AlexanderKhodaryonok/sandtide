@@ -142,6 +142,11 @@ export class SandTerrainBuilder {
   private readonly albedo: THREE.CanvasTexture;
   private readonly normal: THREE.CanvasTexture;
   private sandMesh: THREE.Mesh | null = null;
+  private heightField: Float32Array | null = null;
+  private fieldSx = 0;
+  private fieldSz = 0;
+  private fieldX0 = 0;
+  private fieldZ0 = 0;
 
   constructor() {
     const textures = makeSandTextures();
@@ -212,6 +217,7 @@ export class SandTerrainBuilder {
     }
     if (maxX < minX) {
       this.setMeshGeometry(this.sandMesh, null);
+      this.clearHeightField();
       return;
     }
 
@@ -396,6 +402,7 @@ export class SandTerrainBuilder {
     for (let k = 0; k < used.length; k++) if (used[k] === 1) vmap[k] = vcount++;
     if (vcount === 0) {
       this.setMeshGeometry(this.sandMesh, null);
+      this.clearHeightField();
       return;
     }
 
@@ -504,7 +511,42 @@ export class SandTerrainBuilder {
     geo.setIndex(new THREE.BufferAttribute(indices, 1));
     geo.computeBoundingSphere();
     this.setMeshGeometry(this.sandMesh, geo);
+    this.heightField = F;
+    this.fieldSx = sx;
+    this.fieldSz = sz;
+    this.fieldX0 = wx0;
+    this.fieldZ0 = wz0;
+  }
 
+  /**
+   * Height of the rendered sand surface at a world position, or NaN when no sand
+   * mesh covers it. Uses the same smoothed heightfield the terrain mesh was built from.
+   */
+  public sampleHeight(wx: number, wz: number): number {
+    const field = this.heightField;
+    if (field === null) return NaN;
+    const fx = (wx - this.fieldX0) * N;
+    const fz = (wz - this.fieldZ0) * N;
+    if (fx < 0 || fz < 0 || fx > this.fieldSx - 1 || fz > this.fieldSz - 1) return NaN;
+
+    const i0 = Math.floor(fx);
+    const j0 = Math.floor(fz);
+    const i1 = Math.min(i0 + 1, this.fieldSx - 1);
+    const j1 = Math.min(j0 + 1, this.fieldSz - 1);
+    const tx = fx - i0;
+    const tz = fz - j0;
+    const a = field[j0 * this.fieldSx + i0];
+    const b = field[j0 * this.fieldSx + i1];
+    const c = field[j1 * this.fieldSx + i0];
+    const d = field[j1 * this.fieldSx + i1];
+    if (a < -50 || b < -50 || c < -50 || d < -50) return NaN;
+    return (a + (b - a) * tx) * (1 - tz) + (c + (d - c) * tx) * tz;
+  }
+
+  private clearHeightField(): void {
+    this.heightField = null;
+    this.fieldSx = 0;
+    this.fieldSz = 0;
   }
 
   private setMeshGeometry(mesh: THREE.Mesh | null, geo: THREE.BufferGeometry | null): void {

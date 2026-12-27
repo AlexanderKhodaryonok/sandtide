@@ -46,6 +46,11 @@ function fill(sim: SimulationEngine, cells: number[], block: BlockType): void {
   }
 }
 
+/** Trail cells between the warehouse's access ring and the test building sites. */
+function layTrail(sim: SimulationEngine, cells: readonly (readonly [number, number])[]): void {
+  for (const [x, z] of cells) expect(sim.grid.setTrail(x, 1, z, true)).toBe(true);
+}
+
 /** Runs ticks until done() holds; how many it took, or -1 when it never did within limit. */
 function runUntil(sim: SimulationEngine, done: () => boolean, limit: number): number {
   for (let ticks = 0; ticks < limit; ticks++) {
@@ -114,6 +119,7 @@ describe("logistics", () => {
   it("carries each plank the sawmill makes to the warehouse", () => {
     const sim = new SimulationEngine();
     const sawmill = build(sim, BuildingType.Sawmill);
+    layTrail(sim, [[36, 46]]);
 
     const ticks = runUntil(sim, () => stock(sim, ResourceType.Planks) === 20, 400);
     expect(ticks).toBeGreaterThan(40); // nothing to carry before the first plank exists
@@ -126,6 +132,7 @@ describe("logistics", () => {
   it("fetches planks for the distillery from the warehouse and brings its rum back", () => {
     const sim = new SimulationEngine();
     const distillery = build(sim, BuildingType.Distillery);
+    layTrail(sim, [[36, 46]]);
 
     expect(runUntil(sim, () => distillery.getReceiveRoom() < 6, 200)).toBeGreaterThan(0);
     expect(runUntil(sim, () => stock(sim, ResourceType.Rum) === 11, 400)).toBeGreaterThan(0);
@@ -141,7 +148,7 @@ describe("logistics", () => {
     expect(planksAround(sim, distillery)).toBe(17);
   });
 
-  it("leaves a request waiting while no carrier can reach the building, and sees to it once one can", () => {
+  it("leaves a request waiting while no trail reaches the building, and sees to it once one does", () => {
     const sim = new SimulationEngine();
     const sawmill = build(sim, BuildingType.Sawmill);
     const gate = ring(sim, SITE.x, SITE.y, SITE.z);
@@ -153,7 +160,13 @@ describe("logistics", () => {
     expect(states(sim)).toEqual([CarrierState.Idle, CarrierState.Idle, CarrierState.Idle]);
     expect(stock(sim, ResourceType.Planks)).toBe(19);
 
+    // Opening the ground is not enough: carriers only walk trails.
     fill(sim, gate, BlockType.Air);
+    steps(sim, 10);
+    expect(stock(sim, ResourceType.Planks)).toBe(19);
+    expect(sim.logistics.queueLength).toBe(1);
+
+    layTrail(sim, [[36, 46]]);
     expect(runUntil(sim, () => stock(sim, ResourceType.Planks) === 20, 100)).toBeGreaterThan(0);
     expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(0);
   });
@@ -175,6 +188,7 @@ describe("logistics", () => {
     expect(deliveries(sim)).toEqual([]);
 
     fill(sim, gate, BlockType.Air);
+    layTrail(sim, [[36, 46]]);
     steps(sim, 100);
 
     // The three waiting loads arrived first of all; the rest of the buffer was fetched after them.

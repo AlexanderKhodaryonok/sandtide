@@ -36,6 +36,15 @@ function deliveries(sim: SimulationEngine): { building: number; resource: Resour
     .map((event) => ({ building: event.building, resource: event.resource, amount: event.amount }));
 }
 
+function layTrail(grid: VoxelGrid, cells: readonly (readonly [number, number])[]): void {
+  for (const [x, z] of cells) expect(grid.setTrail(x, 1, z, true)).toBe(true);
+}
+
+/** Trail column touching the warehouse and both standard building sites. */
+function connectSites(grid: VoxelGrid): void {
+  layTrail(grid, [[36, 46], [36, 47], [36, 48]]);
+}
+
 /** A flat sand grid with the start warehouse, sawmill and distillery: nothing else lies between them. */
 function flatWorld(): { grid: VoxelGrid; buildings: BuildingManager; logistics: LogisticsManager } {
   const grid = new VoxelGrid();
@@ -53,24 +62,28 @@ describe("direct logistics", () => {
     const sim = new SimulationEngine();
     const sawmill = build(sim, BuildingType.Sawmill, SITE);
     const distillery = build(sim, BuildingType.Distillery, SECOND_SITE);
+    connectSites(sim.grid);
     // Empty the warehouse so the distillery can only be fed by the sawmill.
     const hub = sim.buildings.hub;
     expect(hub).not.toBeNull();
     if (hub === null) return;
     expect(hub.takeGoods(ResourceType.Planks, sim.buildings.getStock(ResourceType.Planks))).toBe(true);
 
-    expect(runUntil(sim, () => distillery.isWorking, 200)).toBeGreaterThan(0);
-    expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(0);
+    expect(runUntil(sim, () => distillery.isWorking, 300)).toBeGreaterThan(0);
+    // Let the current output leave too: without trails carriers are slower than the sawmill's cycle.
+    runUntil(sim, () => sawmill.getGoodsCount(ResourceType.Planks) === 0, 300);
     expect(sim.buildings.getStock(ResourceType.Planks)).toBe(0);
 
     const brought = deliveries(sim).filter((d) => d.resource === ResourceType.Planks);
-    expect(brought).toEqual([{ building: distillery.id, resource: ResourceType.Planks, amount: 1 }]);
+    expect(brought.length).toBeGreaterThan(0);
+    expect(brought.every((d) => d.building === distillery.id && d.amount === 1)).toBe(true);
   });
 
   it("carries rum straight from the distillery to a quarry that has room", () => {
     const sim = new SimulationEngine();
     const distillery = build(sim, BuildingType.Distillery, SITE);
     const quarry = build(sim, BuildingType.Quarry, SECOND_SITE);
+    connectSites(sim.grid);
     // Empty the warehouse so the quarry can only be fed by the distillery.
     const hub = sim.buildings.hub;
     expect(hub).not.toBeNull();
@@ -87,9 +100,10 @@ describe("direct logistics", () => {
   });
 
   it("sends the sawmill's plank to the warehouse when the distillery's input buffer is full", () => {
-    const { buildings, logistics } = flatWorld();
+    const { grid, buildings, logistics } = flatWorld();
     const sawmill = buildings.place(BuildingType.Sawmill, SITE.x, SITE.y, SITE.z) as Workshop;
     const distillery = buildings.place(BuildingType.Distillery, 30, 1, 46) as Workshop;
+    layTrail(grid, [[36, 46]]);
     for (let i = 0; i < 40; i++) sawmill.step();
     expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(1);
     expect(distillery.receiveGoods(ResourceType.Planks, distillery.getReceiveRoom())).toBe(true);
@@ -107,9 +121,11 @@ describe("direct logistics", () => {
   });
 
   it("prefers the local producer over the warehouse and promises no more loads than fit", () => {
-    const { buildings, logistics } = flatWorld();
+    const { grid, buildings, logistics } = flatWorld();
     const sawmill = buildings.place(BuildingType.Sawmill, SITE.x, SITE.y, SITE.z) as Workshop;
     const distillery = buildings.place(BuildingType.Distillery, 30, 1, 46) as Workshop;
+    // One trail reaches the sawmill on the east side, another the distillery on the west.
+    layTrail(grid, [[36, 46], [32, 46], [33, 46]]);
     for (let i = 0; i < 40; i++) sawmill.step();
     expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(1);
 
@@ -134,6 +150,7 @@ describe("direct logistics", () => {
   it("still tops up consumers from the warehouse when no producer has goods", () => {
     const sim = new SimulationEngine();
     const quarry = build(sim, BuildingType.Quarry, SITE);
+    layTrail(sim.grid, [[36, 46]]);
     expect(sim.buildings.getStock(ResourceType.Rum)).toBe(10);
 
     expect(runUntil(sim, () => quarry.isWorking, 300)).toBeGreaterThan(0);

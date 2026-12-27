@@ -20,6 +20,7 @@ export * from "./economy/buildings/BuildingManager";
 export * from "./economy/logistics/DeliveryEvent";
 export * from "./economy/logistics/DeliveryRequest";
 export * from "./economy/logistics/Carrier";
+export * from "./economy/logistics/TrailRouting";
 export * from "./economy/logistics/LogisticsManager";
 export * from "./combat/SquadTypes";
 export * from "./combat/SquadEvents";

@@ -2,11 +2,18 @@ import unitsConfig from "../../../../shared-data/units.json";
 import { Building } from "../buildings/Building";
 import { BuildingManager } from "../buildings/BuildingManager";
 import { ResourceType } from "../resources/Resources";
-import { GridPos, Pathfinder } from "../../grid/Pathfinder";
+import { GridPos, Pathfinder, PathMode } from "../../grid/Pathfinder";
 import { VoxelGrid } from "../../grid/VoxelGrid";
-import { MoveStatus, Walker } from "../../units/Walker";
+import { MoveStatus, Walker, WalkerSpeed } from "../../units/Walker";
 import { DeliveryEvent } from "./DeliveryEvent";
 import { DeliveryRequest } from "./DeliveryRequest";
+import { AccessCell, TrailRouting } from "./TrailRouting";
+
+const MS_PER_SECOND = 1000;
+const CARRIER_SPEED: WalkerSpeed = {
+  walkMsPerCell: Math.round(MS_PER_SECOND / unitsConfig.carrier.walkSpeedCellsPerSec),
+  climbMsPerCell: Math.round(MS_PER_SECOND / unitsConfig.carrier.climbSpeedCellsPerSec)
+};
 
 export enum CarrierState {
   /** Standing idle, waiting for a request. */
@@ -24,23 +31,11 @@ export enum CarrierState {
 /** What the cargo getter returns while the carrier carries nothing. */
 export const NO_RESOURCE = -1;
 
-/** A cell a carrier can stand in to be at a building, with what decides which one it walks to. */
-interface AccessCell {
-  readonly index: number;
-  readonly distance: number;
-  readonly order: number;
-}
-
-/** Nearest first; cells equally far in the order they were listed. */
-function nearestFirst(a: AccessCell, b: AccessCell): number {
-  return a.distance - b.distance || a.order - b.order;
-}
-
 /**
- * A crab carrier: a Walker that sees to delivery requests. It walks to the building
- * the goods are taken from, loads for loadTicks ticks, walks them to the building
- * they are brought to, unloads for as long, and is idle again. Time only enters
- * through step(tickMs).
+ * A crab carrier: a Walker that sees to delivery requests along sand trails only.
+ * It walks to the building the goods are taken from, loads for loadTicks ticks, walks
+ * them to the building they are brought to, unloads for as long, and is idle again.
+ * Time only enters through step(tickMs).
  */
 export class Carrier extends Walker {
   public state: CarrierState = CarrierState.Idle;
@@ -48,6 +43,7 @@ export class Carrier extends Walker {
   private job: DeliveryRequest | null = null;
   private timerTicks: number = 0;
   private readonly loadTicks: number = unitsConfig.carrier.loadTicks;
+  private readonly routing: TrailRouting;
 
   constructor(
     grid: VoxelGrid,
@@ -56,7 +52,8 @@ export class Carrier extends Walker {
     public readonly id: number,
     private readonly buildings: BuildingManager
   ) {
-    super(grid, pathfinder, spawn);
+    super(grid, pathfinder, spawn, CARRIER_SPEED, PathMode.RequireTrail);
+    this.routing = new TrailRouting(grid, pathfinder);
   }
 
   /** The resource on the carrier's back, NO_RESOURCE when it carries nothing. */
@@ -145,25 +142,53 @@ export class Carrier extends Walker {
     return building.isAccessCell(this.x, this.y, this.z);
   }
 
-  /** Sets off for the access cell of the building nearest from here. False when none can be reached. */
+  /** Sets off for the access cell of the building nearest from here. False when no trail route reaches it. */
   private approach(building: Building): boolean {
-    const grid = this.grid;
-    const cells = building.getAccessCells(grid);
-    const candidates: AccessCell[] = [];
-    for (let i = 0; i < cells.length; i++) {
-      const index = cells[i];
-      candidates.push({
-        index,
-        distance: Math.abs(grid.getX(index) - this.x) + Math.abs(grid.getZ(index) - this.z),
-        order: i
-      });
-    }
-    candidates.sort(nearestFirst);
+    const candidates = this.routing.candidates(building, this.x, this.z);
+    if (this.moveToAnyAccessCell(building, candidates)) return true;
+    const hub = this.buildings.hub;
+    if (hub === null) return false;
+    const gates = this.routing.trailGates(hub, this.x, this.z);
+    if (gates.length === 0) return false;
 
+    if (hub.isAccessCell(this.x, this.y, this.z)) {
+      return this.exitThroughGate(building, candidates, gates);
+    }
+    // The target is only reachable through the warehouse: walk to a connected gate first.
+    if (!this.routing.anyGateReaches(gates, building, candidates)) return false;
+    const from = { x: this.x, y: this.y, z: this.z };
+    for (let i = 0; i < gates.length; i++) {
+      const gate = gates[i].index;
+      const gx = this.grid.getX(gate);
+      const gy = this.grid.getY(gate);
+      const gz = this.grid.getZ(gate);
+      if (!this.routing.hasRoute(from, { x: gx, y: gy, z: gz })) continue;
+      if (this.moveTo(gx, gy, gz, PathMode.RequireTrail) !== MoveStatus.Rejected) return true;
+    }
+    return false;
+  }
+
+  private moveToAnyAccessCell(building: Building, candidates: readonly AccessCell[]): boolean {
+    const grid = this.grid;
     const y = building.y;
     for (let i = 0; i < candidates.length; i++) {
       const index = candidates[i].index;
       if (this.moveTo(grid.getX(index), y, grid.getZ(index)) !== MoveStatus.Rejected) return true;
+    }
+    return false;
+  }
+
+  /** Leaves the warehouse by the nearest trail-connected gate whose trail reaches the building. */
+  private exitThroughGate(building: Building, candidates: readonly AccessCell[], gates: readonly AccessCell[]): boolean {
+    const grid = this.grid;
+    for (let g = 0; g < gates.length; g++) {
+      const gate = gates[g].index;
+      if (!this.routing.gateReaches(gate, building, candidates)) continue;
+      const gx = grid.getX(gate);
+      const gy = grid.getY(gate);
+      const gz = grid.getZ(gate);
+      this.displaceTo(gx, gy, gz);
+      if (this.moveToAnyAccessCell(building, candidates)) return true;
     }
     return false;
   }
