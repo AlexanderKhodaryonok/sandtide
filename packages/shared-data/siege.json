@@ -1,5 +1,4 @@
 {
-  "buildPhaseMs": 90000,
   "fall": {
     "safeDrop": 1,
     "damageDrop": 2,

@@ -2,8 +2,6 @@ import { BlockType, isSolidBlock, VoxelGrid } from "@sandtide/core-sim";
 import * as THREE from "three";
 
 const COLORS: Record<number, number> = {
-  [BlockType.DrySand]: 0xfde68a,
-  [BlockType.WetSand]: 0xeab308,
   [BlockType.DriftwoodPlank]: 0x92400e,
   [BlockType.SluiceClosed]: 0xdc2626,
   [BlockType.Doubloon]: 0xfbbf24
@@ -27,21 +25,18 @@ function createRoundedTileGeometry(
     shape.moveTo(-h, h - r);
     shape.quadraticCurveTo(-h, h, -h + r, h);
   }
-
   if (tr) {
     shape.lineTo(h, h);
   } else {
     shape.lineTo(h - r, h);
     shape.quadraticCurveTo(h, h, h, h - r);
   }
-
   if (br) {
     shape.lineTo(h, -h);
   } else {
     shape.lineTo(h, -h + r);
     shape.quadraticCurveTo(h, -h, h - r, -h);
   }
-
   if (bl) {
     shape.lineTo(-h, -h);
   } else {
@@ -64,7 +59,10 @@ function createRoundedTileGeometry(
 }
 
 export class DualGridBuilder {
-  private readonly geoCache = new Map<string, THREE.BufferGeometry>();
+  private readonly geoCache = new Map<number, THREE.BufferGeometry>();
+  private readonly materialCache = new Map<number, THREE.MeshStandardMaterial>();
+  private readonly pickGeometry = new THREE.BoxGeometry(1, 1, 1);
+  private readonly pickMaterial = new THREE.MeshBasicMaterial();
   private doubloonGeometry: THREE.BufferGeometry | null = null;
 
   private getDoubloonGeometry(): THREE.BufferGeometry {
@@ -72,35 +70,47 @@ export class DualGridBuilder {
       const geo = createRoundedTileGeometry(
         false, false, false, false, DOUBLOON_PLATE_HEIGHT, DOUBLOON_BEVEL
       );
-      // The tile geometry is centred on its cell; drop it to the floor so it reads as a plate.
       geo.translate(0, -0.5 + DOUBLOON_PLATE_HEIGHT * 0.5, 0);
       this.doubloonGeometry = geo;
     }
     return this.doubloonGeometry;
   }
 
-  private getGeometry(mask: number, isSand: boolean): THREE.BufferGeometry {
-    const key = `${mask}_${isSand ? 1 : 0}`;
-    let geo = this.geoCache.get(key);
+  private getGeometry(mask: number): THREE.BufferGeometry {
+    let geo = this.geoCache.get(mask);
     if (!geo) {
       const n = (mask & 1) !== 0;
       const e = (mask & 2) !== 0;
       const s = (mask & 4) !== 0;
       const w = (mask & 8) !== 0;
-      const bevel = isSand ? 0.34 : 0.14;
-      geo = createRoundedTileGeometry(n || w, n || e, s || e, s || w, 1.0, bevel);
-      this.geoCache.set(key, geo);
+      geo = createRoundedTileGeometry(n || w, n || e, s || e, s || w, 1.0, 0.14);
+      this.geoCache.set(mask, geo);
     }
     return geo;
   }
 
+  private getMaterial(color: number): THREE.MeshStandardMaterial {
+    let mat = this.materialCache.get(color);
+    if (!mat) {
+      mat = new THREE.MeshStandardMaterial({ color, roughness: 0.78, metalness: 0.05 });
+      this.materialCache.set(color, mat);
+    }
+    return mat;
+  }
+
   public rebuildMesh(grid: VoxelGrid, targetGroup: THREE.Group, hitTargets: THREE.Object3D[]): void {
+    for (const child of targetGroup.children) {
+      if ((child as THREE.InstancedMesh).isInstancedMesh) {
+        (child as THREE.InstancedMesh).dispose();
+      }
+    }
     while (targetGroup.children.length > 0) {
       targetGroup.remove(targetGroup.children[0]);
     }
     hitTargets.length = 0;
 
     const buckets = new Map<string, { geo: THREE.BufferGeometry; color: number; items: { x: number; y: number; z: number }[] }>();
+    let pickCount = 0;
 
     for (let y = 0; y < grid.height; y++) {
       for (let z = 0; z < grid.depth; z++) {
@@ -108,15 +118,13 @@ export class DualGridBuilder {
           const idx = grid.getIndex(x, y, z);
           const type = grid.blockType[idx] as BlockType;
           if (type === BlockType.Air || type === BlockType.SluiceOpen) continue;
+          pickCount++;
+          if (type === BlockType.DrySand || type === BlockType.WetSand) continue;
 
           if (type === BlockType.Doubloon) {
             let plate = buckets.get("doubloon");
             if (!plate) {
-              plate = {
-                geo: this.getDoubloonGeometry(),
-                color: COLORS[type],
-                items: []
-              };
+              plate = { geo: this.getDoubloonGeometry(), color: COLORS[type], items: [] };
               buckets.set("doubloon", plate);
             }
             plate.items.push({ x, y, z });
@@ -129,13 +137,12 @@ export class DualGridBuilder {
           const hasW = this.isSameGroup(grid, x - 1, y, z, type);
 
           const mask = (hasN ? 1 : 0) | (hasE ? 2 : 0) | (hasS ? 4 : 0) | (hasW ? 8 : 0);
-          const isSand = type === BlockType.DrySand || type === BlockType.WetSand;
           const bKey = `${type}_${mask}`;
 
           let bucket = buckets.get(bKey);
           if (!bucket) {
             bucket = {
-              geo: this.getGeometry(mask, isSand),
+              geo: this.getGeometry(mask),
               color: COLORS[type] ?? 0xffffff,
               items: []
             };
@@ -148,15 +155,13 @@ export class DualGridBuilder {
 
     const dummy = new THREE.Object3D();
     for (const bucket of buckets.values()) {
-      const mat = new THREE.MeshStandardMaterial({
-        color: bucket.color,
-        roughness: 0.78,
-        metalness: 0.05
-      });
-      const inst = new THREE.InstancedMesh(bucket.geo, mat, bucket.items.length);
+      const inst = new THREE.InstancedMesh(
+        bucket.geo,
+        this.getMaterial(bucket.color),
+        bucket.items.length
+      );
       inst.castShadow = true;
       inst.receiveShadow = true;
-
       for (let i = 0; i < bucket.items.length; i++) {
         const it = bucket.items[i];
         dummy.position.set(it.x, it.y, it.z);
@@ -167,14 +172,33 @@ export class DualGridBuilder {
       targetGroup.add(inst);
       hitTargets.push(inst);
     }
+
+    // Invisible exact grid boxes for raycasting: visuals can be organic, picking stays cell-accurate.
+    if (pickCount > 0) {
+      const pick = new THREE.InstancedMesh(this.pickGeometry, this.pickMaterial, pickCount);
+      pick.visible = false;
+      let p = 0;
+      for (let y = 0; y < grid.height; y++) {
+        for (let z = 0; z < grid.depth; z++) {
+          for (let x = 0; x < grid.width; x++) {
+            const type = grid.blockType[grid.getIndex(x, y, z)] as BlockType;
+            if (type === BlockType.Air || type === BlockType.SluiceOpen) continue;
+            dummy.position.set(x, y, z);
+            dummy.updateMatrix();
+            pick.setMatrixAt(p++, dummy.matrix);
+          }
+        }
+      }
+      pick.instanceMatrix.needsUpdate = true;
+      pick.computeBoundingSphere();
+      targetGroup.add(pick);
+      hitTargets.push(pick);
+    }
   }
 
   private isSameGroup(grid: VoxelGrid, x: number, y: number, z: number, type: BlockType): boolean {
     if (!grid.isInBounds(x, y, z)) return false;
     const neighbor = grid.blockType[grid.getIndex(x, y, z)] as BlockType;
-    if (type === BlockType.DrySand || type === BlockType.WetSand) {
-      return neighbor === BlockType.DrySand || neighbor === BlockType.WetSand;
-    }
     return isSolidBlock(neighbor) && neighbor === type;
   }
 }

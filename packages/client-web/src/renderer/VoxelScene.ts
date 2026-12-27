@@ -18,6 +18,7 @@ import { CarrierRenderer, readWalkerPosition } from "./CarrierRenderer";
 import { DualGridBuilder } from "./DualGridBuilder";
 import { EnemyRenderer } from "./EnemyRenderer";
 import { FalconetRenderer } from "./FalconetRenderer";
+import { SandTerrainBuilder } from "./SandTerrainBuilder";
 import { SquadAimPreview, SquadRenderer } from "./SquadRenderer";
 import { TownHallRenderer } from "./TownHallRenderer";
 import { DraftLink, TrapRenderer } from "./TrapRenderer";
@@ -47,6 +48,63 @@ interface OrderAim {
   facing: SquadFacing | null;
 }
 
+function waterNoise(x: number, y: number, cell: number, seed: number): number {
+  const gx = x / cell;
+  const gy = y / cell;
+  const ix = Math.floor(gx);
+  const iy = Math.floor(gy);
+  const fx = gx - ix;
+  const fy = gy - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const h = (ax: number, ay: number): number => {
+    let v = Math.imul(ax, 374761393) ^ Math.imul(ay, 668265263) ^ Math.imul(seed, 2246822519);
+    v = Math.imul(v ^ (v >>> 13), 1274126177);
+    return ((v ^ (v >>> 16)) >>> 0) / 4294967295;
+  };
+  const a = h(ix, iy);
+  const b = h(ix + 1, iy);
+  const c = h(ix, iy + 1);
+  const d = h(ix + 1, iy + 1);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+
+function makeWaterNormalTexture(): THREE.CanvasTexture {
+  const SIZE = 256;
+  const height = new Float32Array(SIZE * SIZE);
+  for (let y = 0; y < SIZE; y++) {
+    for (let x = 0; x < SIZE; x++) {
+      const n1 = waterNoise(x, y, 32, 7) + waterNoise(x + 128, y + 128, 32, 7);
+      const n2 = waterNoise(x, y, 16, 19) + waterNoise(x + 128, y + 128, 16, 19);
+      height[y * SIZE + x] = n1 * 0.3 + n2 * 0.2;
+    }
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = SIZE;
+  const ctx = canvas.getContext("2d")!;
+  const img = ctx.createImageData(SIZE, SIZE);
+  for (let y = 0; y < SIZE; y++) {
+    for (let x = 0; x < SIZE; x++) {
+      const i = (y * SIZE + x) * 4;
+      const hl = height[y * SIZE + ((x + SIZE - 1) % SIZE)];
+      const hr = height[y * SIZE + ((x + 1) % SIZE)];
+      const hu = height[((y + SIZE - 1) % SIZE) * SIZE + x];
+      const hd = height[((y + 1) % SIZE) * SIZE + x];
+      const nx = -(hr - hl) * 3.2;
+      const ny = -(hd - hu) * 3.2;
+      const inv = 1 / Math.sqrt(nx * nx + ny * ny + 1);
+      img.data[i] = (nx * inv * 0.5 + 0.5) * 255;
+      img.data[i + 1] = (ny * inv * 0.5 + 0.5) * 255;
+      img.data[i + 2] = (0.5 + 0.5 * inv) * 255;
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
 export class VoxelScene {
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
@@ -55,8 +113,12 @@ export class VoxelScene {
   private readonly terrainGroup = new THREE.Group();
   private readonly hitTargets: THREE.Object3D[] = [];
   private readonly gridBuilder = new DualGridBuilder();
+  private readonly waterMaterial: THREE.MeshStandardMaterial;
   private readonly waterMesh: THREE.InstancedMesh;
   private readonly oceanPlane: THREE.Mesh;
+  private readonly seaSurface: THREE.Mesh;
+  private readonly waterNormal: THREE.CanvasTexture;
+  private readonly sandBuilder: SandTerrainBuilder;
   private readonly unitMesh: THREE.Mesh;
   private readonly goalMarker: THREE.Mesh;
   private readonly buildingRenderer: BuildingRenderer;
@@ -115,6 +177,8 @@ export class VoxelScene {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.1;
     container.appendChild(this.renderer.domElement);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -129,22 +193,36 @@ export class VoxelScene {
     const oceanGeo = new THREE.PlaneGeometry(oceanSize, oceanSize);
     oceanGeo.rotateX(-Math.PI / 2);
     const oceanMat = new THREE.MeshStandardMaterial({
-      color: 0x0284c7,
-      roughness: 0.25,
+      color: 0x0d7285,
+      roughness: 0.3,
       metalness: 0.1
     });
     this.oceanPlane = new THREE.Mesh(oceanGeo, oceanMat);
-    this.oceanPlane.position.set(centerX, -0.15, centerZ);
+    this.oceanPlane.position.set(centerX, -0.75, centerZ);
     this.oceanPlane.receiveShadow = true;
 
+    const seaGeo = new THREE.PlaneGeometry(oceanSize, oceanSize);
+    seaGeo.rotateX(-Math.PI / 2);
+
     const waterGeo = new THREE.BoxGeometry(1.02, 1, 1.02);
-    const waterMat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
+    this.waterMaterial = new THREE.MeshStandardMaterial({
+      color: 0x55cdd4,
       transparent: true,
-      opacity: 0.72,
-      roughness: 0.2
+      opacity: 0.56,
+      roughness: 0.16
     });
-    this.waterMesh = new THREE.InstancedMesh(waterGeo, waterMat, sim.grid.totalCells);
+    this.waterMesh = new THREE.InstancedMesh(waterGeo, this.waterMaterial, sim.grid.totalCells);
+    this.waterNormal = makeWaterNormalTexture();
+    this.waterNormal.repeat.set(140, 140);
+    const seaMaterial = this.waterMaterial.clone();
+    seaMaterial.color.setHex(0x66d6dc);
+    seaMaterial.opacity = 0.5;
+    seaMaterial.roughness = 0.12;
+    seaMaterial.normalMap = this.waterNormal;
+    seaMaterial.normalScale = new THREE.Vector2(0.5, 0.5);
+    this.seaSurface = new THREE.Mesh(seaGeo, seaMaterial);
+    this.seaSurface.position.set(centerX, 0.36, centerZ);
+    this.sandBuilder = new SandTerrainBuilder();
 
     const unitGeo = new THREE.CapsuleGeometry(UNIT_RADIUS, UNIT_BODY_HEIGHT, 6, 16);
     const unitMat = new THREE.MeshStandardMaterial({
@@ -166,7 +244,7 @@ export class VoxelScene {
     this.goalMarker = new THREE.Mesh(markerGeo, markerMat);
     this.goalMarker.visible = false;
 
-    this.scene.add(this.oceanPlane, this.terrainGroup, this.waterMesh, this.unitMesh, this.goalMarker);
+    this.scene.add(this.oceanPlane, this.seaSurface, this.terrainGroup, this.sandBuilder.group, this.waterMesh, this.unitMesh, this.goalMarker);
     this.buildingRenderer = new BuildingRenderer(this.scene);
     this.falconetRenderer = new FalconetRenderer(this.scene);
     // Carriers spawn only once the warehouse is placed: size the buffers for the full crew up front.
@@ -685,6 +763,7 @@ export class VoxelScene {
     if (sig !== this.lastSignature) {
       this.lastSignature = sig;
       this.gridBuilder.rebuildMesh(this.sim.grid, this.terrainGroup, this.hitTargets);
+      this.sandBuilder.rebuildMesh(this.sim.grid);
     }
 
     const { width, depth, height, waterLevel, seaMask } = this.sim.grid;
@@ -697,7 +776,7 @@ export class VoxelScene {
           const idx = this.sim.grid.getIndex(x, y, z);
           const w = waterLevel[idx];
           if (w > 0) {
-            const h = w / 4;
+            const h = (w / 4) * 0.86;
             this.dummy.position.set(x, y - 0.5 + h * 0.5, z);
             this.dummy.scale.set(1, h, 1);
             this.dummy.updateMatrix();
@@ -712,6 +791,7 @@ export class VoxelScene {
     this.waterMesh.instanceMatrix.needsUpdate = true;
 
     const timeTicks = this.sim.tick + this.sim.tickProgress;
+    this.waterNormal.offset.set(timeTicks * 0.0021, timeTicks * 0.0013);
     this.buildingRenderer.sync(this.sim.buildings.getAll(), timeTicks);
     this.falconetRenderer.sync(this.sim.buildings.getAll());
     this.updateGhost();
@@ -789,6 +869,7 @@ export class VoxelScene {
       this.audioCtx = null;
     }
     this.trapRenderer.dispose();
+    this.sandBuilder.dispose();
     window.removeEventListener("resize", this.onResize);
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);

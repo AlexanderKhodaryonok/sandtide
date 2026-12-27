@@ -153,13 +153,6 @@ function SquadCard({
   );
 }
 
-function formatTimer(ms: number): string {
-  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
-  const minutes = Math.floor(totalSeconds / 60).toString().padStart(2, "0");
-  const seconds = (totalSeconds % 60).toString().padStart(2, "0");
-  return `${minutes}:${seconds}`;
-}
-
 function SiegeBanner({
   siege, hasWarehouse, hasTownHall, onStartAssault
 }: {
@@ -177,7 +170,7 @@ function SiegeBanner({
     : !hasTownHall
       ? hasWarehouse ? "Постройте Ратушу" : "Разместите Склад и Ратушу"
       : isBuild
-        ? `Волна ${siege.waveNumber}/${siege.waveCount} — подготовка: ${formatTimer(siege.phaseTimeLeftMs)}`
+        ? `Волна ${siege.waveNumber}/${siege.waveCount} — подготовка`
         : `Волна ${siege.waveNumber}/${siege.waveCount}: Идет бой`;
   const townHallShare = siege.townHallMaxHp > 0
     ? Math.max(0, Math.min(1, siege.townHallHp / siege.townHallMaxHp))
@@ -206,7 +199,7 @@ function SiegeBanner({
             opacity: hasTownHall ? 1 : 0.45
           }}
         >
-          Начать штурм сейчас
+          Начать штурм
         </button>
       )}
       <div style={{ width: "100%", display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "#cbd5e1" }}>
@@ -271,7 +264,6 @@ export function App() {
         outcome: sim.siege.outcome,
         waveNumber: sim.siege.waveNumber,
         waveCount: sim.siege.waveCount,
-        phaseTimeLeftMs: sim.siege.phaseTimeLeftMs,
         townHallHp: sim.townHall?.hp ?? 0,
         townHallMaxHp: sim.townHall?.maxHp ?? getBuildingDef(BuildingType.TownHall).maxHp,
         enemyCount: sim.enemyManager.count

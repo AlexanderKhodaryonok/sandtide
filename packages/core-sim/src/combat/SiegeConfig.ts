@@ -56,7 +56,6 @@ export interface WaveDef {
 }
 
 export interface SiegeConfig {
-  readonly buildPhaseMs: number;
   readonly fall: FallConfig;
   readonly sluiceWave: SluiceWaveConfig;
   readonly falconet: FalconetConfig;
@@ -114,7 +113,6 @@ if (doubloonCooldownMs % 50 !== 0) {
 
 /** Shared-data/siege.json, validated once at module load. */
 export const SIEGE_CONFIG: SiegeConfig = {
-  buildPhaseMs: positiveInt(siegeJson.buildPhaseMs, "buildPhaseMs"),
   fall: {
     safeDrop: nonNegativeInt(siegeJson.fall.safeDrop, "fall.safeDrop"),
     damageDrop: positiveInt(siegeJson.fall.damageDrop, "fall.damageDrop"),

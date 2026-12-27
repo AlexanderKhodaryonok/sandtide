@@ -247,7 +247,7 @@ export class SimulationEngine {
 
   private stepWorld(): void {
     this.tickCount++;
-    this.pushEvents(this.siege.stepWorld(gridConfig.economyTickMs));
+    this.pushEvents(this.siege.stepWorld());
     this.waterAccumulatorMs += gridConfig.economyTickMs;
     while (this.waterAccumulatorMs >= gridConfig.waterTickMs) {
       this.waterAccumulatorMs -= gridConfig.waterTickMs;

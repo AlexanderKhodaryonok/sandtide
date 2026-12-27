@@ -23,7 +23,7 @@ Write all `packages/core-sim` code for 1:1 translation to C#:
 - **Gravity:** Solid blocks at `Y > 0` require a solid block at `Y - 1`; unsupported columns collapse immediately.
 - **Hydraulics:** Cell water level `0..4`, ticks every `200ms`. Dry sand erodes in `2s` on water contact. Sluices opened from `Y >= 2` spawn a Wave (erodes dry sand, knocks squads back 2 tiles, deals fall/drowning damage).
 - **Logistics:** Buildings push requests to `LogisticsManager`; free carriers pathfind (A*) to transport crates. Turrets hold max `10` ammo and require physical carrier resupply in combat.
-- **Combat:** `3m` raid timer, `20%` slow-mo while aiming squad orders, `1×1` grid-snapped squads with facing direction.
+- **Combat:** Player-triggered assault waves (no timer), `20%` slow-mo while aiming squad orders, `1×1` grid-snapped squads with facing direction.
 
 ## 4. `client-web` Rules
 - **Renderer:** Pure Three.js (NO `@react-three/fiber`). Render sand/terrain using Dual Grid / Marching Squares rounded bevels (Townscaper / Bad North style) via `InstancedMesh` or merged smooth meshes. Interpolate entity transforms between ticks.

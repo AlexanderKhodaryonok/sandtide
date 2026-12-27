@@ -363,8 +363,6 @@ describe("wave clear rewards", () => {
         expect(sim.siege.outcome).toBe(SiegeOutcome.Ongoing);
         expect(sim.siege.phase).toBe(SiegePhase.Build);
         expect(sim.siege.waveNumber).toBe(wave + 1);
-        expect(sim.siege.phaseTimeLeftMs).toBeGreaterThanOrEqual(89900);
-        expect(sim.siege.phaseTimeLeftMs).toBeLessThanOrEqual(90000);
       }
     }
     expect(sim.siege.outcome).toBe(SiegeOutcome.Victory);

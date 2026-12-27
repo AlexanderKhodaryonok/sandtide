@@ -27,7 +27,6 @@ export interface SiegeHud {
   readonly outcome: SiegeOutcome;
   readonly waveNumber: number;
   readonly waveCount: number;
-  readonly phaseTimeLeftMs: number;
   readonly townHallHp: number;
   readonly townHallMaxHp: number;
   readonly enemyCount: number;
@@ -49,7 +48,7 @@ interface GameState {
   hasWarehouse: boolean;
   /** Whether the player has already placed the town hall. */
   hasTownHall: boolean;
-  /** Siege phase, wave, timer, town hall and enemy status. */
+  /** Siege phase, wave, town hall and enemy status. */
   siege: SiegeHud;
   sluiceTriggerCounter: number;
   /** Trigger-link mode: click a doubloon, then the sluice it should open. */
@@ -73,7 +72,6 @@ const INITIAL_SIEGE: SiegeHud = {
   outcome: SiegeOutcome.Ongoing,
   waveNumber: 1,
   waveCount: SIEGE_CONFIG.waves.length,
-  phaseTimeLeftMs: SIEGE_CONFIG.buildPhaseMs,
   townHallHp: 0,
   townHallMaxHp: TOWN_HALL_MAX_HP,
   enemyCount: 0

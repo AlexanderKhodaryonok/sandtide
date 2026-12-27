@@ -108,7 +108,6 @@ describe("siege balance data", () => {
     expect([bombers.unitCount, bombers.unitHp, bombers.damagePerSec, bombers.speedCellsPerSec, bombers.attackRangeCells])
       .toEqual([3, 40, 0, 2.5, 0]);
 
-    expect(SIEGE_CONFIG.buildPhaseMs).toBe(90000);
     const townHall = getBuildingDef(BuildingType.TownHall);
     expect([townHall.size, townHall.maxHp, townHall.buildable, townHall.unique]).toEqual([3, 300, true, true]);
     expect(SIEGE_CONFIG.waves).toHaveLength(5);
@@ -122,12 +121,11 @@ describe("siege phases and town hall", () => {
     const sim = new SimulationEngine();
     expect(sim.siege.phase).toBe(SiegePhase.Build);
     expect(sim.siege.outcome).toBe(SiegeOutcome.Ongoing);
-    expect([sim.siege.waveNumber, sim.siege.waveCount, sim.siege.phaseTimeLeftMs]).toEqual([1, 5, 90000]);
+    expect([sim.siege.waveNumber, sim.siege.waveCount]).toEqual([1, 5]);
     expect(sim.townHall).toBeNull();
     expect(startAssault(sim)).toEqual([]);
     worldTicks(sim, 10);
     expect(sim.siege.phase).toBe(SiegePhase.Build);
-    expect(sim.siege.phaseTimeLeftMs).toBe(90000);
     expect(sim.enemyManager.count).toBe(0);
   });
 
@@ -166,7 +164,6 @@ describe("siege phases and town hall", () => {
       "PHASE_CHANGED", "WAVE_STARTED", "ENEMY_SPAWNED"
     ]);
     expect(sim.siege.phase).toBe(SiegePhase.Combat);
-    expect(sim.siege.phaseTimeLeftMs).toBe(0);
     expect(sim.enemyManager.count).toBe(1);
 
     const enemy = sim.enemyManager.getAll()[0];
@@ -179,22 +176,16 @@ describe("siege phases and town hall", () => {
     expect(sim.enemyManager.count).toBe(1);
   });
 
-  it("starts the first wave after 90 s of build phase and resets the timer between waves", () => {
+  it("does not start a wave on its own and waits for the player's assault order between waves", () => {
     const sim = new SimulationEngine();
     placeTownHall(sim);
-    worldTicks(sim, 899);
+    worldTicks(sim, 2000);
     expect(sim.siege.phase).toBe(SiegePhase.Build);
-    expect(sim.siege.phaseTimeLeftMs).toBe(100);
     expect(sim.enemyManager.count).toBe(0);
 
-    sim.step();
+    startAssault(sim);
     expect(sim.siege.phase).toBe(SiegePhase.Combat);
-    expect(sim.siege.phaseTimeLeftMs).toBe(0);
     expect(sim.enemyManager.count).toBe(1);
-    const events = sim.drainEvents().map((event) => event.type);
-    expect(events).toContain("PHASE_CHANGED");
-    expect(events).toContain("WAVE_STARTED");
-    expect(events).toContain("ENEMY_SPAWNED");
 
     destroyAllEnemies(sim);
     sim.update(50);
@@ -205,7 +196,9 @@ describe("siege phases and town hall", () => {
     });
     expect(sim.siege.phase).toBe(SiegePhase.Build);
     expect(sim.siege.waveNumber).toBe(2);
-    expect(sim.siege.phaseTimeLeftMs).toBe(90000);
+    worldTicks(sim, 2000);
+    expect(sim.siege.phase).toBe(SiegePhase.Build);
+    expect(sim.enemyManager.count).toBe(0);
   });
 
   it("spawns every wave from the configured sides and wins after the fifth is cleared", () => {
@@ -756,7 +749,7 @@ describe("siege determinism", () => {
       for (let i = 0; i < sim.grid.totalCells; i++) blocks.push(sim.grid.blockType[i]);
       return JSON.stringify({
         phase: sim.siege.phase, outcome: sim.siege.outcome,
-        timeLeft: sim.siege.phaseTimeLeftMs, townHallHp: requireTownHall(sim).hp,
+        townHallHp: requireTownHall(sim).hp,
         squad: [squad.x, squad.y, squad.z, squad.totalHp, squad.facing],
         enemies, events, blocks
       });
