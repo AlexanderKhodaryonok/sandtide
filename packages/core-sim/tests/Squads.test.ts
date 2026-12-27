@@ -17,7 +17,7 @@ import {
 } from "../src";
 
 function placeWarehouse(sim: SimulationEngine): void {
-  sim.executeCommand({ type: "BUILD", building: BuildingType.Warehouse, x: 34, y: 1, z: 46 });
+  sim.executeCommand({ type: "BUILD", building: BuildingType.Warehouse, x: 304, y: 1, z: 316 });
   sim.drainEvents();
 }
 
@@ -243,15 +243,15 @@ describe("player squad movement", () => {
     expect(squad).not.toBeNull();
     if (squad === null) return;
 
-    move(sim, squad.id, 16, 2, 16, SquadFacing.North);
+    move(sim, squad.id, 286, 2, 286, SquadFacing.North);
     expect(squad.facing).toBe(SquadFacing.South);
     expect(squad.isMoving).toBe(false);
     expect(sim.drainEvents()).toContainEqual({
       type: "SQUAD_PATH_FAILED",
       squadId: squad.id,
-      x: 16,
+      x: 286,
       y: 2,
-      z: 16,
+      z: 286,
       reason: SquadMoveRejectReason.NoPath
     });
 

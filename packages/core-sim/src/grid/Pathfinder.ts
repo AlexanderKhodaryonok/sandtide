@@ -34,7 +34,10 @@ export class Pathfinder {
   private readonly minStepCost: number;
   private readonly gScore: Int32Array;
   private readonly cameFrom: Int32Array;
-  private readonly closed: Uint8Array;
+  // Generation stamps avoid clearing grid-sized buffers on every search.
+  private readonly gStamp: Uint16Array;
+  private readonly closedStamp: Uint16Array;
+  private searchGeneration = 0;
   private readonly open: OpenList;
 
   constructor(private readonly grid: VoxelGrid) {
@@ -44,8 +47,9 @@ export class Pathfinder {
     );
     this.gScore = new Int32Array(grid.totalCells);
     this.cameFrom = new Int32Array(grid.totalCells);
-    this.closed = new Uint8Array(grid.totalCells);
-    this.open = new OpenList(grid.totalCells);
+    this.gStamp = new Uint16Array(grid.totalCells);
+    this.closedStamp = new Uint16Array(grid.totalCells);
+    this.open = new OpenList(Math.min(grid.totalCells, 256));
   }
 
   /** Cell indices from start to goal inclusive, or null when there is no route. */
@@ -88,28 +92,36 @@ export class Pathfinder {
   private search(
     start: GridPos, goal: GridPos, trailOnly: boolean, useTrailCost: boolean
   ): Int32Array | null {
-    this.gScore.fill(NONE);
-    this.cameFrom.fill(NONE);
-    this.closed.fill(0);
+    this.searchGeneration++;
+    if (this.searchGeneration > 0xffff) {
+      this.searchGeneration = 1;
+      this.gStamp.fill(0);
+      this.closedStamp.fill(0);
+    }
+    const generation = this.searchGeneration;
     this.open.clear();
 
     const startIdx = this.grid.getIndex(start.x, start.y, start.z);
     const goalIdx = this.grid.getIndex(goal.x, goal.y, goal.z);
+    this.gStamp[startIdx] = generation;
     this.gScore[startIdx] = 0;
+    this.cameFrom[startIdx] = NONE;
     const startH = this.heuristic(start.x, start.z, goal);
     this.open.push(startIdx, startH, startH);
 
     while (this.open.count > 0) {
       const current = this.open.pop();
-      if (this.closed[current] === 1) continue;
+      if (this.closedStamp[current] === generation) continue;
       if (current === goalIdx) return this.reconstruct(goalIdx);
-      this.closed[current] = 1;
-      this.expand(current, goal, trailOnly, useTrailCost);
+      this.closedStamp[current] = generation;
+      this.expand(current, goal, trailOnly, useTrailCost, generation);
     }
     return null;
   }
 
-  private expand(current: number, goal: GridPos, trailOnly: boolean, useTrailCost: boolean): void {
+  private expand(
+    current: number, goal: GridPos, trailOnly: boolean, useTrailCost: boolean, generation: number
+  ): void {
     const grid = this.grid;
     const x = grid.getX(current);
     const y = grid.getY(current);
@@ -138,9 +150,9 @@ export class Pathfinder {
           stepCost = dy === 0 ? cfg.walkStepCost : cfg.climbStepCost;
         }
         const gNew = g + stepCost;
-        const gOld = this.gScore[nIdx];
-        if (gOld !== NONE && gNew >= gOld) continue;
+        if (this.gStamp[nIdx] === generation && gNew >= this.gScore[nIdx]) continue;
 
+        this.gStamp[nIdx] = generation;
         this.gScore[nIdx] = gNew;
         this.cameFrom[nIdx] = current;
         this.open.push(nIdx, gNew + h, h);

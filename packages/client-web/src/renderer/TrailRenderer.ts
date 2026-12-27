@@ -8,7 +8,6 @@ import { makeTrailTextures } from "./TrailTexture";
 // heightfield. Capsule coverage around trail centres and their links gives rounded dead
 // ends and turns; a soft noisy fringe blends the packed sand into the loose sand.
 
-const N = 8;
 const TRAIL_RADIUS = 0.38;
 const TRAIL_FEATHER = 0.1;
 const EDGE_WOBBLE = 0.14;
@@ -67,6 +66,7 @@ export class TrailRenderer {
   private readonly decorations: THREE.InstancedMesh[] = [];
   private trailMesh: THREE.Mesh | null = null;
 
+  private samplesPerCell = 8;
   private edgeNoise: Float32Array | null = null;
   private noiseSx = 0;
   private noiseSz = 0;
@@ -118,6 +118,7 @@ export class TrailRenderer {
   }
 
   private ensureNoise(sx: number, sz: number): Float32Array {
+    const N = this.samplesPerCell;
     if (this.edgeNoise === null || this.noiseSx !== sx || this.noiseSz !== sz) {
       const data = new Float32Array(sx * sz);
       for (let j = 0; j < sz; j++) {
@@ -152,6 +153,15 @@ export class TrailRenderer {
 
   public rebuild(grid: VoxelGrid, sand: SandTerrainBuilder): void {
     this.clearOld();
+    const span = Math.max(grid.width, grid.depth);
+    const nextSamples = span > 450 ? 3 : span > 128 ? 4 : 8;
+    if (nextSamples !== this.samplesPerCell) {
+      this.samplesPerCell = nextSamples;
+      this.edgeNoise = null;
+      this.fields.length = 0;
+      this.vmaps.length = 0;
+    }
+    const N = this.samplesPerCell;
     const W = grid.width;
     const D = grid.depth;
     const H = grid.height;

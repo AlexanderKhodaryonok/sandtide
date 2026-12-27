@@ -123,7 +123,10 @@ export class VoxelScene {
   private readonly hitTargets: THREE.Object3D[] = [];
   private readonly gridBuilder = new DualGridBuilder();
   private readonly waterMaterial: THREE.MeshStandardMaterial;
-  private readonly waterMesh: THREE.InstancedMesh;
+  private readonly waterGeometry: THREE.BoxGeometry;
+  private waterMesh: THREE.InstancedMesh;
+  private waterCapacity = 0;
+  private waterRendered = 0;
   private readonly oceanPlane: THREE.Mesh;
   private readonly seaSurface: THREE.Mesh;
   private readonly waterNormal: THREE.CanvasTexture;
@@ -217,16 +220,17 @@ export class VoxelScene {
     const seaGeo = new THREE.PlaneGeometry(oceanSize, oceanSize);
     seaGeo.rotateX(-Math.PI / 2);
 
-    const waterGeo = new THREE.BoxGeometry(1.02, 1, 1.02);
+    this.waterGeometry = new THREE.BoxGeometry(1.02, 1, 1.02);
     this.waterMaterial = new THREE.MeshStandardMaterial({
       color: 0x55cdd4,
       transparent: true,
       opacity: 0.56,
       roughness: 0.16
     });
-    this.waterMesh = new THREE.InstancedMesh(waterGeo, this.waterMaterial, sim.grid.totalCells);
+    this.waterMesh = this.createWaterMesh(1024);
     this.waterNormal = makeWaterNormalTexture();
-    this.waterNormal.repeat.set(140, 140);
+    const waterRepeat = Math.max(1, Math.round(span * (140 / 68)));
+    this.waterNormal.repeat.set(waterRepeat, waterRepeat);
     const seaMaterial = this.waterMaterial.clone();
     seaMaterial.color.setHex(0x66d6dc);
     seaMaterial.opacity = 0.5;
@@ -278,6 +282,29 @@ export class VoxelScene {
     this.renderer.domElement.addEventListener("pointercancel", this.onPointerCancel);
     this.renderer.domElement.addEventListener("pointermove", this.onPointerMove);
     this.renderer.domElement.addEventListener("pointerleave", this.onPointerLeave);
+  }
+
+  private createWaterMesh(capacity: number): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(this.waterGeometry, this.waterMaterial, capacity);
+    mesh.count = 0;
+    this.waterCapacity = capacity;
+    return mesh;
+  }
+
+  private growWaterMesh(needed: number): void {
+    let capacity = Math.max(1024, this.waterCapacity);
+    while (capacity < needed) capacity *= 2;
+    const previous = this.waterMesh;
+    const next = this.createWaterMesh(capacity);
+    if (this.waterRendered > 0) {
+      next.instanceMatrix.array.set(
+        previous.instanceMatrix.array.subarray(0, this.waterRendered * 16)
+      );
+    }
+    this.scene.remove(previous);
+    previous.dispose();
+    this.waterMesh = next;
+    this.scene.add(next);
   }
 
   private setupLights(): void {
@@ -883,6 +910,10 @@ export class VoxelScene {
           const idx = this.sim.grid.getIndex(x, y, z);
           const w = waterLevel[idx];
           if (w > 0) {
+            if (wCount >= this.waterCapacity) {
+              this.waterRendered = wCount;
+              this.growWaterMesh(wCount + 1);
+            }
             const h = (w / 4) * 0.86;
             this.dummy.position.set(x, y - 0.5 + h * 0.5, z);
             this.dummy.scale.set(1, h, 1);
@@ -894,6 +925,7 @@ export class VoxelScene {
       }
     }
 
+    this.waterRendered = wCount;
     this.waterMesh.count = wCount;
     this.waterMesh.instanceMatrix.needsUpdate = true;
 

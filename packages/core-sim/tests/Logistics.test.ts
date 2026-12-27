@@ -7,15 +7,15 @@ import {
 
 const HUB = 0;
 // Flat sand next to the start warehouse (34..35, 46..47) where the buildable buildings fit.
-const SITE = { x: 37, y: 1, z: 46 };
-const SECOND_SITE = { x: 37, y: 1, z: 49 };
+const SITE = { x: 307, y: 1, z: 316 };
+const SECOND_SITE = { x: 307, y: 1, z: 319 };
 
 function steps(sim: SimulationEngine, count: number): void {
   for (let i = 0; i < count; i++) sim.step();
 }
 
 function placeWarehouse(sim: SimulationEngine): void {
-  sim.executeCommand({ type: "BUILD", building: BuildingType.Warehouse, x: 34, y: 1, z: 46 });
+  sim.executeCommand({ type: "BUILD", building: BuildingType.Warehouse, x: 304, y: 1, z: 316 });
   expect(sim.drainEvents().map((event) => event.type)).toEqual(["BUILDING_PLACED"]);
 }
 
@@ -119,7 +119,7 @@ describe("logistics", () => {
   it("carries each plank the sawmill makes to the warehouse", () => {
     const sim = new SimulationEngine();
     const sawmill = build(sim, BuildingType.Sawmill);
-    layTrail(sim, [[36, 46]]);
+    layTrail(sim, [[306, 316]]);
 
     const ticks = runUntil(sim, () => stock(sim, ResourceType.Planks) === 20, 400);
     expect(ticks).toBeGreaterThan(40); // nothing to carry before the first plank exists
@@ -132,7 +132,7 @@ describe("logistics", () => {
   it("fetches planks for the distillery from the warehouse and brings its rum back", () => {
     const sim = new SimulationEngine();
     const distillery = build(sim, BuildingType.Distillery);
-    layTrail(sim, [[36, 46]]);
+    layTrail(sim, [[306, 316]]);
 
     expect(runUntil(sim, () => distillery.getReceiveRoom() < 6, 200)).toBeGreaterThan(0);
     expect(runUntil(sim, () => stock(sim, ResourceType.Rum) === 11, 400)).toBeGreaterThan(0);
@@ -166,7 +166,7 @@ describe("logistics", () => {
     expect(stock(sim, ResourceType.Planks)).toBe(19);
     expect(sim.logistics.queueLength).toBe(1);
 
-    layTrail(sim, [[36, 46]]);
+    layTrail(sim, [[306, 316]]);
     expect(runUntil(sim, () => stock(sim, ResourceType.Planks) === 20, 100)).toBeGreaterThan(0);
     expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(0);
   });
@@ -188,7 +188,7 @@ describe("logistics", () => {
     expect(deliveries(sim)).toEqual([]);
 
     fill(sim, gate, BlockType.Air);
-    layTrail(sim, [[36, 46]]);
+    layTrail(sim, [[306, 316]]);
     steps(sim, 100);
 
     // The three waiting loads arrived first of all; the rest of the buffer was fetched after them.
@@ -224,12 +224,12 @@ describe("logistics", () => {
       for (let x = 0; x < grid.width; x++) grid.setBlock(x, 0, z, BlockType.WetSand);
     }
     const buildings = new BuildingManager(grid);
-    expect(buildings.place(BuildingType.Warehouse, 34, 1, 46)).not.toBeNull();
+    expect(buildings.place(BuildingType.Warehouse, 304, 1, 316)).not.toBeNull();
     const logistics = new LogisticsManager(grid, new Pathfinder(grid), buildings);
 
-    const sawmill = buildings.place(BuildingType.Sawmill, 37, 1, 46) as Workshop;
-    const distillery = buildings.place(BuildingType.Distillery, 30, 1, 46) as Workshop;
-    const quarry = buildings.place(BuildingType.Quarry, 37, 1, 49) as Workshop;
+    const sawmill = buildings.place(BuildingType.Sawmill, 307, 1, 316) as Workshop;
+    const distillery = buildings.place(BuildingType.Distillery, 300, 1, 316) as Workshop;
+    const quarry = buildings.place(BuildingType.Quarry, 307, 1, 319) as Workshop;
     expect([sawmill, distillery, quarry].every((b) => b !== null)).toBe(true);
 
     // Make one crate of each resource and fill the warehouse to the brim.

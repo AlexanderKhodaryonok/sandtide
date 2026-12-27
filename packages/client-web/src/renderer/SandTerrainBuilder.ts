@@ -5,7 +5,8 @@ import * as THREE from "three";
 // its footprint, coastlines erode smoothly into the sea, and height steps become steep
 // sand banks instead of cubes. Samples are shared on a fine grid so normals stay smooth.
 
-const N = 6; // samples per cell edge
+const MAX_SAMPLES = 6; // samples per cell edge, at most
+const TARGET_SPAN = 800; // finest mesh edge in samples; larger islands sample coarser
 const SHOULDER_RADIUS = 0.34; // cells
 const SHOULDER_POWER = 2.0;
 const HEIGHT_MIN = -0.8;
@@ -145,6 +146,7 @@ export class SandTerrainBuilder {
   private heightField: Float32Array | null = null;
   private fieldSx = 0;
   private fieldSz = 0;
+  private fieldN = MAX_SAMPLES;
   private fieldX0 = 0;
   private fieldZ0 = 0;
 
@@ -241,6 +243,9 @@ export class SandTerrainBuilder {
     const bx1 = Math.min(W - 1, maxX + PAD_CELLS);
     const bz0 = Math.max(0, minZ - PAD_CELLS);
     const bz1 = Math.min(D - 1, maxZ + PAD_CELLS);
+    const extent = Math.max(bx1 - bx0 + 1, bz1 - bz0 + 1);
+    const N = Math.max(1, Math.min(MAX_SAMPLES, Math.round(TARGET_SPAN / extent)));
+    this.fieldN = N;
     const sx = (bx1 - bx0 + 1) * N + 1;
     const sz = (bz1 - bz0 + 1) * N + 1;
     const wx0 = bx0 - 0.5;
@@ -525,8 +530,8 @@ export class SandTerrainBuilder {
   public sampleHeight(wx: number, wz: number): number {
     const field = this.heightField;
     if (field === null) return NaN;
-    const fx = (wx - this.fieldX0) * N;
-    const fz = (wz - this.fieldZ0) * N;
+    const fx = (wx - this.fieldX0) * this.fieldN;
+    const fz = (wz - this.fieldZ0) * this.fieldN;
     if (fx < 0 || fz < 0 || fx > this.fieldSx - 1 || fz > this.fieldSz - 1) return NaN;
 
     const i0 = Math.floor(fx);
@@ -547,6 +552,7 @@ export class SandTerrainBuilder {
     this.heightField = null;
     this.fieldSx = 0;
     this.fieldSz = 0;
+    this.fieldN = MAX_SAMPLES;
   }
 
   private setMeshGeometry(mesh: THREE.Mesh | null, geo: THREE.BufferGeometry | null): void {

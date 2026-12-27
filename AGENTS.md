@@ -29,3 +29,8 @@ Write all `packages/core-sim` code for 1:1 translation to C#:
 - **Renderer:** Pure Three.js (NO `@react-three/fiber`). Render sand/terrain using Dual Grid / Marching Squares rounded bevels (Townscaper / Bad North style) via `InstancedMesh` or merged smooth meshes. Interpolate entity transforms between ticks.
 - **Threading:** Run `SimulationEngine` in a Web Worker; pass buffers via `Transferable`.
 - **UI:** React + Tailwind + Zustand for 2D HUD only. Throttle state sync to `250ms` (4 Hz).
+
+## 5. Testing Policy (Minimal & High-Value Only)
+- **Write tests ONLY for critical core-sim algorithms:** A* pathfinding (diagonal corner-cutting, stairs), gravity collapse, water erosion/waves, and production/logistics math.
+- **FORBIDDEN:** Do NOT write unit/component tests for client-web (Three.js rendering, React UI, Zustand stores), trivial getters/setters, or repetitive edge-case permutations.
+- **Conciseness:** Keep test suites under 3–5 focused assertions per module; do not create mock-heavy test boilerplate unless explicitly asked.

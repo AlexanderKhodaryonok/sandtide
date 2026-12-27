@@ -34,11 +34,11 @@ function worldTicks(sim: SimulationEngine, count: number): void {
 }
 
 function placeWarehouse(sim: SimulationEngine): void {
-  sim.executeCommand({ type: "BUILD", building: BuildingType.Warehouse, x: 34, y: 1, z: 46 });
+  sim.executeCommand({ type: "BUILD", building: BuildingType.Warehouse, x: 304, y: 1, z: 316 });
   sim.drainEvents();
 }
 
-function placeTownHall(sim: SimulationEngine, x = 18, y = 1, z = 18): void {
+function placeTownHall(sim: SimulationEngine, x = 288, y = 1, z = 288): void {
   sim.executeCommand({ type: "BUILD", building: BuildingType.TownHall, x, y, z });
   sim.drainEvents();
 }
@@ -85,16 +85,16 @@ function startAssault(sim: SimulationEngine): string[] {
 
 /** Recreates the water-backed high sluice at (16, 2, 19) on the flat island. */
 function buildHighSluice(sim: SimulationEngine): void {
-  expect(sim.grid.setBlock(16, 1, 19, BlockType.WetSand)).toBe(true);
-  expect(sim.grid.setBlock(16, 2, 19, BlockType.SluiceClosed)).toBe(true);
-  sim.grid.waterLevel[sim.grid.getIndex(17, 2, 19)] = 4;
+  expect(sim.grid.setBlock(286, 1, 289, BlockType.WetSand)).toBe(true);
+  expect(sim.grid.setBlock(286, 2, 289, BlockType.SluiceClosed)).toBe(true);
+  sim.grid.waterLevel[sim.grid.getIndex(287, 2, 289)] = 4;
 }
 
 /** Five-cell dry sand wall segment that bombers can target. */
 function buildTestWall(sim: SimulationEngine): void {
-  for (let z = 28; z <= 32; z++) {
-    expect(sim.grid.setBlock(30, 1, z, BlockType.DrySand)).toBe(true);
-    expect(sim.grid.setBlock(30, 2, z, BlockType.DrySand)).toBe(true);
+  for (let z = 298; z <= 302; z++) {
+    expect(sim.grid.setBlock(300, 1, z, BlockType.DrySand)).toBe(true);
+    expect(sim.grid.setBlock(300, 2, z, BlockType.DrySand)).toBe(true);
   }
 }
 
@@ -132,29 +132,29 @@ describe("siege phases and town hall", () => {
   it("lets the player place the town hall on flat ground and blocks its footprint", () => {
     const sim = new SimulationEngine();
     placeWarehouse(sim);
-    sim.executeCommand({ type: "BUILD", building: BuildingType.TownHall, x: 18, y: 1, z: 18 });
+    sim.executeCommand({ type: "BUILD", building: BuildingType.TownHall, x: 288, y: 1, z: 288 });
     expect(sim.drainEvents()).toEqual([
-      { type: "BUILDING_PLACED", building: BuildingType.TownHall, x: 18, y: 1, z: 18 }
+      { type: "BUILDING_PLACED", building: BuildingType.TownHall, x: 288, y: 1, z: 288 }
     ]);
 
     const hall = requireTownHall(sim);
     expect(hall).toBeInstanceOf(TownHall);
-    expect([hall.x, hall.y, hall.z, hall.hp, hall.maxHp]).toEqual([18, 1, 18, 300, 300]);
-    for (let z = 18; z <= 20; z++) {
-      for (let x = 18; x <= 20; x++) {
+    expect([hall.x, hall.y, hall.z, hall.hp, hall.maxHp]).toEqual([288, 1, 288, 300, 300]);
+    for (let z = 288; z <= 290; z++) {
+      for (let x = 288; x <= 290; x++) {
         expect(sim.grid.buildingId[sim.grid.getIndex(x, 1, z)]).toBe(hall.id);
         expect(sim.grid.buildingId[sim.grid.getIndex(x, 2, z)]).toBe(hall.id);
         expect(sim.grid.isStandable(x, 1, z)).toBe(false);
       }
     }
     // No plateau remains: the old high ground is ordinary flat land.
-    expect(sim.grid.blockType[sim.grid.getIndex(15, 1, 15)]).toBe(BlockType.Air);
-    expect(sim.grid.isStandable(15, 1, 15)).toBe(true);
-    expect(sim.grid.setBlock(19, 1, 19, BlockType.WetSand)).toBe(false);
-    expect(sim.grid.setBlock(19, 2, 19, BlockType.WetSand)).toBe(false);
-    expect(sim.grid.setBlock(19, 0, 19, BlockType.Air)).toBe(false);
-    expect(sim.canBuild(BuildingType.FalconetTurret, 19, 1, 19)).not.toBe(BuildRejectReason.None);
-    expect(sim.canBuild(BuildingType.FalconetTurret, 16, 1, 19)).toBe(BuildRejectReason.None);
+    expect(sim.grid.blockType[sim.grid.getIndex(285, 1, 285)]).toBe(BlockType.Air);
+    expect(sim.grid.isStandable(285, 1, 285)).toBe(true);
+    expect(sim.grid.setBlock(289, 1, 289, BlockType.WetSand)).toBe(false);
+    expect(sim.grid.setBlock(289, 2, 289, BlockType.WetSand)).toBe(false);
+    expect(sim.grid.setBlock(289, 0, 289, BlockType.Air)).toBe(false);
+    expect(sim.canBuild(BuildingType.FalconetTurret, 289, 1, 289)).not.toBe(BuildRejectReason.None);
+    expect(sim.canBuild(BuildingType.FalconetTurret, 286, 1, 289)).toBe(BuildRejectReason.None);
   });
 
   it("starts wave 1 immediately on START_ASSAULT and ignores repeat orders in combat", () => {
@@ -280,7 +280,7 @@ describe("enemy AI", () => {
     const enemy = sim.enemyManager.getAll()[0];
 
     let sawTownHallHit = false;
-    for (let i = 0; i < 800 && !sawTownHallHit; i++) {
+    for (let i = 0; i < 4000 && !sawTownHallHit; i++) {
       sim.update(50);
       const events = sim.drainEvents();
       if (events.some((event) => event.type === "TOWN_HALL_DAMAGED")) sawTownHallHit = true;
@@ -389,7 +389,7 @@ describe("falconet artillery", () => {
   function buildLoadedTurret(sim: SimulationEngine, ammo = 2): number {
     if (sim.buildings.hub === null) placeWarehouse(sim);
     if (sim.townHall === null) placeTownHall(sim);
-    sim.executeCommand({ type: "BUILD", building: BuildingType.FalconetTurret, x: 21, y: 1, z: 20 });
+    sim.executeCommand({ type: "BUILD", building: BuildingType.FalconetTurret, x: 291, y: 1, z: 290 });
     const events = sim.drainEvents();
     expect(events.map((event) => event.type)).toEqual(["BUILDING_PLACED"]);
     const turret = sim.buildings.get(sim.buildings.count - 1);
@@ -401,7 +401,7 @@ describe("falconet artillery", () => {
   it("telegraphs a locked cell, spends one ball, hits 25 after 0.8 s and reloads in 3 s", () => {
     const sim = new SimulationEngine();
     const turretId = buildLoadedTurret(sim, 2);
-    const enemy = spawnEnemy(sim, EnemySquadType.Musketeers, 21, 1, 19, SquadFacing.West);
+    const enemy = spawnEnemy(sim, EnemySquadType.Musketeers, 291, 1, 289, SquadFacing.West);
     expect(enemy.totalHp).toBe(180);
     startAssault(sim);
 
@@ -409,10 +409,10 @@ describe("falconet artillery", () => {
     let events = sim.drainEvents();
     const fired = events.find((event) => event.type === "FALCONET_FIRED");
     expect(fired).toEqual({
-      type: "FALCONET_FIRED", turretId, x: 21, y: 1, z: 20, targetX: 21, targetY: 1, targetZ: 19
+      type: "FALCONET_FIRED", turretId, x: 291, y: 1, z: 290, targetX: 291, targetY: 1, targetZ: 289
     });
     expect(sim.artillery.getPendingShots()).toHaveLength(1);
-    expect(sim.artillery.getPendingShots()[0]).toMatchObject({ turretId, targetX: 21, targetY: 1, targetZ: 19, ticksLeft: 16 });
+    expect(sim.artillery.getPendingShots()[0]).toMatchObject({ turretId, targetX: 291, targetY: 1, targetZ: 289, ticksLeft: 16 });
     const turret = sim.buildings.get(turretId) as unknown as { getAmmoCount: () => number };
     expect(turret.getAmmoCount()).toBe(1);
 
@@ -424,7 +424,7 @@ describe("falconet artillery", () => {
     combatTicks(sim, 1);
     events = sim.drainEvents();
     expect(events).toContainEqual({
-      type: "CANNON_IMPACT", turretId, targetX: 21, targetY: 1, targetZ: 19, hitEnemyIds: [enemy.id]
+      type: "CANNON_IMPACT", turretId, targetX: 291, targetY: 1, targetZ: 289, hitEnemyIds: [enemy.id]
     });
     expect(enemy.totalHp).toBe(155);
     expect(sim.artillery.getPendingShots()).toHaveLength(0);
@@ -443,20 +443,20 @@ describe("falconet artillery", () => {
   it("misses if the target leaves the marked cell and never harms player squads", () => {
     const sim = new SimulationEngine();
     const turretId = buildLoadedTurret(sim, 1);
-    const enemy = spawnEnemy(sim, EnemySquadType.Musketeers, 21, 1, 19, SquadFacing.West);
+    const enemy = spawnEnemy(sim, EnemySquadType.Musketeers, 291, 1, 289, SquadFacing.West);
     startAssault(sim);
     sim.update(50);
     sim.drainEvents();
     expect(sim.artillery.getPendingShots()).toHaveLength(1);
 
-    enemy.displaceTo(21, 1, 18);
+    enemy.displaceTo(291, 1, 288);
     const player = recruit(sim, SquadType.Shieldbearers);
-    player.displaceTo(21, 1, 19);
+    player.displaceTo(291, 1, 289);
     const before = player.totalHp;
     const events: CombatEvent[] = [];
     for (let i = 0; i < 16; i++) events.push(...sim.artillery.stepCombat(true));
     expect(events).toContainEqual({
-      type: "CANNON_IMPACT", turretId, targetX: 21, targetY: 1, targetZ: 19, hitEnemyIds: []
+      type: "CANNON_IMPACT", turretId, targetX: 291, targetY: 1, targetZ: 289, hitEnemyIds: []
     });
     expect(enemy.totalHp).toBe(180);
     expect(player.totalHp).toBe(before);
@@ -465,14 +465,14 @@ describe("falconet artillery", () => {
   it("does not fire outside range 6 or without ammunition", () => {
     const sim = new SimulationEngine();
     buildLoadedTurret(sim, 0);
-    spawnEnemy(sim, EnemySquadType.Musketeers, 21, 1, 19, SquadFacing.West);
+    spawnEnemy(sim, EnemySquadType.Musketeers, 291, 1, 289, SquadFacing.West);
     startAssault(sim);
     sim.update(50);
     expect(sim.drainEvents().some((event) => event.type === "FALCONET_FIRED")).toBe(false);
 
     const far = new SimulationEngine();
     buildLoadedTurret(far, 2);
-    spawnEnemy(far, EnemySquadType.Musketeers, 28, 1, 20, SquadFacing.West);
+    spawnEnemy(far, EnemySquadType.Musketeers, 298, 1, 290, SquadFacing.West);
     startAssault(far);
     far.update(50);
     expect(far.drainEvents().some((event) => event.type === "FALCONET_FIRED")).toBe(false);
@@ -486,24 +486,24 @@ describe("bombers", () => {
     placeTownHall(sim);
     buildTestWall(sim);
     const player = recruit(sim, SquadType.Shieldbearers);
-    player.displaceTo(31, 1, 32);
-    const bomber = spawnEnemy(sim, EnemySquadType.Bombers, 31, 1, 30, SquadFacing.West);
+    player.displaceTo(301, 1, 302);
+    const bomber = spawnEnemy(sim, EnemySquadType.Bombers, 301, 1, 300, SquadFacing.West);
     startAssault(sim);
     sim.update(50);
     const events = sim.drainEvents();
 
     expect(events).toContainEqual({
-      type: "BOMB_EXPLODED", enemyId: bomber.id, x: 31, y: 1, z: 30, radius: 1.5, hitTownHall: false
+      type: "BOMB_EXPLODED", enemyId: bomber.id, x: 301, y: 1, z: 300, radius: 1.5, hitTownHall: false
     });
     expect(events).toContainEqual({
       type: "ENEMY_DESTROYED", enemyId: bomber.id, enemyType: EnemySquadType.Bombers,
-      x: 31, y: 1, z: 30, cause: DamageCause.Bomb
+      x: 301, y: 1, z: 300, cause: DamageCause.Bomb
     });
     expect(sim.enemyManager.get(bomber.id)).toBeNull();
     expect(player.totalHp).toBe(300);
-    for (const z of [29, 30, 31]) {
-      expect(sim.grid.blockType[sim.grid.getIndex(30, 1, z)]).toBe(BlockType.Air);
-      expect(sim.grid.blockType[sim.grid.getIndex(30, 2, z)]).toBe(BlockType.Air);
+    for (const z of [299, 300, 301]) {
+      expect(sim.grid.blockType[sim.grid.getIndex(300, 1, z)]).toBe(BlockType.Air);
+      expect(sim.grid.blockType[sim.grid.getIndex(300, 2, z)]).toBe(BlockType.Air);
     }
     expect(events.filter((event) => event.type === "BLOCK_DESTROYED" && event.cause === 1).length).toBeGreaterThanOrEqual(4);
   });
@@ -513,21 +513,21 @@ describe("bombers", () => {
     placeTownHall(sim);
     buildTestWall(sim);
     for (let y = 3; y <= 5; y++) {
-      expect(sim.grid.setBlock(30, y, 30, BlockType.WetSand)).toBe(true);
+      expect(sim.grid.setBlock(300, y, 300, BlockType.WetSand)).toBe(true);
     }
-    const bomber = spawnEnemy(sim, EnemySquadType.Bombers, 31, 1, 30, SquadFacing.West);
+    const bomber = spawnEnemy(sim, EnemySquadType.Bombers, 301, 1, 300, SquadFacing.West);
     startAssault(sim);
     sim.update(50);
     const events = sim.drainEvents();
     expect(events).toContainEqual({
-      type: "BLOCK_COLLAPSED", x: 30, y: 3, z: 30, cause: 1
+      type: "BLOCK_COLLAPSED", x: 300, y: 3, z: 300, cause: 1
     });
     expect(events).toContainEqual({
-      type: "BLOCK_COLLAPSED", x: 30, y: 5, z: 30, cause: 1
+      type: "BLOCK_COLLAPSED", x: 300, y: 5, z: 300, cause: 1
     });
     expect(bomber.totalHp).toBe(0);
     for (let y = 3; y <= 5; y++) {
-      expect(sim.grid.blockType[sim.grid.getIndex(30, y, 30)]).toBe(BlockType.Air);
+      expect(sim.grid.blockType[sim.grid.getIndex(300, y, 300)]).toBe(BlockType.Air);
     }
   });
 
@@ -535,61 +535,61 @@ describe("bombers", () => {
     const sim = new SimulationEngine();
     placeTownHall(sim);
     const hall = requireTownHall(sim);
-    const bomber = spawnEnemy(sim, EnemySquadType.Bombers, 21, 1, 20, SquadFacing.West);
+    const bomber = spawnEnemy(sim, EnemySquadType.Bombers, 291, 1, 290, SquadFacing.West);
     startAssault(sim);
     sim.update(50);
     const events = sim.drainEvents();
     expect(events).toContainEqual({
-      type: "BOMB_EXPLODED", enemyId: bomber.id, x: 21, y: 1, z: 20, radius: 1.5, hitTownHall: true
+      type: "BOMB_EXPLODED", enemyId: bomber.id, x: 291, y: 1, z: 290, radius: 1.5, hitTownHall: true
     });
     expect(events.some((event) => event.type === "TOWN_HALL_DAMAGED" && event.hp === 180)).toBe(true);
     expect(hall.hp).toBe(180);
-    expect(sim.grid.buildingId[sim.grid.getIndex(19, 1, 19)]).toBe(hall.id);
-    expect(sim.grid.blockType[sim.grid.getIndex(19, 0, 19)]).toBe(BlockType.WetSand);
+    expect(sim.grid.buildingId[sim.grid.getIndex(289, 1, 289)]).toBe(hall.id);
+    expect(sim.grid.blockType[sim.grid.getIndex(289, 0, 289)]).toBe(BlockType.WetSand);
   });
 });
 
 describe("sluice waves and falls", () => {
   it("opens only a high sluice into a wave, which advances one cell per water tick, erodes dry sand and stops at the sea", () => {
     const sim = new SimulationEngine();
-    expect(sim.grid.seaMask[sim.grid.getFlatIndex(12, 19)]).toBe(0);
-    expect(sim.grid.setBlock(13, 1, 19, BlockType.DrySand)).toBe(true);
-    expect(sim.grid.setBlock(13, 2, 19, BlockType.DrySand)).toBe(true);
+    expect(sim.grid.seaMask[sim.grid.getFlatIndex(282, 289)]).toBe(0);
+    expect(sim.grid.setBlock(283, 1, 289, BlockType.DrySand)).toBe(true);
+    expect(sim.grid.setBlock(283, 2, 289, BlockType.DrySand)).toBe(true);
     buildHighSluice(sim);
 
     sim.executeCommand({ type: "TOGGLE_SLUICES" });
     const opened = sim.drainEvents();
     expect(opened).toEqual([{
-      type: "SLUICE_WAVE_STARTED", waveId: 0, x: 16, y: 2, z: 19, dx: -1, dz: 0
+      type: "SLUICE_WAVE_STARTED", waveId: 0, x: 286, y: 2, z: 289, dx: -1, dz: 0
     }]);
     expect(sim.waves.getActiveWaves()).toHaveLength(1);
 
     worldTicks(sim, 2);
     let events = sim.drainEvents();
     expect(events).toContainEqual({
-      type: "SLUICE_WAVE_FRONT", waveId: 0, x: 15, y: 2, z: 19, dx: -1, dz: 0
+      type: "SLUICE_WAVE_FRONT", waveId: 0, x: 285, y: 2, z: 289, dx: -1, dz: 0
     });
-    expect(sim.grid.blockType[sim.grid.getIndex(13, 2, 19)]).toBe(BlockType.DrySand);
+    expect(sim.grid.blockType[sim.grid.getIndex(283, 2, 289)]).toBe(BlockType.DrySand);
 
     worldTicks(sim, 2);
     events = sim.drainEvents();
     expect(events).toContainEqual({
-      type: "SLUICE_WAVE_FRONT", waveId: 0, x: 14, y: 2, z: 19, dx: -1, dz: 0
+      type: "SLUICE_WAVE_FRONT", waveId: 0, x: 284, y: 2, z: 289, dx: -1, dz: 0
     });
 
     worldTicks(sim, 2);
     events = sim.drainEvents();
     expect(events).toContainEqual({
-      type: "SLUICE_WAVE_FRONT", waveId: 0, x: 13, y: 2, z: 19, dx: -1, dz: 0
+      type: "SLUICE_WAVE_FRONT", waveId: 0, x: 283, y: 2, z: 289, dx: -1, dz: 0
     });
     expect(events).toContainEqual({
-      type: "BLOCK_DESTROYED", x: 13, y: 2, z: 19, cause: 0
+      type: "BLOCK_DESTROYED", x: 283, y: 2, z: 289, cause: 0
     });
-    expect(sim.grid.blockType[sim.grid.getIndex(13, 2, 19)]).toBe(BlockType.Air);
-    expect(sim.grid.blockType[sim.grid.getIndex(13, 1, 19)]).toBe(BlockType.DrySand);
+    expect(sim.grid.blockType[sim.grid.getIndex(283, 2, 289)]).toBe(BlockType.Air);
+    expect(sim.grid.blockType[sim.grid.getIndex(283, 1, 289)]).toBe(BlockType.DrySand);
 
     const fronts: Array<{ x: number; z: number }> = [];
-    for (let i = 0; i < 20 && sim.waves.getActiveWaves().length > 0; i++) {
+    for (let i = 0; i < 300 && sim.waves.getActiveWaves().length > 0; i++) {
       worldTicks(sim, 2);
       for (const event of sim.drainEvents()) {
         if (event.type === "SLUICE_WAVE_FRONT") fronts.push({ x: event.x, z: event.z });
@@ -604,18 +604,18 @@ describe("sluice waves and falls", () => {
   it("starts a wave when a sluice tile is directly replaced with an open sluice", () => {
     const sim = new SimulationEngine();
     buildHighSluice(sim);
-    sim.executeCommand({ type: "PLACE_BLOCK", x: 16, y: 2, z: 19, block: BlockType.SluiceOpen });
+    sim.executeCommand({ type: "PLACE_BLOCK", x: 286, y: 2, z: 289, block: BlockType.SluiceOpen });
     expect(sim.drainEvents()).toContainEqual({
-      type: "SLUICE_WAVE_STARTED", waveId: 0, x: 16, y: 2, z: 19, dx: -1, dz: 0
+      type: "SLUICE_WAVE_STARTED", waveId: 0, x: 286, y: 2, z: 289, dx: -1, dz: 0
     });
-    expect(sim.grid.blockType[sim.grid.getIndex(16, 2, 19)]).toBe(BlockType.SluiceOpen);
+    expect(sim.grid.blockType[sim.grid.getIndex(286, 2, 289)]).toBe(BlockType.SluiceOpen);
   });
 
   it("does not start a wave from a sluice at Y = 1", () => {
     const sim = new SimulationEngine();
-    expect(sim.grid.setBlock(16, 1, 19, BlockType.SluiceClosed)).toBe(true);
-    sim.grid.waterLevel[sim.grid.getIndex(17, 1, 19)] = 4;
-    expect(sim.grid.setBlock(16, 2, 19, BlockType.WetSand)).toBe(true);
+    expect(sim.grid.setBlock(286, 1, 289, BlockType.SluiceClosed)).toBe(true);
+    sim.grid.waterLevel[sim.grid.getIndex(287, 1, 289)] = 4;
+    expect(sim.grid.setBlock(286, 2, 289, BlockType.WetSand)).toBe(true);
     sim.executeCommand({ type: "TOGGLE_SLUICES" });
     const events = sim.drainEvents();
     expect(events.some((event) => event.type === "SLUICE_WAVE_STARTED")).toBe(false);
@@ -624,10 +624,10 @@ describe("sluice waves and falls", () => {
 
   it("hits a squad once for 15 per unit and knocks it back two cells safely off a one-step ledge", () => {
     const sim = new SimulationEngine();
-    expect(sim.grid.setBlock(13, 1, 19, BlockType.WetSand)).toBe(true);
+    expect(sim.grid.setBlock(283, 1, 289, BlockType.WetSand)).toBe(true);
     buildHighSluice(sim);
     const squad = recruit(sim, SquadType.Shieldbearers);
-    squad.displaceTo(13, 2, 19);
+    squad.displaceTo(283, 2, 289);
     squad.facing = SquadFacing.East;
 
     sim.executeCommand({ type: "TOGGLE_SLUICES" });
@@ -637,29 +637,29 @@ describe("sluice waves and falls", () => {
     const knock = events.find((event) => event.type === "SQUAD_KNOCKED_BACK");
     expect(knock).toEqual({
       type: "SQUAD_KNOCKED_BACK", side: 0, squadId: squad.id,
-      fromX: 13, fromY: 2, fromZ: 19, toX: 11, toY: 1, toZ: 19,
+      fromX: 283, fromY: 2, fromZ: 289, toX: 281, toY: 1, toZ: 289,
       fallHeight: 1, waveDamagePerUnit: 15, fallDamagePerUnit: 0, killed: false
     });
     expect(squad.totalHp).toBe(210);
     expect(squad.aliveCount).toBe(6);
-    expect([squad.x, squad.y, squad.z]).toEqual([11, 1, 19]);
+    expect([squad.x, squad.y, squad.z]).toEqual([281, 1, 289]);
     expect(events.filter((event) => event.type === "SQUAD_KNOCKED_BACK")).toHaveLength(1);
   });
 
   it("kills a squad knocked into the sea", () => {
     const sim = new SimulationEngine();
     let coastX = 0;
-    while (coastX < sim.grid.width && sim.grid.seaMask[sim.grid.getFlatIndex(coastX, 19)] === 1) coastX++;
-    expect(sim.grid.seaMask[sim.grid.getFlatIndex(coastX - 1, 19)]).toBe(1);
-    expect(sim.grid.setBlock(coastX, 1, 19, BlockType.WetSand)).toBe(true);
+    while (coastX < sim.grid.width && sim.grid.seaMask[sim.grid.getFlatIndex(coastX, 289)] === 1) coastX++;
+    expect(sim.grid.seaMask[sim.grid.getFlatIndex(coastX - 1, 289)]).toBe(1);
+    expect(sim.grid.setBlock(coastX, 1, 289, BlockType.WetSand)).toBe(true);
     buildHighSluice(sim);
     const squad = recruit(sim, SquadType.Shieldbearers);
-    squad.displaceTo(coastX, 2, 19);
+    squad.displaceTo(coastX, 2, 289);
 
     sim.executeCommand({ type: "TOGGLE_SLUICES" });
     sim.drainEvents();
     let knockSeen = false;
-    for (let i = 0; i < 30 && !knockSeen; i++) {
+    for (let i = 0; i < 200 && !knockSeen; i++) {
       worldTicks(sim, 2);
       const events = sim.drainEvents();
       const knock = events.find((event) => event.type === "SQUAD_KNOCKED_BACK");
@@ -679,26 +679,26 @@ describe("sluice waves and falls", () => {
 
   it("deals 25 fall damage per unit for a two-level drop and kills on a three-level drop", () => {
     const twoDrop = new SimulationEngine();
-    expect(twoDrop.grid.setBlock(12, 1, 18, BlockType.WetSand)).toBe(true);
-    expect(twoDrop.grid.setBlock(12, 2, 18, BlockType.WetSand)).toBe(true);
+    expect(twoDrop.grid.setBlock(282, 1, 288, BlockType.WetSand)).toBe(true);
+    expect(twoDrop.grid.setBlock(282, 2, 288, BlockType.WetSand)).toBe(true);
     const survivor = recruit(twoDrop, SquadType.Shieldbearers);
-    survivor.displaceTo(12, 3, 18);
-    const events2 = twoDrop.squadCombat.applyWaveImpact(12, 3, 18, -1, 0, new Set(), new Set());
+    survivor.displaceTo(282, 3, 288);
+    const events2 = twoDrop.squadCombat.applyWaveImpact(282, 3, 288, -1, 0, new Set(), new Set());
     expect(events2).toContainEqual({
       type: "SQUAD_KNOCKED_BACK", side: 0, squadId: survivor.id,
-      fromX: 12, fromY: 3, fromZ: 18, toX: 10, toY: 1, toZ: 18,
+      fromX: 282, fromY: 3, fromZ: 288, toX: 280, toY: 1, toZ: 288,
       fallHeight: 2, waveDamagePerUnit: 15, fallDamagePerUnit: 25, killed: false
     });
     expect(survivor.totalHp).toBe(60);
-    expect([survivor.x, survivor.y, survivor.z]).toEqual([10, 1, 18]);
+    expect([survivor.x, survivor.y, survivor.z]).toEqual([280, 1, 288]);
 
     const threeDrop = new SimulationEngine();
-    expect(threeDrop.grid.setBlock(12, 1, 18, BlockType.WetSand)).toBe(true);
-    expect(threeDrop.grid.setBlock(12, 2, 18, BlockType.WetSand)).toBe(true);
-    expect(threeDrop.grid.setBlock(12, 3, 18, BlockType.WetSand)).toBe(true);
+    expect(threeDrop.grid.setBlock(282, 1, 288, BlockType.WetSand)).toBe(true);
+    expect(threeDrop.grid.setBlock(282, 2, 288, BlockType.WetSand)).toBe(true);
+    expect(threeDrop.grid.setBlock(282, 3, 288, BlockType.WetSand)).toBe(true);
     const doomed = recruit(threeDrop, SquadType.Shieldbearers);
-    doomed.displaceTo(12, 4, 18);
-    const events3 = threeDrop.squadCombat.applyWaveImpact(12, 4, 18, -1, 0, new Set(), new Set());
+    doomed.displaceTo(282, 4, 288);
+    const events3 = threeDrop.squadCombat.applyWaveImpact(282, 4, 288, -1, 0, new Set(), new Set());
     const knock = events3.find((event) => event.type === "SQUAD_KNOCKED_BACK");
     expect(knock).toMatchObject({ killed: true, fallHeight: 3 });
     expect(threeDrop.squadManager.count).toBe(0);
@@ -729,7 +729,7 @@ describe("siege determinism", () => {
       placeWarehouse(sim);
       placeTownHall(sim);
       buildHighSluice(sim);
-      sim.executeCommand({ type: "BUILD", building: BuildingType.FalconetTurret, x: 21, y: 1, z: 20 });
+      sim.executeCommand({ type: "BUILD", building: BuildingType.FalconetTurret, x: 291, y: 1, z: 290 });
       const turret = sim.buildings.get(sim.buildings.count - 1);
       (turret as unknown as { receiveGoods: (r: ResourceType, a: number) => boolean })
         .receiveGoods(ResourceType.Cannonballs, 5);

@@ -22,6 +22,17 @@ export class VoxelGrid {
   public readonly trailMask: Uint8Array;
   /** Bumped whenever the trail mask changes, for renderers that rebuild cached meshes. */
   private trailChanges: number = 0;
+  /** Indices carrying a trail, so water only checks real trails. */
+  private readonly trailCells: Set<number> = new Set<number>();
+  private drySandCountValue: number = 0;
+
+  public get trailCount(): number {
+    return this.trailCells.size;
+  }
+
+  public get drySandCount(): number {
+    return this.drySandCountValue;
+  }
 
   constructor() {
     this.totalCells = this.width * this.depth * this.height;
@@ -86,6 +97,9 @@ export class VoxelGrid {
       if (this.buildingId[aboveIdx] !== NO_BUILDING) return false;
     }
 
+    const previousType = this.blockType[idx] as BlockType;
+    if (previousType === BlockType.DrySand && type !== BlockType.DrySand) this.drySandCountValue--;
+    if (previousType !== BlockType.DrySand && type === BlockType.DrySand) this.drySandCountValue++;
     this.blockType[idx] = type;
     this.erosionProgress[idx] = 0;
 
@@ -116,6 +130,7 @@ export class VoxelGrid {
         if (above < this.totalCells && this.buildingId[above] !== NO_BUILDING) {
           continue;
         }
+        if (current === BlockType.DrySand) this.drySandCountValue--;
         this.blockType[idx] = BlockType.Air;
         this.blockHp[idx] = 0;
         this.erosionProgress[idx] = 0;
@@ -197,9 +212,11 @@ export class VoxelGrid {
     if (on) {
       if (!this.canPlaceTrail(x, y, z) || this.trailMask[idx] === 1) return false;
       this.trailMask[idx] = 1;
+      this.trailCells.add(idx);
     } else {
       if (this.trailMask[idx] === 0) return false;
       this.trailMask[idx] = 0;
+      this.trailCells.delete(idx);
     }
     this.trailChanges++;
     return true;
@@ -210,9 +227,15 @@ export class VoxelGrid {
 
   /** Washes away trails in cells that have just been flooded. */
   public clearSubmergedTrails(): void {
-    for (let i = 0; i < this.totalCells; i++) {
-      if (this.trailMask[i] !== 1 || this.waterLevel[i] === 0) continue;
-      this.trailMask[i] = 0;
+    if (this.trailCells.size === 0) return;
+    const flooded: number[] = [];
+    for (const idx of this.trailCells) {
+      if (this.waterLevel[idx] !== 0) flooded.push(idx);
+    }
+    for (let i = 0; i < flooded.length; i++) {
+      const idx = flooded[i];
+      this.trailMask[idx] = 0;
+      this.trailCells.delete(idx);
       this.trailChanges++;
     }
   }
@@ -224,6 +247,7 @@ export class VoxelGrid {
       if (this.trailMask[idx] === 0) continue;
       if (this.canPlaceTrail(x, y, z)) continue;
       this.trailMask[idx] = 0;
+      this.trailCells.delete(idx);
       this.trailChanges++;
     }
   }

@@ -67,10 +67,10 @@ describe("sand trails", () => {
     expect(grid.hasTrailAt(3, 1, 3)).toBe(false);
 
     const sim = new SimulationEngine();
-    sim.executeCommand({ type: "SET_TRAIL", x: 33, y: 1, z: 46, on: true });
-    expect(sim.grid.hasTrailAt(33, 1, 46)).toBe(true);
-    sim.executeCommand({ type: "SET_TRAIL", x: 33, y: 1, z: 46, on: false });
-    expect(sim.grid.hasTrailAt(33, 1, 46)).toBe(false);
+    sim.executeCommand({ type: "SET_TRAIL", x: 303, y: 1, z: 316, on: true });
+    expect(sim.grid.hasTrailAt(303, 1, 316)).toBe(true);
+    sim.executeCommand({ type: "SET_TRAIL", x: 303, y: 1, z: 316, on: false });
+    expect(sim.grid.hasTrailAt(303, 1, 316)).toBe(false);
   });
 
   it("routes strictly on a connected trail and returns no route when it is cut", () => {

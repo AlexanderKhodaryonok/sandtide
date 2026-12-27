@@ -6,8 +6,8 @@
     "capacity": 1,
     "loadTicks": 5
   },
-  "testUnitSpawn": { "x": 33, "y": 1, "z": 33 },
-  "squadRally": { "x": 33, "y": 1, "z": 52 },
+  "testUnitSpawn": { "x": 303, "y": 1, "z": 303 },
+  "squadRally": { "x": 303, "y": 1, "z": 322 },
   "maxPlayerSquads": 2,
   "playerSquads": {
     "Shieldbearers": {

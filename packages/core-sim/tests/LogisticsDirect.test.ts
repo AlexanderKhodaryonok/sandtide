@@ -4,12 +4,12 @@ import {
   ResourceType, SimulationEngine, VoxelGrid, Workshop
 } from "../src";
 
-const SITE = { x: 37, y: 1, z: 46 };
-const SECOND_SITE = { x: 37, y: 1, z: 49 };
+const SITE = { x: 307, y: 1, z: 316 };
+const SECOND_SITE = { x: 307, y: 1, z: 319 };
 
 function ensureWarehouse(sim: SimulationEngine): void {
   if (sim.buildings.hub !== null) return;
-  sim.executeCommand({ type: "BUILD", building: BuildingType.Warehouse, x: 34, y: 1, z: 46 });
+  sim.executeCommand({ type: "BUILD", building: BuildingType.Warehouse, x: 304, y: 1, z: 316 });
   expect(sim.drainEvents().map((event) => event.type)).toEqual(["BUILDING_PLACED"]);
 }
 
@@ -42,7 +42,7 @@ function layTrail(grid: VoxelGrid, cells: readonly (readonly [number, number])[]
 
 /** Trail column touching the warehouse and both standard building sites. */
 function connectSites(grid: VoxelGrid): void {
-  layTrail(grid, [[36, 46], [36, 47], [36, 48]]);
+  layTrail(grid, [[306, 316], [306, 317], [306, 318]]);
 }
 
 /** A flat sand grid with the start warehouse, sawmill and distillery: nothing else lies between them. */
@@ -52,7 +52,7 @@ function flatWorld(): { grid: VoxelGrid; buildings: BuildingManager; logistics: 
     for (let x = 0; x < grid.width; x++) grid.setBlock(x, 0, z, BlockType.WetSand);
   }
   const buildings = new BuildingManager(grid);
-  expect(buildings.place(BuildingType.Warehouse, 34, 1, 46)).not.toBeNull();
+  expect(buildings.place(BuildingType.Warehouse, 304, 1, 316)).not.toBeNull();
   const logistics = new LogisticsManager(grid, new Pathfinder(grid), buildings);
   return { grid, buildings, logistics };
 }
@@ -102,8 +102,8 @@ describe("direct logistics", () => {
   it("sends the sawmill's plank to the warehouse when the distillery's input buffer is full", () => {
     const { grid, buildings, logistics } = flatWorld();
     const sawmill = buildings.place(BuildingType.Sawmill, SITE.x, SITE.y, SITE.z) as Workshop;
-    const distillery = buildings.place(BuildingType.Distillery, 30, 1, 46) as Workshop;
-    layTrail(grid, [[36, 46]]);
+    const distillery = buildings.place(BuildingType.Distillery, 300, 1, 316) as Workshop;
+    layTrail(grid, [[306, 316]]);
     for (let i = 0; i < 40; i++) sawmill.step();
     expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(1);
     expect(distillery.receiveGoods(ResourceType.Planks, distillery.getReceiveRoom())).toBe(true);
@@ -123,9 +123,9 @@ describe("direct logistics", () => {
   it("prefers the local producer over the warehouse and promises no more loads than fit", () => {
     const { grid, buildings, logistics } = flatWorld();
     const sawmill = buildings.place(BuildingType.Sawmill, SITE.x, SITE.y, SITE.z) as Workshop;
-    const distillery = buildings.place(BuildingType.Distillery, 30, 1, 46) as Workshop;
+    const distillery = buildings.place(BuildingType.Distillery, 300, 1, 316) as Workshop;
     // One trail reaches the sawmill on the east side, another the distillery on the west.
-    layTrail(grid, [[36, 46], [32, 46], [33, 46]]);
+    layTrail(grid, [[306, 316], [302, 316], [303, 316]]);
     for (let i = 0; i < 40; i++) sawmill.step();
     expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(1);
 
@@ -150,7 +150,7 @@ describe("direct logistics", () => {
   it("still tops up consumers from the warehouse when no producer has goods", () => {
     const sim = new SimulationEngine();
     const quarry = build(sim, BuildingType.Quarry, SITE);
-    layTrail(sim.grid, [[36, 46]]);
+    layTrail(sim.grid, [[306, 316]]);
     expect(sim.buildings.getStock(ResourceType.Rum)).toBe(10);
 
     expect(runUntil(sim, () => quarry.isWorking, 300)).toBeGreaterThan(0);

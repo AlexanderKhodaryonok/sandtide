@@ -16,32 +16,32 @@ import {
 } from "../src";
 
 function placeWarehouse(sim: SimulationEngine): void {
-  sim.executeCommand({ type: "BUILD", building: BuildingType.Warehouse, x: 34, y: 1, z: 46 });
+  sim.executeCommand({ type: "BUILD", building: BuildingType.Warehouse, x: 304, y: 1, z: 316 });
   sim.drainEvents();
 }
 
 function placeTownHall(sim: SimulationEngine): void {
-  sim.executeCommand({ type: "BUILD", building: BuildingType.TownHall, x: 18, y: 1, z: 18 });
+  sim.executeCommand({ type: "BUILD", building: BuildingType.TownHall, x: 288, y: 1, z: 288 });
   sim.drainEvents();
 }
 
 /** Wet sand support under the cell (13, 2, 16) with a doubloon on top, linked to the upper sluice. */
 function setupLinkedTrap(sim: SimulationEngine): void {
   placeWarehouse(sim);
-  expect(sim.grid.setBlock(13, 1, 16, BlockType.WetSand)).toBe(true);
-  expect(sim.grid.setBlock(15, 1, 16, BlockType.WetSand)).toBe(true);
-  expect(sim.grid.setBlock(16, 1, 16, BlockType.WetSand)).toBe(true);
-  expect(sim.grid.setBlock(15, 2, 16, BlockType.SluiceClosed)).toBe(true);
-  sim.grid.waterLevel[sim.grid.getIndex(16, 2, 16)] = 4;
-  sim.executeCommand({ type: "PLACE_BLOCK", x: 13, y: 2, z: 16, block: BlockType.Doubloon });
+  expect(sim.grid.setBlock(283, 1, 286, BlockType.WetSand)).toBe(true);
+  expect(sim.grid.setBlock(285, 1, 286, BlockType.WetSand)).toBe(true);
+  expect(sim.grid.setBlock(286, 1, 286, BlockType.WetSand)).toBe(true);
+  expect(sim.grid.setBlock(285, 2, 286, BlockType.SluiceClosed)).toBe(true);
+  sim.grid.waterLevel[sim.grid.getIndex(286, 2, 286)] = 4;
+  sim.executeCommand({ type: "PLACE_BLOCK", x: 283, y: 2, z: 286, block: BlockType.Doubloon });
   sim.executeCommand({
-    type: "LINK_DOUBLOON", x: 13, y: 2, z: 16, sluiceX: 15, sluiceY: 2, sluiceZ: 16
+    type: "LINK_DOUBLOON", x: 283, y: 2, z: 286, sluiceX: 285, sluiceY: 2, sluiceZ: 286
   });
   sim.drainEvents();
 }
 
 function spawnOnTrap(sim: SimulationEngine): void {
-  sim.enemyManager.spawn(EnemySquadType.Musketeers, 13, 2, 16, SquadFacing.West);
+  sim.enemyManager.spawn(EnemySquadType.Musketeers, 283, 2, 286, SquadFacing.West);
   sim.drainEvents();
 }
 
@@ -58,18 +58,18 @@ describe("doubloon placement and linking", () => {
     placeWarehouse(sim);
     expect(sim.buildings.getStock(ResourceType.Planks)).toBe(25);
 
-    sim.executeCommand({ type: "PLACE_BLOCK", x: 12, y: 1, z: 16, block: BlockType.Doubloon });
+    sim.executeCommand({ type: "PLACE_BLOCK", x: 282, y: 1, z: 286, block: BlockType.Doubloon });
     expect(sim.drainEvents()).toEqual([
-      { type: "DOUBLOON_PLACED", x: 12, y: 1, z: 16, costPlanks: 4 }
+      { type: "DOUBLOON_PLACED", x: 282, y: 1, z: 286, costPlanks: 4 }
     ]);
     expect(sim.buildings.getStock(ResourceType.Planks)).toBe(21);
     expect(sim.doubloons.count).toBe(1);
-    expect(sim.grid.blockType[sim.grid.getIndex(12, 1, 16)]).toBe(BlockType.Doubloon);
-    expect(sim.grid.isStandable(12, 1, 16)).toBe(true);
+    expect(sim.grid.blockType[sim.grid.getIndex(282, 1, 286)]).toBe(BlockType.Doubloon);
+    expect(sim.grid.isStandable(282, 1, 286)).toBe(true);
 
-    sim.executeCommand({ type: "PLACE_BLOCK", x: 12, y: 1, z: 16, block: BlockType.Air });
+    sim.executeCommand({ type: "PLACE_BLOCK", x: 282, y: 1, z: 286, block: BlockType.Air });
     expect(sim.doubloons.count).toBe(0);
-    expect(sim.grid.blockType[sim.grid.getIndex(12, 1, 16)]).toBe(BlockType.Air);
+    expect(sim.grid.blockType[sim.grid.getIndex(282, 1, 286)]).toBe(BlockType.Air);
     expect(sim.buildings.getStock(ResourceType.Planks)).toBe(23);
   });
 
@@ -85,15 +85,15 @@ describe("doubloon placement and linking", () => {
       return events[0].type === "DOUBLOON_REJECTED" ? events[0].reason : TrapRejectReason.None;
     };
 
-    expect(reasonOf(12, 3, 16)).toBe(TrapRejectReason.NoGround);
-    expect(reasonOf(34, 1, 46)).toBe(TrapRejectReason.Occupied); // the warehouse footprint
-    expect(reasonOf(33, 1, 33)).toBe(TrapRejectReason.Occupied);
-    expect(reasonOf(99, 1, 16)).toBe(TrapRejectReason.OutOfBounds);
-    expect(reasonOf(12, 0, 16)).toBe(TrapRejectReason.OutOfBounds);
+    expect(reasonOf(282, 3, 286)).toBe(TrapRejectReason.NoGround);
+    expect(reasonOf(304, 1, 316)).toBe(TrapRejectReason.Occupied); // the warehouse footprint
+    expect(reasonOf(303, 1, 303)).toBe(TrapRejectReason.Occupied);
+    expect(reasonOf(700, 1, 286)).toBe(TrapRejectReason.OutOfBounds);
+    expect(reasonOf(282, 0, 286)).toBe(TrapRejectReason.OutOfBounds);
 
-    sim.executeCommand({ type: "PLACE_BLOCK", x: 12, y: 1, z: 16, block: BlockType.Doubloon });
+    sim.executeCommand({ type: "PLACE_BLOCK", x: 282, y: 1, z: 286, block: BlockType.Doubloon });
     sim.drainEvents();
-    expect(reasonOf(12, 1, 16)).toBe(TrapRejectReason.Occupied);
+    expect(reasonOf(282, 1, 286)).toBe(TrapRejectReason.Occupied);
 
     const six: SimulationEngine = new SimulationEngine();
     placeWarehouse(six);
@@ -136,43 +136,43 @@ describe("doubloon placement and linking", () => {
   it("links a plate to a sluice, rejects invalid targets and re-links to another sluice", () => {
     const sim = new SimulationEngine();
     placeWarehouse(sim);
-    expect(sim.grid.setBlock(15, 1, 16, BlockType.SluiceClosed)).toBe(true);
-    expect(sim.grid.setBlock(15, 2, 16, BlockType.SluiceClosed)).toBe(true);
-    sim.executeCommand({ type: "PLACE_BLOCK", x: 12, y: 1, z: 16, block: BlockType.Doubloon });
+    expect(sim.grid.setBlock(285, 1, 286, BlockType.SluiceClosed)).toBe(true);
+    expect(sim.grid.setBlock(285, 2, 286, BlockType.SluiceClosed)).toBe(true);
+    sim.executeCommand({ type: "PLACE_BLOCK", x: 282, y: 1, z: 286, block: BlockType.Doubloon });
     sim.drainEvents();
 
     sim.executeCommand({
-      type: "LINK_DOUBLOON", x: 11, y: 1, z: 16, sluiceX: 15, sluiceY: 2, sluiceZ: 16
+      type: "LINK_DOUBLOON", x: 281, y: 1, z: 286, sluiceX: 285, sluiceY: 2, sluiceZ: 286
     });
     expect(sim.drainEvents()).toEqual([{
-      type: "DOUBLOON_LINK_REJECTED", x: 11, y: 1, z: 16,
-      sluiceX: 15, sluiceY: 2, sluiceZ: 16, reason: TrapRejectReason.NotADoubloon
+      type: "DOUBLOON_LINK_REJECTED", x: 281, y: 1, z: 286,
+      sluiceX: 285, sluiceY: 2, sluiceZ: 286, reason: TrapRejectReason.NotADoubloon
     }]);
 
     sim.executeCommand({
-      type: "LINK_DOUBLOON", x: 12, y: 1, z: 16, sluiceX: 13, sluiceY: 1, sluiceZ: 16
+      type: "LINK_DOUBLOON", x: 282, y: 1, z: 286, sluiceX: 283, sluiceY: 1, sluiceZ: 286
     });
     const rejected = sim.drainEvents();
     expect(rejected).toContainEqual({
-      type: "DOUBLOON_LINK_REJECTED", x: 12, y: 1, z: 16,
-      sluiceX: 13, sluiceY: 1, sluiceZ: 16, reason: TrapRejectReason.NotASluice
+      type: "DOUBLOON_LINK_REJECTED", x: 282, y: 1, z: 286,
+      sluiceX: 283, sluiceY: 1, sluiceZ: 286, reason: TrapRejectReason.NotASluice
     });
 
     sim.executeCommand({
-      type: "LINK_DOUBLOON", x: 12, y: 1, z: 16, sluiceX: 15, sluiceY: 2, sluiceZ: 16
+      type: "LINK_DOUBLOON", x: 282, y: 1, z: 286, sluiceX: 285, sluiceY: 2, sluiceZ: 286
     });
     expect(sim.drainEvents()).toEqual([{
-      type: "DOUBLOON_LINKED", x: 12, y: 1, z: 16, sluiceX: 15, sluiceY: 2, sluiceZ: 16
+      type: "DOUBLOON_LINKED", x: 282, y: 1, z: 286, sluiceX: 285, sluiceY: 2, sluiceZ: 286
     }]);
-    expect(sim.doubloons.getAt(12, 1, 16)?.sluiceIndex)
-      .toBe(sim.grid.getIndex(15, 2, 16));
+    expect(sim.doubloons.getAt(282, 1, 286)?.sluiceIndex)
+      .toBe(sim.grid.getIndex(285, 2, 286));
 
     sim.executeCommand({
-      type: "LINK_DOUBLOON", x: 12, y: 1, z: 16, sluiceX: 15, sluiceY: 1, sluiceZ: 16
+      type: "LINK_DOUBLOON", x: 282, y: 1, z: 286, sluiceX: 285, sluiceY: 1, sluiceZ: 286
     });
     sim.drainEvents();
-    expect(sim.doubloons.getAt(12, 1, 16)?.sluiceIndex)
-      .toBe(sim.grid.getIndex(15, 1, 16));
+    expect(sim.doubloons.getAt(282, 1, 286)?.sluiceIndex)
+      .toBe(sim.grid.getIndex(285, 1, 286));
   });
 });
 
@@ -181,16 +181,16 @@ describe("doubloon trigger, fuse and wave", () => {
     const sim = new SimulationEngine();
     setupLinkedTrap(sim);
     spawnOnTrap(sim);
-    const trap = sim.doubloons.getAt(13, 2, 16);
+    const trap = sim.doubloons.getAt(283, 2, 286);
     expect(trap).not.toBeNull();
-    const sluiceIdx = sim.grid.getIndex(15, 2, 16);
+    const sluiceIdx = sim.grid.getIndex(285, 2, 286);
     expect(sim.grid.blockType[sluiceIdx]).toBe(BlockType.SluiceClosed);
 
     sim.update(50);
     let events = sim.drainEvents();
     expect(events).toContainEqual({
-      type: "DOUBLOON_PRESSED", x: 13, y: 2, z: 16,
-      sluiceX: 15, sluiceY: 2, sluiceZ: 16, delayTicks: 10
+      type: "DOUBLOON_PRESSED", x: 283, y: 2, z: 286,
+      sluiceX: 285, sluiceY: 2, sluiceZ: 286, delayTicks: 10
     });
     expect(events.some((event) => event.type === "DOUBLOON_FIRED")).toBe(false);
     expect(sim.grid.blockType[sluiceIdx]).toBe(BlockType.SluiceClosed);
@@ -207,11 +207,11 @@ describe("doubloon trigger, fuse and wave", () => {
     sim.update(50);
     events = sim.drainEvents();
     expect(events).toContainEqual({
-      type: "DOUBLOON_FIRED", x: 13, y: 2, z: 16,
-      sluiceX: 15, sluiceY: 2, sluiceZ: 16, opened: true
+      type: "DOUBLOON_FIRED", x: 283, y: 2, z: 286,
+      sluiceX: 285, sluiceY: 2, sluiceZ: 286, opened: true
     });
     expect(events).toContainEqual({
-      type: "SLUICE_WAVE_STARTED", waveId: 0, x: 15, y: 2, z: 16, dx: -1, dz: 0
+      type: "SLUICE_WAVE_STARTED", waveId: 0, x: 285, y: 2, z: 286, dx: -1, dz: 0
     });
     expect(sim.grid.blockType[sluiceIdx]).toBe(BlockType.SluiceOpen);
     expect(trap?.state).toBe(DoubloonState.Cooldown);
@@ -225,7 +225,7 @@ describe("doubloon trigger, fuse and wave", () => {
         if (event.type === "SQUAD_KNOCKED_BACK") {
           knocked = true;
           expect(event).toMatchObject({
-            side: 1, squadId: enemy.id, fromX: 13, fromY: 2, fromZ: 16,
+            side: 1, squadId: enemy.id, fromX: 283, fromY: 2, fromZ: 286,
             waveDamagePerUnit: 15, fallDamagePerUnit: 0, killed: false
           });
         }
@@ -243,14 +243,14 @@ describe("doubloon trigger, fuse and wave", () => {
     const enemy = sim.enemyManager.getAll()[0];
 
     sim.doubloons.step();
-    enemy.displaceTo(12, 1, 16);
+    enemy.displaceTo(282, 1, 286);
     for (let i = 0; i < 9; i++) {
       expect(sim.doubloons.step().some((event) => event.type === "DOUBLOON_FIRED")).toBe(false);
     }
     const fired = sim.doubloons.step();
     expect(fired).toContainEqual({
-      type: "DOUBLOON_FIRED", x: 13, y: 2, z: 16,
-      sluiceX: 15, sluiceY: 2, sluiceZ: 16, opened: true
+      type: "DOUBLOON_FIRED", x: 283, y: 2, z: 286,
+      sluiceX: 285, sluiceY: 2, sluiceZ: 286, opened: true
     });
   });
 
@@ -258,7 +258,7 @@ describe("doubloon trigger, fuse and wave", () => {
     const sim = new SimulationEngine();
     setupLinkedTrap(sim);
     spawnOnTrap(sim);
-    const trap = sim.doubloons.getAt(13, 2, 16);
+    const trap = sim.doubloons.getAt(283, 2, 286);
     expect(trap).not.toBeNull();
 
     const pressed = sim.doubloons.step();
@@ -277,7 +277,7 @@ describe("doubloon trigger, fuse and wave", () => {
     }
     expect(trap?.timerTicks).toBe(1);
     expect(sim.doubloons.step()).toEqual([
-      { type: "DOUBLOON_REARMED", x: 13, y: 2, z: 16 }
+      { type: "DOUBLOON_REARMED", x: 283, y: 2, z: 286 }
     ]);
     expect(trap?.state).toBe(DoubloonState.Armed);
     expect(sim.doubloons.step().map((event) => event.type)).toEqual(["DOUBLOON_PRESSED"]);
@@ -286,33 +286,33 @@ describe("doubloon trigger, fuse and wave", () => {
   it("ignores player squads and carriers, unlinked plates and an already open sluice", () => {
     const sim = new SimulationEngine();
     setupLinkedTrap(sim);
-    const trap = sim.doubloons.getAt(13, 2, 16);
+    const trap = sim.doubloons.getAt(283, 2, 286);
 
     sim.executeCommand({ type: "RECRUIT_SQUAD", squadType: SquadType.Shieldbearers });
     const squad = sim.squadManager.getAll()[0];
-    squad.displaceTo(13, 2, 16);
-    sim.logistics.carriers[0].displaceTo(13, 2, 16);
+    squad.displaceTo(283, 2, 286);
+    sim.logistics.carriers[0].displaceTo(283, 2, 286);
     expect(sim.doubloons.step()).toEqual([]);
 
     // A plate that was never linked stays silent even under an enemy.
-    sim.executeCommand({ type: "PLACE_BLOCK", x: 12, y: 1, z: 16, block: BlockType.Doubloon });
+    sim.executeCommand({ type: "PLACE_BLOCK", x: 282, y: 1, z: 286, block: BlockType.Doubloon });
     sim.drainEvents();
-    sim.enemyManager.spawn(EnemySquadType.Musketeers, 12, 1, 16, SquadFacing.East);
+    sim.enemyManager.spawn(EnemySquadType.Musketeers, 282, 1, 286, SquadFacing.East);
     sim.drainEvents();
     expect(sim.doubloons.step()).toEqual([]);
 
     // Linked plate, but its sluice is already open: nothing to trigger.
     sim.executeCommand({
-      type: "PLACE_BLOCK", x: 15, y: 2, z: 16, block: BlockType.SluiceOpen
+      type: "PLACE_BLOCK", x: 285, y: 2, z: 286, block: BlockType.SluiceOpen
     });
     sim.drainEvents();
-    sim.enemyManager.spawn(EnemySquadType.Musketeers, 13, 2, 16, SquadFacing.West);
+    sim.enemyManager.spawn(EnemySquadType.Musketeers, 283, 2, 286, SquadFacing.West);
     sim.drainEvents();
     expect(sim.doubloons.step()).toEqual([]);
     expect(trap?.state).toBe(DoubloonState.Armed);
 
     sim.executeCommand({
-      type: "PLACE_BLOCK", x: 15, y: 2, z: 16, block: BlockType.SluiceClosed
+      type: "PLACE_BLOCK", x: 285, y: 2, z: 286, block: BlockType.SluiceClosed
     });
     sim.drainEvents();
     expect(sim.doubloons.step().map((event) => event.type)).toEqual(["DOUBLOON_PRESSED"]);
@@ -324,10 +324,10 @@ describe("doubloon trigger, fuse and wave", () => {
     spawnOnTrap(sim);
     const planks = sim.buildings.getStock(ResourceType.Planks);
 
-    sim.executeCommand({ type: "PLACE_BLOCK", x: 13, y: 2, z: 16, block: BlockType.Air });
+    sim.executeCommand({ type: "PLACE_BLOCK", x: 283, y: 2, z: 286, block: BlockType.Air });
     expect(sim.drainEvents()).toEqual([]);
     expect(sim.doubloons.count).toBe(0);
-    expect(sim.doubloons.getAt(13, 2, 16)).toBeNull();
+    expect(sim.doubloons.getAt(283, 2, 286)).toBeNull();
     expect(sim.buildings.getStock(ResourceType.Planks)).toBe(planks + 2);
     expect(sim.doubloons.step()).toEqual([]);
   });
@@ -409,7 +409,7 @@ describe("doubloon determinism", () => {
       ]);
       return JSON.stringify({
         traps, enemies, events,
-        sluice: sim.grid.blockType[sim.grid.getIndex(15, 2, 16)],
+        sluice: sim.grid.blockType[sim.grid.getIndex(285, 2, 286)],
         planks: sim.buildings.getStock(ResourceType.Planks),
         rum: sim.buildings.getStock(ResourceType.Rum)
       });
