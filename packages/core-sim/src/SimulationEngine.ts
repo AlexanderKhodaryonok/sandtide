@@ -7,6 +7,15 @@ import { LogisticsManager } from "./economy/logistics/LogisticsManager";
 import { SquadEvent, SquadMoveRejectReason } from "./combat/SquadEvents";
 import { SquadManager } from "./combat/SquadManager";
 import { isSquadFacing, SquadFacing, SquadType } from "./combat/SquadTypes";
+import { ArtillerySystem } from "./combat/ArtillerySystem";
+import { CombatEvent } from "./combat/CombatEvents";
+import { EnemyAI } from "./combat/EnemyAI";
+import { EnemyManager } from "./combat/EnemyManager";
+import { FlagStandard } from "./combat/FlagStandard";
+import { SIEGE_CONFIG } from "./combat/SiegeConfig";
+import { SiegeDirector } from "./combat/SiegeDirector";
+import { SquadCombat } from "./combat/SquadCombat";
+import { BlockDamageCause, BlockEditor, GridBlockEvent } from "./grid/BlockEditor";
 import { BlockType } from "./grid/BlockType";
 import { Pathfinder } from "./grid/Pathfinder";
 import { VoxelGrid } from "./grid/VoxelGrid";
@@ -14,11 +23,13 @@ import { SeededRandom } from "./math/SeededRandom";
 import { TestUnit } from "./units/TestUnit";
 import { MoveStatus, Walker } from "./units/Walker";
 import { WaterSystem } from "./water/WaterSystem";
+import { WaveSystem } from "./water/WaveSystem";
 
 export type SimCommand =
   | { type: "PLACE_BLOCK"; x: number; y: number; z: number; block: BlockType }
   | { type: "BUILD"; building: BuildingType; x: number; y: number; z: number }
   | { type: "TOGGLE_SLUICES" }
+  | { type: "START_ASSAULT" }
   | { type: "MOVE_TEST_UNIT"; x: number; y: number; z: number }
   | { type: "RECRUIT_SQUAD"; squadType: SquadType }
   | { type: "MOVE_SQUAD"; squadId: number; x: number; y: number; z: number; facing?: SquadFacing };
@@ -30,7 +41,9 @@ export type SimEvent =
   | { type: "BUILDING_PLACED"; building: BuildingType; x: number; y: number; z: number }
   | { type: "BUILD_REJECTED"; building: BuildingType; x: number; y: number; z: number; reason: BuildRejectReason }
   | DeliveryEvent
-  | SquadEvent;
+  | SquadEvent
+  | CombatEvent
+  | GridBlockEvent;
 
 export class SimulationEngine {
   public readonly grid: VoxelGrid;
@@ -40,6 +53,14 @@ export class SimulationEngine {
   public readonly logistics: LogisticsManager;
   public readonly squadManager: SquadManager;
   public readonly testUnit: TestUnit;
+  public readonly flag: FlagStandard;
+  public readonly blockEditor: BlockEditor;
+  public readonly enemyManager: EnemyManager;
+  public readonly squadCombat: SquadCombat;
+  public readonly enemyAI: EnemyAI;
+  public readonly artillery: ArtillerySystem;
+  public readonly waves: WaveSystem;
+  public readonly siege: SiegeDirector;
 
   private readonly pathfinder: Pathfinder;
   private events: SimEvent[] = [];
@@ -59,6 +80,23 @@ export class SimulationEngine {
     this.logistics = new LogisticsManager(this.grid, this.pathfinder, this.buildings);
     this.squadManager = new SquadManager(this.grid, this.pathfinder, this.buildings);
     this.testUnit = new TestUnit(this.grid, this.pathfinder, unitsConfig.testUnitSpawn);
+
+    const siege = SIEGE_CONFIG;
+    this.flag = new FlagStandard(siege.flag.x, siege.flag.y, siege.flag.z, siege.flag.maxHp);
+    this.blockEditor = new BlockEditor(this.grid);
+    this.enemyManager = new EnemyManager(
+      this.grid, this.pathfinder, siege, (x, y, z) => this.isUnitInCell(x, y, z)
+    );
+    this.squadCombat = new SquadCombat(
+      this.grid, this.squadManager, this.enemyManager, this.flag, siege
+    );
+    this.enemyAI = new EnemyAI(
+      this.grid, this.pathfinder, this.enemyManager, this.squadManager, this.flag, siege,
+      this.blockEditor, this.squadCombat
+    );
+    this.artillery = new ArtillerySystem(this.buildings, this.grid, this.enemyManager, siege);
+    this.waves = new WaveSystem(this.grid, this.blockEditor, this.squadCombat, siege);
+    this.siege = new SiegeDirector(this.flag, this.enemyManager, siege);
   }
 
   private initOrganicIsland(): void {
@@ -103,21 +141,39 @@ export class SimulationEngine {
       this.grid.setBlock(9, 1, z, BlockType.DrySand);
       this.grid.setBlock(9, 2, z, BlockType.DrySand);
     }
+
+    // Raised plateau for the Pirate Flag Standard: units stand at Y = topY + 1.
+    const plateau = SIEGE_CONFIG.flag.plateau;
+    for (let dz = 0; dz < plateau.size; dz++) {
+      for (let dx = 0; dx < plateau.size; dx++) {
+        this.grid.setBlock(plateau.x + dx, plateau.topY, plateau.z + dz, plateau.block);
+      }
+    }
+    this.grid.reserveCell(SIEGE_CONFIG.flag.x, SIEGE_CONFIG.flag.y, SIEGE_CONFIG.flag.z);
   }
 
   public executeCommand(cmd: SimCommand): void {
     if (cmd.type === "PLACE_BLOCK") {
-      this.grid.setBlock(cmd.x, cmd.y, cmd.z, cmd.block);
+      const previous = this.grid.isInBounds(cmd.x, cmd.y, cmd.z)
+        ? this.grid.blockType[this.grid.getIndex(cmd.x, cmd.y, cmd.z)]
+        : BlockType.Air;
+      const placed = this.grid.setBlock(cmd.x, cmd.y, cmd.z, cmd.block);
+      if (placed && previous === BlockType.SluiceClosed && cmd.block === BlockType.SluiceOpen) {
+        this.openSluiceAt(cmd.x, cmd.y, cmd.z);
+      }
     } else if (cmd.type === "BUILD") {
       this.build(cmd.building, cmd.x, cmd.y, cmd.z);
     } else if (cmd.type === "TOGGLE_SLUICES") {
       for (let i = 0; i < this.grid.totalCells; i++) {
         if (this.grid.blockType[i] === BlockType.SluiceClosed) {
           this.grid.blockType[i] = BlockType.SluiceOpen;
+          this.openSluiceAt(this.grid.getX(i), this.grid.getY(i), this.grid.getZ(i));
         } else if (this.grid.blockType[i] === BlockType.SluiceOpen) {
           this.grid.blockType[i] = BlockType.SluiceClosed;
         }
       }
+    } else if (cmd.type === "START_ASSAULT") {
+      this.pushEvents(this.siege.startAssault());
     } else if (cmd.type === "MOVE_TEST_UNIT") {
       this.moveTestUnit(cmd.x, cmd.y, cmd.z);
     } else if (cmd.type === "RECRUIT_SQUAD") {
@@ -125,6 +181,11 @@ export class SimulationEngine {
     } else if (cmd.type === "MOVE_SQUAD") {
       this.moveSquad(cmd.squadId, cmd.x, cmd.y, cmd.z, cmd.facing);
     }
+  }
+
+  private openSluiceAt(x: number, y: number, z: number): void {
+    const events = this.waves.onSluiceOpened(x, y, z);
+    if (events.length > 0) this.pushEvents(events);
   }
 
   /** Whether a building of the type can go with its corner on the cell, and if not, why. */
@@ -186,10 +247,13 @@ export class SimulationEngine {
 
   private stepWorld(): void {
     this.tickCount++;
+    this.pushEvents(this.siege.stepWorld(gridConfig.economyTickMs));
     this.waterAccumulatorMs += gridConfig.economyTickMs;
     while (this.waterAccumulatorMs >= gridConfig.waterTickMs) {
       this.waterAccumulatorMs -= gridConfig.waterTickMs;
       this.water.step();
+      this.pushEvents(this.waves.step());
+      this.flushBlockEvents();
     }
     this.stepEconomy();
     this.stepTestUnit();
@@ -197,8 +261,32 @@ export class SimulationEngine {
 
   private stepCombat(): void {
     this.combatTickCount++;
-    const events = this.squadManager.step(gridConfig.combatTickMs);
+    const tickMs = gridConfig.combatTickMs;
+    if (this.siege.isCombatOngoing) {
+      this.pushEvents(this.enemyAI.step(tickMs, this.combatTickCount));
+      const squadEvents = this.squadManager.step(
+        tickMs, (squad) => this.squadCombat.playerIsEngaged(squad)
+      );
+      for (let i = 0; i < squadEvents.length; i++) this.events.push(squadEvents[i]);
+      this.pushEvents(this.squadCombat.step(tickMs));
+      this.flushBlockEvents();
+      this.pushEvents(this.artillery.stepCombat(true));
+      this.pushEvents(this.siege.afterCombatTick());
+    } else {
+      const squadEvents = this.squadManager.step(tickMs);
+      for (let i = 0; i < squadEvents.length; i++) this.events.push(squadEvents[i]);
+      this.pushEvents(this.artillery.stepCombat(false));
+    }
+    this.flushBlockEvents();
+  }
+
+  private pushEvents(events: readonly (CombatEvent | GridBlockEvent)[]): void {
     for (let i = 0; i < events.length; i++) this.events.push(events[i]);
+  }
+
+  private flushBlockEvents(): void {
+    const blockEvents = this.blockEditor.drainEvents();
+    for (let i = 0; i < blockEvents.length; i++) this.events.push(blockEvents[i]);
   }
 
   /** Whether a unit stands in the cell or is stepping into it. */
@@ -210,6 +298,10 @@ export class SimulationEngine {
     const squads = this.squadManager.getAll();
     for (let i = 0; i < squads.length; i++) {
       if (this.walkerInCell(squads[i], x, y, z)) return true;
+    }
+    const enemies = this.enemyManager.getAll();
+    for (let i = 0; i < enemies.length; i++) {
+      if (this.walkerInCell(enemies[i], x, y, z)) return true;
     }
     return false;
   }

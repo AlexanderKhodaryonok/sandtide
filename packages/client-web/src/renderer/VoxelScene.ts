@@ -10,9 +10,12 @@ import {
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { BuildingRenderer } from "./BuildingRenderer";
+import { CannonWarningRenderer } from "./CannonWarningRenderer";
 import { CarrierRenderer, readWalkerPosition } from "./CarrierRenderer";
 import { DualGridBuilder } from "./DualGridBuilder";
+import { EnemyRenderer } from "./EnemyRenderer";
 import { FalconetRenderer } from "./FalconetRenderer";
+import { FlagRenderer } from "./FlagRenderer";
 import { SquadAimPreview, SquadRenderer } from "./SquadRenderer";
 
 // The test carrier: a capsule ~0.4 cells wide standing on the floor of its cell.
@@ -56,6 +59,9 @@ export class VoxelScene {
   private readonly falconetRenderer: FalconetRenderer;
   private readonly carrierRenderer: CarrierRenderer;
   private readonly squadRenderer: SquadRenderer;
+  private readonly enemyRenderer: EnemyRenderer;
+  private readonly flagRenderer: FlagRenderer;
+  private readonly cannonWarningRenderer: CannonWarningRenderer;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
   private readonly dummy = new THREE.Object3D();
@@ -148,6 +154,9 @@ export class VoxelScene {
     this.falconetRenderer = new FalconetRenderer(this.scene);
     this.carrierRenderer = new CarrierRenderer(this.scene, sim.logistics.carriers.length);
     this.squadRenderer = new SquadRenderer(this.scene);
+    this.enemyRenderer = new EnemyRenderer(this.scene);
+    this.flagRenderer = new FlagRenderer(this.scene);
+    this.cannonWarningRenderer = new CannonWarningRenderer(this.scene);
 
     window.addEventListener("resize", this.onResize);
     window.addEventListener("keydown", this.onKeyDown);
@@ -563,6 +572,9 @@ export class VoxelScene {
       this.sim.combatTickProgress,
       this.getAimPreview()
     );
+    this.enemyRenderer.sync(this.sim.enemyManager.getAll(), this.sim.combatTick, this.sim.combatTickProgress);
+    this.flagRenderer.sync(this.sim.flag);
+    this.cannonWarningRenderer.sync(this.sim.artillery.getPendingShots());
     this.renderer.render(this.scene, this.camera);
   }
 

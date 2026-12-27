@@ -52,6 +52,16 @@ export class SquadManager {
     return this.byId.get(id) ?? null;
   }
 
+  /** Removes a destroyed squad from the roster and movement lookups. */
+  public remove(id: number): boolean {
+    const squad = this.byId.get(id);
+    if (squad === undefined) return false;
+    this.byId.delete(id);
+    const index = this.squads.indexOf(squad);
+    if (index >= 0) this.squads.splice(index, 1);
+    return true;
+  }
+
   /** Hires one squad, paying from the warehouse only when every check succeeds. */
   public recruit(type: SquadType): SquadRecruitResult {
     if (!isSquadType(type)) return { reason: SquadRecruitRejectReason.UnknownType, squad: null };
@@ -89,11 +99,12 @@ export class SquadManager {
     return squad.orderMove(x, y, z, facing);
   }
 
-  /** Advances every squad by one combat tick and reports arrivals and lost routes. */
-  public step(tickMs: number): SquadEvent[] {
+  /** Advances every free squad by one combat tick and reports arrivals and lost routes. */
+  public step(tickMs: number, isHeld?: (squad: PlayerSquad) => boolean): SquadEvent[] {
     const events: SquadEvent[] = [];
     for (let i = 0; i < this.squads.length; i++) {
       const squad = this.squads[i];
+      if (isHeld !== undefined && isHeld(squad)) continue;
       const status = squad.step(tickMs);
       if (status === MoveStatus.Arrived) {
         const arrived: SquadArrivedEvent = {

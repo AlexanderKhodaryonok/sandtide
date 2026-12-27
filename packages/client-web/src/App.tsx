@@ -5,12 +5,14 @@ import {
   getPlayerSquadDef,
   MAX_PLAYER_SQUADS,
   ResourceType,
+  SiegeOutcome,
+  SiegePhase,
   SimulationEngine,
   SquadType
 } from "@sandtide/core-sim";
 import { CSSProperties, useEffect, useRef } from "react";
 import { VoxelScene } from "./renderer/VoxelScene";
-import { SquadHud, useGameStore } from "./store/useGameStore";
+import { SiegeHud, SquadHud, useGameStore } from "./store/useGameStore";
 
 const TOOLS: { label: string; type: BlockType }[] = [
   { label: "Сухой песок", type: BlockType.DrySand },
@@ -127,12 +129,67 @@ function SquadCard({
   );
 }
 
+function formatTimer(ms: number): string {
+  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(totalSeconds / 60).toString().padStart(2, "0");
+  const seconds = (totalSeconds % 60).toString().padStart(2, "0");
+  return `${minutes}:${seconds}`;
+}
+
+function SiegeBanner({ siege, onStartAssault }: { siege: SiegeHud; onStartAssault: () => void }) {
+  const ended = siege.outcome !== SiegeOutcome.Ongoing;
+  const isBuild = siege.phase === SiegePhase.Build;
+  const headline = ended
+    ? siege.outcome === SiegeOutcome.Victory
+      ? "Победа! Все волны отбиты"
+      : "Поражение: штандарт пал"
+    : isBuild
+      ? `Волна ${siege.waveNumber}/${siege.waveCount} — подготовка: ${formatTimer(siege.phaseTimeLeftMs)}`
+      : `Волна ${siege.waveNumber}/${siege.waveCount}: Идет бой`;
+  const flagShare = siege.flagMaxHp > 0 ? Math.max(0, Math.min(1, siege.flagHp / siege.flagMaxHp)) : 0;
+
+  return (
+    <div style={{
+      position: "absolute", top: 16, left: "50%", transform: "translateX(-50%)",
+      minWidth: 300, maxWidth: 380, padding: "10px 14px", borderRadius: 10,
+      background: ended
+        ? siege.outcome === SiegeOutcome.Victory ? "rgba(20, 83, 45, 0.92)" : "rgba(127, 29, 29, 0.92)"
+        : "rgba(15, 23, 42, 0.88)",
+      color: "#fff", display: "flex", flexDirection: "column", alignItems: "center", gap: 6,
+      boxShadow: "0 4px 18px rgba(15, 23, 42, 0.25)"
+    }}>
+      <div style={{ fontSize: 15, fontWeight: 700 }}>{headline}</div>
+      {!ended && isBuild && (
+        <button
+          onClick={onStartAssault}
+          style={{
+            padding: "6px 14px", borderRadius: 6, border: "none", cursor: "pointer",
+            background: "#f59e0b", color: "#0f172a", fontWeight: 800, fontSize: 13
+          }}
+        >
+          Начать штурм сейчас
+        </button>
+      )}
+      <div style={{ width: "100%", display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "#cbd5e1" }}>
+        <span>Штандарт {siege.flagHp}/{siege.flagMaxHp}</span>
+        <div style={{ flex: 1, height: 5, borderRadius: 3, background: "rgba(148, 163, 184, 0.35)", overflow: "hidden" }}>
+          <div style={{
+            width: `${flagShare * 100}%`, height: "100%",
+            background: flagShare > 0.35 ? "#4ade80" : "#f87171"
+          }} />
+        </div>
+        {!isBuild && !ended && <span>Враги: {siege.enemyCount}</span>}
+      </div>
+    </div>
+  );
+}
+
 export function App() {
   const mountRef = useRef<HTMLDivElement>(null);
   const simRef = useRef<SimulationEngine | null>(null);
   const {
-    selectedBlock, selectedBuilding, selectedSquadId, squads, stock, carriers, sluiceTriggerCounter,
-    setSelectedBlock, setSelectedBuilding, selectSquad, syncSquads, setEconomy, triggerSluices
+    selectedBlock, selectedBuilding, selectedSquadId, squads, stock, carriers, siege, sluiceTriggerCounter,
+    setSelectedBlock, setSelectedBuilding, selectSquad, syncSquads, setEconomy, syncSiege, triggerSluices
   } = useGameStore();
 
   useEffect(() => {
@@ -160,6 +217,16 @@ export function App() {
         facing: squad.facing,
         isMoving: squad.isMoving
       })));
+      syncSiege({
+        phase: sim.siege.phase,
+        outcome: sim.siege.outcome,
+        waveNumber: sim.siege.waveNumber,
+        waveCount: sim.siege.waveCount,
+        phaseTimeLeftMs: sim.siege.phaseTimeLeftMs,
+        flagHp: sim.flag.hp,
+        flagMaxHp: sim.flag.maxHp,
+        enemyCount: sim.enemyManager.count
+      });
     };
 
     let last = performance.now();
@@ -193,6 +260,10 @@ export function App() {
 
   const recruit = (squadType: SquadType): void => {
     simRef.current?.executeCommand({ type: "RECRUIT_SQUAD", squadType });
+  };
+
+  const startAssault = (): void => {
+    simRef.current?.executeCommand({ type: "START_ASSAULT" });
   };
 
   const commandMode = selectedSquadId !== null;
@@ -262,6 +333,7 @@ export function App() {
           })}
         </div>
       </div>
+      <SiegeBanner siege={siege} onStartAssault={startAssault} />
       <div style={{
         position: "absolute", top: 16, right: 16, display: "flex", flexWrap: "wrap", gap: "4px 14px",
         maxWidth: 520, justifyContent: "flex-end",

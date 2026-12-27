@@ -1,4 +1,13 @@
-import { BlockType, BuildingType, createStartStock, SquadFacing, SquadType } from "@sandtide/core-sim";
+import {
+  BlockType,
+  BuildingType,
+  createStartStock,
+  SIEGE_CONFIG,
+  SiegeOutcome,
+  SiegePhase,
+  SquadFacing,
+  SquadType
+} from "@sandtide/core-sim";
 import { create } from "zustand";
 
 /** One squad as mirrored into the HUD at 4 Hz. */
@@ -10,6 +19,18 @@ export interface SquadHud {
   readonly maxHp: number;
   readonly facing: SquadFacing;
   readonly isMoving: boolean;
+}
+
+/** Siege status mirrored into the HUD at 4 Hz. */
+export interface SiegeHud {
+  readonly phase: SiegePhase;
+  readonly outcome: SiegeOutcome;
+  readonly waveNumber: number;
+  readonly waveCount: number;
+  readonly phaseTimeLeftMs: number;
+  readonly flagHp: number;
+  readonly flagMaxHp: number;
+  readonly enemyCount: number;
 }
 
 interface GameState {
@@ -24,14 +45,28 @@ interface GameState {
   stock: number[];
   /** Carriers working the island. */
   carriers: number;
+  /** Siege phase, wave, timer, flag and enemy status. */
+  siege: SiegeHud;
   sluiceTriggerCounter: number;
   setSelectedBlock: (b: BlockType) => void;
   setSelectedBuilding: (b: BuildingType | null) => void;
   selectSquad: (id: number | null) => void;
   syncSquads: (squads: SquadHud[]) => void;
   setEconomy: (stock: number[], carriers: number) => void;
+  syncSiege: (siege: SiegeHud) => void;
   triggerSluices: () => void;
 }
+
+const INITIAL_SIEGE: SiegeHud = {
+  phase: SiegePhase.Build,
+  outcome: SiegeOutcome.Ongoing,
+  waveNumber: 1,
+  waveCount: SIEGE_CONFIG.waves.length,
+  phaseTimeLeftMs: SIEGE_CONFIG.buildPhaseMs,
+  flagHp: SIEGE_CONFIG.flag.maxHp,
+  flagMaxHp: SIEGE_CONFIG.flag.maxHp,
+  enemyCount: 0
+};
 
 export const useGameStore = create<GameState>((set) => ({
   selectedBlock: BlockType.DrySand,
@@ -40,6 +75,7 @@ export const useGameStore = create<GameState>((set) => ({
   squads: [],
   stock: Array.from(createStartStock()),
   carriers: 0,
+  siege: INITIAL_SIEGE,
   sluiceTriggerCounter: 0,
   setSelectedBlock: (selectedBlock) => set({ selectedBlock, selectedBuilding: null, selectedSquadId: null }),
   setSelectedBuilding: (selectedBuilding) =>
@@ -58,5 +94,6 @@ export const useGameStore = create<GameState>((set) => ({
           : null
     })),
   setEconomy: (stock, carriers) => set({ stock, carriers }),
+  syncSiege: (siege) => set({ siege }),
   triggerSluices: () => set((s) => ({ sluiceTriggerCounter: s.sluiceTriggerCounter + 1 }))
 }));

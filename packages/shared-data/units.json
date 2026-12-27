@@ -26,5 +26,20 @@
       "digMs": 2500,
       "recruitCost": { "Planks": 6, "Rum": 4 }
     }
+  },
+  "enemySquads": {
+    "Musketeers": {
+      "unitCount": 6,
+      "unitHp": 30,
+      "damagePerSec": 15,
+      "speedCellsPerSec": 2.2,
+      "attackRangeCells": 3
+    },
+    "Bombers": {
+      "unitCount": 3,
+      "unitHp": 40,
+      "damagePerSec": 0,
+      "speedCellsPerSec": 2.5
+    }
   }
 }

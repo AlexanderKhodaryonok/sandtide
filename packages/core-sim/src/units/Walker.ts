@@ -125,6 +125,20 @@ export class Walker {
     return MoveStatus.Started;
   }
 
+  /** Puts the unit on a cell at once, cancelling any route (knockback, wave, tests). */
+  public displaceTo(x: number, y: number, z: number): void {
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    this.goalX = x;
+    this.goalY = y;
+    this.goalZ = z;
+    this.stop();
+    this.nextX = x;
+    this.nextY = y;
+    this.nextZ = z;
+  }
+
   /** Advances the unit by one tick. */
   public step(tickMs: number): MoveStatus {
     const path = this.path;

@@ -1,0 +1,67 @@
+{
+  "buildPhaseMs": 90000,
+  "flag": {
+    "x": 6,
+    "y": 2,
+    "z": 6,
+    "maxHp": 300,
+    "plateau": { "x": 5, "z": 5, "size": 4, "topY": 1, "block": "WetSand" }
+  },
+  "fall": {
+    "safeDrop": 1,
+    "damageDrop": 2,
+    "damagePerUnit": 25
+  },
+  "sluiceWave": {
+    "minSluiceY": 2,
+    "damagePerUnit": 15,
+    "knockbackCells": 2,
+    "waveSpeedCellsPerWaterTick": 1
+  },
+  "falconet": {
+    "cooldownMs": 3000,
+    "damage": 25,
+    "rangeCells": 6,
+    "telegraphMs": 800,
+    "impactRadiusCells": 0.5
+  },
+  "bomber": {
+    "blastRadiusCells": 1.5,
+    "blockDamage": 120
+  },
+  "waves": [
+    {
+      "groups": [
+        { "type": "Musketeers", "side": "East" }
+      ]
+    },
+    {
+      "groups": [
+        { "type": "Musketeers", "side": "North" },
+        { "type": "Musketeers", "side": "South" }
+      ]
+    },
+    {
+      "groups": [
+        { "type": "Musketeers", "side": "East" },
+        { "type": "Bombers", "side": "South" }
+      ]
+    },
+    {
+      "groups": [
+        { "type": "Musketeers", "side": "East" },
+        { "type": "Musketeers", "side": "West" },
+        { "type": "Bombers", "side": "North" }
+      ]
+    },
+    {
+      "groups": [
+        { "type": "Musketeers", "side": "East" },
+        { "type": "Musketeers", "side": "North" },
+        { "type": "Musketeers", "side": "West" },
+        { "type": "Bombers", "side": "East" },
+        { "type": "Bombers", "side": "West" }
+      ]
+    }
+  ]
+}
