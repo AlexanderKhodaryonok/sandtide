@@ -1,11 +1,15 @@
-import economyConfig from "../../../shared-data/economy.json";
-import { VoxelGrid } from "../grid/VoxelGrid";
+import economyConfig from "../../../../shared-data/economy.json";
+import { VoxelGrid } from "../../grid/VoxelGrid";
+import { RESOURCE_COUNT, ResourceType, createStartStock } from "../resources/Resources";
 import { Building } from "./Building";
-import { BuildRejectReason, BuildingType, RESOURCE_COUNT, ResourceType, createStartStock, getBuildingDef } from "./EconomyConfig";
+import { BuildRejectReason, BuildingType, getBuildingDef } from "./BuildingDef";
 import { Distillery } from "./Distillery";
 import { Quarry } from "./Quarry";
 import { Sawmill } from "./Sawmill";
 import { Warehouse } from "./Warehouse";
+
+/** Tells whether a unit (or anything else) stands in the cell. */
+export type CellOccupancy = (x: number, y: number, z: number) => boolean;
 
 /**
  * The buildings standing on the island, by id, and the rules for putting up another
@@ -14,6 +18,7 @@ import { Warehouse } from "./Warehouse";
  */
 export class BuildingManager {
   private readonly buildings: Building[] = [];
+  private readonly byId: Map<number, Building> = new Map<number, Building>();
   private readonly hubBuilding: Warehouse;
 
   constructor(private readonly grid: VoxelGrid) {
@@ -41,7 +46,9 @@ export class BuildingManager {
   }
 
   public get(id: number): Building {
-    return this.buildings[id];
+    const building = this.byId.get(id);
+    if (building === undefined) throw new Error(`No building with id ${id}`);
+    return building;
   }
 
   /** Units of the resource in the warehouse: the player's stock. */
@@ -49,8 +56,17 @@ export class BuildingManager {
     return this.hubBuilding.getGoodsCount(resource);
   }
 
-  /** Whether a building of the type can go with its corner on the cell, and if not, why. */
-  public canPlace(type: BuildingType, x: number, y: number, z: number): BuildRejectReason {
+  /**
+   * Whether a building of the type can go with its corner on the cell, and if not, why.
+   * isCellOccupied tells whether a unit stands in a footprint cell.
+   */
+  public canPlace(
+    type: BuildingType,
+    x: number,
+    y: number,
+    z: number,
+    isCellOccupied?: CellOccupancy
+  ): BuildRejectReason {
     const def = getBuildingDef(type);
     const grid = this.grid;
     if (x < 0 || z < 0 || y < 1 || x + def.size > grid.width || z + def.size > grid.depth || y + 1 >= grid.height) {
@@ -69,6 +85,14 @@ export class BuildingManager {
 
     for (let r = 0; r < RESOURCE_COUNT; r++) {
       if (this.hubBuilding.getGoodsCount(r as ResourceType) < def.cost[r]) return BuildRejectReason.NotEnoughResources;
+    }
+
+    if (isCellOccupied !== undefined) {
+      for (let dz = 0; dz < def.size; dz++) {
+        for (let dx = 0; dx < def.size; dx++) {
+          if (isCellOccupied(x + dx, y, z + dz)) return BuildRejectReason.UnitInWay;
+        }
+      }
     }
     return BuildRejectReason.None;
   }
@@ -94,25 +118,29 @@ export class BuildingManager {
 
   private create(type: BuildingType, id: number, x: number, y: number, z: number): Building {
     switch (type) {
+      case BuildingType.Warehouse:
+        return new Warehouse(id, x, y, z);
       case BuildingType.Sawmill:
         return new Sawmill(id, x, y, z);
       case BuildingType.Distillery:
         return new Distillery(id, x, y, z);
       case BuildingType.Quarry:
         return new Quarry(id, x, y, z);
-      default:
-        return new Warehouse(id, x, y, z);
     }
   }
 
-  /** Marks the footprint as the building's and adds it to the list. */
+  /** Marks both levels of the body as the building's and adds it to the list. */
   private register(building: Building): void {
     const size = building.def.size;
-    for (let dz = 0; dz < size; dz++) {
-      for (let dx = 0; dx < size; dx++) {
-        this.grid.buildingId[this.grid.getIndex(building.x + dx, building.y, building.z + dz)] = building.id;
+    for (let dy = 0; dy <= 1; dy++) {
+      for (let dz = 0; dz < size; dz++) {
+        for (let dx = 0; dx < size; dx++) {
+          const idx = this.grid.getIndex(building.x + dx, building.y + dy, building.z + dz);
+          this.grid.buildingId[idx] = building.id;
+        }
       }
     }
     this.buildings.push(building);
+    this.byId.set(building.id, building);
   }
 }

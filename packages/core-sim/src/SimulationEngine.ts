@@ -1,9 +1,9 @@
 import gridConfig from "../../shared-data/grid.json";
 import unitsConfig from "../../shared-data/units.json";
-import { BuildingManager } from "./economy/BuildingManager";
-import { DeliveryEvent } from "./economy/DeliveryEvent";
-import { BuildRejectReason, BuildingType, getBuildingDef } from "./economy/EconomyConfig";
-import { LogisticsManager } from "./economy/LogisticsManager";
+import { BuildRejectReason, BuildingType } from "./economy/buildings/BuildingDef";
+import { BuildingManager } from "./economy/buildings/BuildingManager";
+import { DeliveryEvent } from "./economy/logistics/DeliveryEvent";
+import { LogisticsManager } from "./economy/logistics/LogisticsManager";
 import { BlockType } from "./grid/BlockType";
 import { Pathfinder } from "./grid/Pathfinder";
 import { VoxelGrid } from "./grid/VoxelGrid";
@@ -38,6 +38,7 @@ export class SimulationEngine {
   private events: SimEvent[] = [];
   private tickCount = 0;
   private accumulatorMs = 0;
+  private waterAccumulatorMs = 0;
 
   constructor(seed = 1337) {
     this.rng = new SeededRandom(seed);
@@ -94,7 +95,7 @@ export class SimulationEngine {
     }
   }
 
-  public enqueueCommand(cmd: SimCommand): void {
+  public executeCommand(cmd: SimCommand): void {
     if (cmd.type === "PLACE_BLOCK") {
       this.grid.setBlock(cmd.x, cmd.y, cmd.z, cmd.block);
     } else if (cmd.type === "BUILD") {
@@ -114,16 +115,8 @@ export class SimulationEngine {
 
   /** Whether a building of the type can go with its corner on the cell, and if not, why. */
   public canBuild(type: BuildingType, x: number, y: number, z: number): BuildRejectReason {
-    const reason = this.buildings.canPlace(type, x, y, z);
-    if (reason !== BuildRejectReason.None) return reason;
-
     // Nothing may be built over a unit's feet: it would end up inside the walls.
-    const size = getBuildingDef(type).size;
-    if (this.standsIn(this.testUnit, x, y, z, size)) return BuildRejectReason.UnitInWay;
-    for (let i = 0; i < this.logistics.carriers.length; i++) {
-      if (this.standsIn(this.logistics.carriers[i], x, y, z, size)) return BuildRejectReason.UnitInWay;
-    }
-    return BuildRejectReason.None;
+    return this.buildings.canPlace(type, x, y, z, (cx, cy, cz) => this.isUnitInCell(cx, cy, cz));
   }
 
   /** Events raised since the last call, oldest first. */
@@ -154,23 +147,29 @@ export class SimulationEngine {
 
   public step(): void {
     this.tickCount++;
-    if (this.tickCount % 2 === 0) {
+    this.waterAccumulatorMs += gridConfig.economyTickMs;
+    while (this.waterAccumulatorMs >= gridConfig.waterTickMs) {
+      this.waterAccumulatorMs -= gridConfig.waterTickMs;
       this.water.step();
     }
     this.stepEconomy();
     this.stepTestUnit();
   }
 
-  /** Whether the walker is in the footprint, in the cell it stands in or the one it is stepping to. */
-  private standsIn(walker: Walker, bx: number, by: number, bz: number, size: number): boolean {
-    return (
-      this.isInFootprint(bx, by, bz, size, walker.x, walker.y, walker.z) ||
-      this.isInFootprint(bx, by, bz, size, walker.nextX, walker.nextY, walker.nextZ)
-    );
+  /** Whether a unit stands in the cell or is stepping into it. */
+  private isUnitInCell(x: number, y: number, z: number): boolean {
+    if (this.walkerInCell(this.testUnit, x, y, z)) return true;
+    for (let i = 0; i < this.logistics.carriers.length; i++) {
+      if (this.walkerInCell(this.logistics.carriers[i], x, y, z)) return true;
+    }
+    return false;
   }
 
-  private isInFootprint(bx: number, by: number, bz: number, size: number, x: number, y: number, z: number): boolean {
-    return y === by && x >= bx && x < bx + size && z >= bz && z < bz + size;
+  private walkerInCell(walker: Walker, x: number, y: number, z: number): boolean {
+    return (
+      (walker.x === x && walker.y === y && walker.z === z) ||
+      (walker.nextX === x && walker.nextY === y && walker.nextZ === z)
+    );
   }
 
   private build(type: BuildingType, x: number, y: number, z: number): void {

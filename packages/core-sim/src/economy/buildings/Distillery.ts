@@ -1,4 +1,4 @@
-import { BuildingType } from "./EconomyConfig";
+import { BuildingType } from "./BuildingDef";
 import { Workshop } from "./Workshop";
 
 /** Burns planks into rum, the fuel the quarry runs on. */

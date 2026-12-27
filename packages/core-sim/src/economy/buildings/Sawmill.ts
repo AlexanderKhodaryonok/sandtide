@@ -1,4 +1,4 @@
-import { BuildingType } from "./EconomyConfig";
+import { BuildingType } from "./BuildingDef";
 import { Workshop } from "./Workshop";
 
 /** Makes planks out of nothing but time: the island's only source of building material. */

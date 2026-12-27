@@ -1,4 +1,4 @@
-import { RESOURCE_COUNT, ResourceType } from "./EconomyConfig";
+import { RESOURCE_COUNT, ResourceType } from "../resources/Resources";
 import { Building } from "./Building";
 
 /**
@@ -25,14 +25,22 @@ export abstract class Workshop extends Building {
   }
 
   public takeGoods(resource: ResourceType, amount: number): boolean {
+    if (this.def.outputs[resource] <= 0) return false;
     if (this.output[resource] < amount) return false;
     this.output[resource] -= amount;
     return true;
   }
 
   public receiveGoods(resource: ResourceType, amount: number): boolean {
+    if (this.def.inputs[resource] <= 0) return false;
     if (this.getReceiveRoom() < amount) return false;
     this.input[resource] += amount;
+    return true;
+  }
+
+  public returnGoods(resource: ResourceType, amount: number): boolean {
+    if (this.def.outputs[resource] <= 0) return false;
+    this.output[resource] += amount;
     return true;
   }
 

@@ -1,10 +1,5 @@
-import economyConfig from "../../../shared-data/economy.json";
-
-export enum ResourceType {
-  Planks = 0,
-  Rum = 1,
-  Cannonballs = 2
-}
+import economyConfig from "../../../../shared-data/economy.json";
+import { AmountsJson, RESOURCE_COUNT, copyAmounts } from "../resources/Resources";
 
 export enum BuildingType {
   Warehouse = 0,
@@ -28,11 +23,6 @@ export enum BuildRejectReason {
   NotEnoughResources = 5
 }
 
-/** Slots in every per-resource array: one for each member of ResourceType. */
-export const RESOURCE_COUNT: number = 3;
-
-type AmountsJson = Readonly<Record<string, number>>;
-
 /** A row of the "buildings" table in shared-data/economy.json. */
 interface BuildingJson {
   readonly size: number;
@@ -43,6 +33,25 @@ interface BuildingJson {
   readonly outputStorage?: number;
   readonly inputs?: AmountsJson;
   readonly outputs?: AmountsJson;
+}
+
+/** The type of a building by its JSON name; throws on a name that names no type. */
+function buildingTypeOf(name: string): BuildingType {
+  if (!Object.prototype.hasOwnProperty.call(BuildingType, name)) {
+    throw new Error(`Unknown building "${name}" in shared-data/economy.json`);
+  }
+  const value = BuildingType[name as keyof typeof BuildingType];
+  if (typeof value !== "number") {
+    throw new Error(`Unknown building "${name}" in shared-data/economy.json`);
+  }
+  return value;
+}
+
+function readCount(value: number, label: string): number {
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`Bad ${label} in shared-data/economy.json: ${value}`);
+  }
+  return value;
 }
 
 /**
@@ -83,43 +92,42 @@ function firstAmount(amounts: Uint8Array): number {
   return -1;
 }
 
-/** Copies a JSON object keyed by resource name into an array indexed by ResourceType. */
-function readAmounts(target: Uint8Array, source: AmountsJson): void {
-  for (const name of Object.keys(source)) {
-    target[ResourceType[name as keyof typeof ResourceType]] = source[name];
-  }
-}
-
 const rows: Readonly<Record<string, BuildingJson>> = economyConfig.buildings;
 
 function readDef(name: string, row: BuildingJson): BuildingDef {
+  const size = readCount(row.size, `size of ${name}`);
+  if (size < 1) throw new Error(`Size of ${name} in shared-data/economy.json must be at least 1`);
   const def = new BuildingDef(
-    BuildingType[name as keyof typeof BuildingType],
-    row.size,
-    row.inputStorage ?? 0,
-    row.storage ?? row.outputStorage ?? 0,
-    row.cycleTicks ?? 0
+    buildingTypeOf(name),
+    size,
+    readCount(row.inputStorage ?? 0, `inputStorage of ${name}`),
+    readCount(row.storage ?? row.outputStorage ?? 0, `outputStorage of ${name}`),
+    readCount(row.cycleTicks ?? 0, `cycleTicks of ${name}`)
   );
-  readAmounts(def.cost, row.cost ?? {});
-  readAmounts(def.inputs, row.inputs ?? {});
-  readAmounts(def.outputs, row.outputs ?? {});
+  copyAmounts(def.cost, row.cost ?? {});
+  copyAmounts(def.inputs, row.inputs ?? {});
+  copyAmounts(def.outputs, row.outputs ?? {});
   return def;
 }
 
 const defs: BuildingDef[] = [];
+
 for (const name of Object.keys(rows)) {
   const def = readDef(name, rows[name]);
+  if (defs[def.type] !== undefined) {
+    throw new Error(`Duplicate building "${name}" in shared-data/economy.json`);
+  }
   defs[def.type] = def;
+}
+
+for (const key of Object.keys(BuildingType)) {
+  const type = BuildingType[key as keyof typeof BuildingType];
+  if (typeof type === "number" && defs[type] === undefined) {
+    throw new Error(`Missing building "${key}" in shared-data/economy.json`);
+  }
 }
 
 /** The stats of a building type. */
 export function getBuildingDef(type: BuildingType): BuildingDef {
   return defs[type];
-}
-
-/** What the warehouse holds at the start of a game, per resource. */
-export function createStartStock(): Uint8Array {
-  const stock = new Uint8Array(RESOURCE_COUNT);
-  readAmounts(stock, economyConfig.startStock);
-  return stock;
 }

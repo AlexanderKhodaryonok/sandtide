@@ -1,12 +1,12 @@
-import unitsConfig from "../../../shared-data/units.json";
-import { Building } from "../economy/Building";
-import { BuildingManager } from "../economy/BuildingManager";
-import { DeliveryEvent } from "../economy/DeliveryEvent";
-import { DeliveryRequest } from "../economy/DeliveryRequest";
-import { ResourceType } from "../economy/EconomyConfig";
-import { GridPos, Pathfinder } from "../grid/Pathfinder";
-import { VoxelGrid } from "../grid/VoxelGrid";
-import { MoveStatus, Walker } from "./Walker";
+import unitsConfig from "../../../../shared-data/units.json";
+import { Building } from "../buildings/Building";
+import { BuildingManager } from "../buildings/BuildingManager";
+import { ResourceType } from "../resources/Resources";
+import { GridPos, Pathfinder } from "../../grid/Pathfinder";
+import { VoxelGrid } from "../../grid/VoxelGrid";
+import { MoveStatus, Walker } from "../../units/Walker";
+import { DeliveryEvent } from "./DeliveryEvent";
+import { DeliveryRequest } from "./DeliveryRequest";
 
 export enum CarrierState {
   /** Standing idle, waiting for a request. */
@@ -67,9 +67,19 @@ export class Carrier extends Walker {
     return this.job.resource;
   }
 
-  /** Whether the carrier is on a trip that brings the resource to the building. */
-  public bringsTo(buildingId: number, resource: ResourceType): boolean {
-    return this.job !== null && this.job.to === buildingId && this.job.resource === resource;
+  /** Whether the carrier has a job that brings goods to the building. */
+  public bringsTo(buildingId: number): boolean {
+    return this.job !== null && this.job.to === buildingId;
+  }
+
+  /** Whether the carrier is still on its way to the source: the goods it will take are reserved there. */
+  public reservesFrom(buildingId: number, resource: ResourceType): boolean {
+    return (
+      this.job !== null &&
+      this.job.from === buildingId &&
+      this.job.resource === resource &&
+      (this.state === CarrierState.ToSource || this.state === CarrierState.Loading)
+    );
   }
 
   /**
@@ -96,7 +106,7 @@ export class Carrier extends Walker {
       // The ground gave way under the carrier and it was put back elsewhere: the trip is off.
       const dropped = this.job;
       if (dropped !== null && this.cargo !== NO_RESOURCE) {
-        this.buildings.get(dropped.from).receiveGoods(dropped.resource, dropped.amount);
+        this.buildings.get(dropped.from).returnGoods(dropped.resource, dropped.amount);
       }
       this.finish();
       return null;
@@ -172,7 +182,7 @@ export class Carrier extends Walker {
   private unload(job: DeliveryRequest): DeliveryEvent | null {
     if (!this.buildings.get(job.to).receiveGoods(job.resource, job.amount)) {
       // Room is kept for every trip, so this does not happen; should it anyway, the goods go back.
-      this.buildings.get(job.from).receiveGoods(job.resource, job.amount);
+      this.buildings.get(job.from).returnGoods(job.resource, job.amount);
       this.finish();
       return null;
     }

@@ -9,11 +9,11 @@ const WALK_TICKS = 4;
 const CLIMB_TICKS = 7;
 
 function move(sim: SimulationEngine, x: number, y: number, z: number): void {
-  sim.enqueueCommand({ type: "MOVE_TEST_UNIT", x, y, z });
+  sim.executeCommand({ type: "MOVE_TEST_UNIT", x, y, z });
 }
 
 function place(sim: SimulationEngine, x: number, y: number, z: number, block: BlockType = BlockType.WetSand): void {
-  sim.enqueueCommand({ type: "PLACE_BLOCK", x, y, z, block });
+  sim.executeCommand({ type: "PLACE_BLOCK", x, y, z, block });
 }
 
 function remove(sim: SimulationEngine, x: number, y: number, z: number): void {

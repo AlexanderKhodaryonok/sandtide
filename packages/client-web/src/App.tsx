@@ -84,7 +84,7 @@ export function App() {
 
   useEffect(() => {
     if (sluiceTriggerCounter > 0) {
-      simRef.current?.enqueueCommand({ type: "TOGGLE_SLUICES" });
+      simRef.current?.executeCommand({ type: "TOGGLE_SLUICES" });
     }
   }, [sluiceTriggerCounter]);
 

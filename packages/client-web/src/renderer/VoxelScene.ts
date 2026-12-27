@@ -162,16 +162,16 @@ export class VoxelScene {
 
     const cell = this.terrainCell(hit);
     if (e.button === 2) {
-      this.sim.enqueueCommand({ type: "PLACE_BLOCK", ...cell, block: BlockType.Air });
+      this.sim.executeCommand({ type: "PLACE_BLOCK", ...cell, block: BlockType.Air });
     } else if (hit.face) {
       const target = this.frontCell(cell, hit.face.normal);
       const building = this.getSelectedBuilding();
       if (building !== null) {
-        this.sim.enqueueCommand({ type: "BUILD", building, ...target });
+        this.sim.executeCommand({ type: "BUILD", building, ...target });
         // The ghost stays off until the pointer moves again: it would lie right over what was just built.
         this.ghostAt = null;
       } else {
-        this.sim.enqueueCommand({ type: "PLACE_BLOCK", ...target, block: this.getSelectedBlock() });
+        this.sim.executeCommand({ type: "PLACE_BLOCK", ...target, block: this.getSelectedBlock() });
       }
     }
   };
@@ -187,7 +187,7 @@ export class VoxelScene {
 
     const goal = this.pickMoveGoal(e);
     if (goal !== null) {
-      this.sim.enqueueCommand({ type: "MOVE_TEST_UNIT", x: goal.x, y: goal.y, z: goal.z });
+      this.sim.executeCommand({ type: "MOVE_TEST_UNIT", x: goal.x, y: goal.y, z: goal.z });
     }
   };
 

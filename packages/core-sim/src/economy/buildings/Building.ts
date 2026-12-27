@@ -1,5 +1,6 @@
-import { VoxelGrid } from "../grid/VoxelGrid";
-import { BuildingDef, BuildingType, RESOURCE_COUNT, ResourceType, getBuildingDef } from "./EconomyConfig";
+import { VoxelGrid } from "../../grid/VoxelGrid";
+import { RESOURCE_COUNT, ResourceType } from "../resources/Resources";
+import { BuildingDef, BuildingType, getBuildingDef } from "./BuildingDef";
 
 /**
  * A building on the island: a size×size footprint of cells on one level, with buffers
@@ -26,6 +27,12 @@ export abstract class Building {
   public abstract getReceiveRoom(): number;
   public abstract takeGoods(resource: ResourceType, amount: number): boolean;
   public abstract receiveGoods(resource: ResourceType, amount: number): boolean;
+  /**
+   * Takes back goods that were taken from the building but not delivered, into the
+   * buffer they came from. Never refuses valid goods: a temporary overflow is carried
+   * off by the next trips.
+   */
+  public abstract returnGoods(resource: ResourceType, amount: number): boolean;
 
   /** Fill of the buffer goods are brought into, 0..1. Zero for a building without one. */
   public getInputFill(): number {

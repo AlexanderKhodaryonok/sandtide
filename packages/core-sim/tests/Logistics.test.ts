@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import unitsConfig from "../../shared-data/units.json";
 import {
-  BlockType, BuildingType, Carrier, CarrierState, NO_RESOURCE, ResourceType, SimulationEngine, Workshop
+  BlockType, BuildingManager, BuildingType, Carrier, CarrierState, LogisticsManager, NO_RESOURCE,
+  Pathfinder, ResourceType, SimulationEngine, VoxelGrid, Workshop
 } from "../src";
 
 const HUB = 0;
@@ -14,7 +15,7 @@ function steps(sim: SimulationEngine, count: number): void {
 }
 
 function build(sim: SimulationEngine, type: BuildingType, site: { x: number; y: number; z: number } = SITE): Workshop {
-  sim.enqueueCommand({ type: "BUILD", building: type, ...site });
+  sim.executeCommand({ type: "BUILD", building: type, ...site });
   const events = sim.drainEvents();
   expect(events.map((event) => event.type)).toEqual(["BUILDING_PLACED"]);
   return sim.buildings.get(sim.buildings.count - 1) as Workshop;
@@ -190,6 +191,41 @@ describe("logistics", () => {
     expect(sim.grid.isStandable(carrier.x, carrier.y, carrier.z)).toBe(true);
     expect(stock(sim, ResourceType.Planks)).toBe(15);
     expect(sim.drainEvents()).toEqual([]);
+  });
+
+  it("does not promise more loads than the warehouse has room for, whatever the resource", () => {
+    const grid = new VoxelGrid();
+    for (let z = 0; z < grid.depth; z++) {
+      for (let x = 0; x < grid.width; x++) grid.setBlock(x, 0, z, BlockType.WetSand);
+    }
+    const buildings = new BuildingManager(grid);
+    const logistics = new LogisticsManager(grid, new Pathfinder(grid), buildings);
+
+    const sawmill = buildings.place(BuildingType.Sawmill, 15, 1, 16) as Workshop;
+    const distillery = buildings.place(BuildingType.Distillery, 8, 1, 16) as Workshop;
+    const quarry = buildings.place(BuildingType.Quarry, 15, 1, 19) as Workshop;
+    expect([sawmill, distillery, quarry].every((b) => b !== null)).toBe(true);
+
+    // Make one crate of each resource and fill the warehouse to the brim.
+    for (let i = 0; i < 40; i++) sawmill.step();
+    distillery.receiveGoods(ResourceType.Planks, 1);
+    for (let i = 0; i < 50; i++) distillery.step();
+    quarry.receiveGoods(ResourceType.Rum, 1);
+    for (let i = 0; i < 60; i++) quarry.step();
+    // Fill the input buffers too, so the only trips wanted are the three back to the warehouse.
+    expect(distillery.receiveGoods(ResourceType.Planks, distillery.getReceiveRoom())).toBe(true);
+    expect(quarry.receiveGoods(ResourceType.Rum, quarry.getReceiveRoom())).toBe(true);
+    const hub = buildings.hub;
+    const held = buildings.getStock(ResourceType.Planks) + buildings.getStock(ResourceType.Rum) +
+      buildings.getStock(ResourceType.Cannonballs);
+    expect(hub.receiveGoods(ResourceType.Planks, hub.def.outputStorage - held)).toBe(true);
+    expect(hub.getReceiveRoom()).toBe(0);
+
+    // One free slot: only one of the three ready crates may be promised a trip.
+    expect(hub.takeGoods(ResourceType.Planks, 1)).toBe(true);
+    logistics.step(100);
+    const promised = logistics.queueLength + logistics.carriers.filter((c) => c.bringsTo(hub.id)).length;
+    expect(promised).toBe(1);
   });
 
   it("carries the same way for the same ticks", () => {

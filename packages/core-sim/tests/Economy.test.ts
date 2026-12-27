@@ -12,7 +12,7 @@ function steps(subject: { step(): void }, count: number): void {
 }
 
 function build(sim: SimulationEngine, type: BuildingType, x: number, y: number, z: number): void {
-  sim.enqueueCommand({ type: "BUILD", building: type, x, y, z });
+  sim.executeCommand({ type: "BUILD", building: type, x, y, z });
 }
 
 function rejected(sim: SimulationEngine, type: BuildingType, x: number, y: number, z: number): BuildRejectReason {
@@ -39,6 +39,17 @@ describe("economy config", () => {
 
     expect(Object.keys(economyConfig.startStock).sort()).toEqual(members);
     expect(RESOURCE_COUNT).toBe(members.length);
+  });
+
+  it("has a definition for every member of BuildingType", () => {
+    const members = Object.keys(BuildingType).filter((key) => isNaN(Number(key)));
+
+    for (const name of members) {
+      const type = BuildingType[name as keyof typeof BuildingType];
+      const def = getBuildingDef(type);
+      expect(def.type).toBe(type);
+      expect(def.size).toBeGreaterThan(0);
+    }
   });
 
   it("carries the balance table: costs, cycles, buffers", () => {
@@ -119,6 +130,18 @@ describe("buildings", () => {
 
     steps(quarry, 60);
     expect([quarry.getGoodsCount(ResourceType.Rum), quarry.getGoodsCount(ResourceType.Cannonballs)]).toEqual([0, 2]);
+  });
+
+  it("only takes its inputs in and gives its outputs up, and takes goods back where they came from", () => {
+    const distillery = new Distillery(1, 10, 1, 10);
+
+    expect(distillery.receiveGoods(ResourceType.Rum, 1)).toBe(false);
+    expect(distillery.returnGoods(ResourceType.Planks, 1)).toBe(false);
+    expect(distillery.returnGoods(ResourceType.Rum, 1)).toBe(true);
+    expect(distillery.getGoodsCount(ResourceType.Rum)).toBe(1);
+    expect(distillery.takeGoods(ResourceType.Planks, 1)).toBe(false);
+    expect(distillery.takeGoods(ResourceType.Rum, 1)).toBe(true);
+    expect(distillery.receiveGoods(ResourceType.Planks, 1)).toBe(true);
   });
 
   it("keeps a warehouse's storage for all its resources alike", () => {
@@ -209,12 +232,19 @@ describe("SimulationEngine buildings", () => {
     expect(grid.setBlock(15, 2, 16, BlockType.WetSand)).toBe(false);
     expect(grid.setBlock(15, 0, 16, BlockType.Air)).toBe(false);
 
+    // Both levels of the body belong to the building.
+    expect(buildingIdsAt(grid, footprint(15, 2, 16))).toEqual([1, 1, 1, 1]);
+
     // Flood the cells east of it: the water must stay out of the building.
     grid.waterLevel[grid.getIndex(17, 1, 16)] = 4;
     grid.waterLevel[grid.getIndex(17, 1, 17)] = 4;
+    grid.waterLevel[grid.getIndex(17, 2, 16)] = 4;
+    grid.waterLevel[grid.getIndex(17, 2, 17)] = 4;
     steps(sim, 6);
     expect(grid.waterLevel[grid.getIndex(16, 1, 16)]).toBe(0);
     expect(grid.waterLevel[grid.getIndex(16, 1, 17)]).toBe(0);
+    expect(grid.waterLevel[grid.getIndex(16, 2, 16)]).toBe(0);
+    expect(grid.waterLevel[grid.getIndex(16, 2, 17)]).toBe(0);
 
     // Water elsewhere keeps a building off that ground as well.
     grid.waterLevel[grid.getIndex(17, 1, 19)] = 1;

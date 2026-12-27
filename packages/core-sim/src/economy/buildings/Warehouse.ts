@@ -1,5 +1,6 @@
-import { RESOURCE_COUNT, BuildingType, ResourceType } from "./EconomyConfig";
+import { RESOURCE_COUNT, ResourceType } from "../resources/Resources";
 import { Building } from "./Building";
+import { BuildingType } from "./BuildingDef";
 
 /**
  * The island's hub. It keeps the player's stock: everything the island makes is carried
@@ -30,6 +31,11 @@ export class Warehouse extends Building {
 
   public receiveGoods(resource: ResourceType, amount: number): boolean {
     if (this.getReceiveRoom() < amount) return false;
+    this.storage[resource] += amount;
+    return true;
+  }
+
+  public returnGoods(resource: ResourceType, amount: number): boolean {
     this.storage[resource] += amount;
     return true;
   }

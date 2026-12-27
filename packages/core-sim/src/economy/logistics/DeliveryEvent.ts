@@ -1,4 +1,4 @@
-import { ResourceType } from "./EconomyConfig";
+import { ResourceType } from "../resources/Resources";
 
 /** Raised by a carrier in the tick it puts goods down at the building they were brought to. */
 export interface DeliveryEvent {

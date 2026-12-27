@@ -1,5 +1,5 @@
-import { ResourceType } from "./EconomyConfig";
-import { BuildingManager } from "./BuildingManager";
+import { BuildingManager } from "../buildings/BuildingManager";
+import { ResourceType } from "../resources/Resources";
 
 /** One carrier trip: amount units of a resource, from the building that gives them up to the one that takes them. */
 export class DeliveryRequest {

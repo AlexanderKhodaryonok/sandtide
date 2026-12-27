@@ -1,4 +1,4 @@
-import { BuildingType } from "./EconomyConfig";
+import { BuildingType } from "./BuildingDef";
 import { Workshop } from "./Workshop";
 
 /** Digs cannonballs for the island's guns, two for every barrel of rum it burns. */
