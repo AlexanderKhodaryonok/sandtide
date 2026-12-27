@@ -211,29 +211,28 @@ describe("SimulationEngine buildings", () => {
 
   it("puts a sawmill beside the warehouse and charges the warehouse for it", () => {
     const sim = new SimulationEngine();
-    build(sim, BuildingType.Sawmill, 15, 1, 16);
+    build(sim, BuildingType.Sawmill, 37, 1, 46);
 
-    expect(sim.drainEvents()).toEqual([{ type: "BUILDING_PLACED", building: BuildingType.Sawmill, x: 15, y: 1, z: 16 }]);
+    expect(sim.drainEvents()).toEqual([{ type: "BUILDING_PLACED", building: BuildingType.Sawmill, x: 37, y: 1, z: 46 }]);
     expect(sim.buildings.count).toBe(2);
     expect(sim.buildings.get(1)).toBeInstanceOf(Sawmill);
-    expect(buildingIdsAt(sim.grid, footprint(15, 1, 16))).toEqual([1, 1, 1, 1]);
+    expect(buildingIdsAt(sim.grid, footprint(37, 1, 46))).toEqual([1, 1, 1, 1]);
     expect(buildingIdsAt(sim.grid, footprint(START.x, START.y, START.z))).toEqual([0, 0, 0, 0]);
     expect(sim.buildings.getStock(ResourceType.Planks)).toBe(19);
-    expect(sim.canBuild(BuildingType.Sawmill, 15, 1, 16)).toBe(BuildRejectReason.Obstructed);
+    expect(sim.canBuild(BuildingType.Sawmill, 37, 1, 46)).toBe(BuildRejectReason.Obstructed);
   });
 
   it("refuses what does not fit, says why, and charges nothing", () => {
     const sim = new SimulationEngine();
 
-    expect(rejected(sim, BuildingType.Sawmill, 23, 1, 12)).toBe(BuildRejectReason.OutOfBounds);
-    expect(rejected(sim, BuildingType.Sawmill, 10, 1, 23)).toBe(BuildRejectReason.OutOfBounds);
+    expect(rejected(sim, BuildingType.Sawmill, 67, 1, 12)).toBe(BuildRejectReason.OutOfBounds);
+    expect(rejected(sim, BuildingType.Sawmill, 10, 1, 67)).toBe(BuildRejectReason.OutOfBounds);
     expect(rejected(sim, BuildingType.Sawmill, 2, 1, 12)).toBe(BuildRejectReason.NoGround); // open sea
-    expect(rejected(sim, BuildingType.Sawmill, 13, 1, 9)).toBe(BuildRejectReason.Obstructed); // the pool
-    expect(rejected(sim, BuildingType.Sawmill, 12, 1, 9)).toBe(BuildRejectReason.Obstructed); // the pool wall
-    expect(rejected(sim, BuildingType.Sawmill, 12, 3, 9)).toBe(BuildRejectReason.NoGround); // half on the wall top
+    expect(rejected(sim, BuildingType.Sawmill, 15, 1, 15)).toBe(BuildRejectReason.Obstructed); // the flag plateau
+    expect(rejected(sim, BuildingType.Sawmill, 24, 2, 17)).toBe(BuildRejectReason.NoGround); // half on the plateau top
     expect(rejected(sim, BuildingType.Sawmill, START.x, START.y, START.z)).toBe(BuildRejectReason.Obstructed);
-    expect(rejected(sim, BuildingType.Sawmill, 10, 1, 11)).toBe(BuildRejectReason.UnitInWay); // the test unit
-    expect(rejected(sim, BuildingType.Sawmill, 10, 1, 14)).toBe(BuildRejectReason.UnitInWay); // a carrier
+    expect(rejected(sim, BuildingType.Sawmill, sim.testUnit.x, 1, sim.testUnit.z)).toBe(BuildRejectReason.UnitInWay);
+    expect(rejected(sim, BuildingType.Sawmill, 32, 1, 44)).toBe(BuildRejectReason.UnitInWay); // a carrier
     expect(sim.buildings.count).toBe(1);
     expect(sim.buildings.getStock(ResourceType.Planks)).toBe(25);
   });
@@ -241,58 +240,58 @@ describe("SimulationEngine buildings", () => {
   it("refuses a building the warehouse cannot pay for", () => {
     const sim = new SimulationEngine();
 
-    build(sim, BuildingType.Quarry, 15, 1, 16);
-    build(sim, BuildingType.Distillery, 8, 1, 16);
-    build(sim, BuildingType.Sawmill, 15, 1, 19);
+    build(sim, BuildingType.Quarry, 37, 1, 46);
+    build(sim, BuildingType.Distillery, 30, 1, 46);
+    build(sim, BuildingType.Sawmill, 37, 1, 49);
     expect(sim.drainEvents().map((event) => event.type)).toEqual(["BUILDING_PLACED", "BUILDING_PLACED", "BUILDING_PLACED"]);
     expect(sim.buildings.getStock(ResourceType.Planks)).toBe(1);
 
-    expect(rejected(sim, BuildingType.Sawmill, 8, 1, 19)).toBe(BuildRejectReason.NotEnoughResources);
+    expect(rejected(sim, BuildingType.Sawmill, 30, 1, 49)).toBe(BuildRejectReason.NotEnoughResources);
     expect(sim.buildings.count).toBe(4);
   });
 
   it("keeps blocks and water out of a building, and its ground under it", () => {
     const sim = new SimulationEngine();
-    build(sim, BuildingType.Sawmill, 15, 1, 16);
+    build(sim, BuildingType.Sawmill, 37, 1, 46);
     sim.drainEvents();
     const grid = sim.grid;
 
-    expect(grid.setBlock(15, 1, 16, BlockType.WetSand)).toBe(false);
-    expect(grid.setBlock(15, 2, 16, BlockType.WetSand)).toBe(false);
-    expect(grid.setBlock(15, 0, 16, BlockType.Air)).toBe(false);
+    expect(grid.setBlock(37, 1, 46, BlockType.WetSand)).toBe(false);
+    expect(grid.setBlock(37, 2, 46, BlockType.WetSand)).toBe(false);
+    expect(grid.setBlock(37, 0, 46, BlockType.Air)).toBe(false);
 
     // Both levels of the body belong to the building.
-    expect(buildingIdsAt(grid, footprint(15, 2, 16))).toEqual([1, 1, 1, 1]);
+    expect(buildingIdsAt(grid, footprint(37, 2, 46))).toEqual([1, 1, 1, 1]);
 
     // Flood the cells east of it: the water must stay out of the building.
-    grid.waterLevel[grid.getIndex(17, 1, 16)] = 4;
-    grid.waterLevel[grid.getIndex(17, 1, 17)] = 4;
-    grid.waterLevel[grid.getIndex(17, 2, 16)] = 4;
-    grid.waterLevel[grid.getIndex(17, 2, 17)] = 4;
+    grid.waterLevel[grid.getIndex(39, 1, 46)] = 4;
+    grid.waterLevel[grid.getIndex(39, 1, 47)] = 4;
+    grid.waterLevel[grid.getIndex(39, 2, 46)] = 4;
+    grid.waterLevel[grid.getIndex(39, 2, 47)] = 4;
     steps(sim, 6);
-    expect(grid.waterLevel[grid.getIndex(16, 1, 16)]).toBe(0);
-    expect(grid.waterLevel[grid.getIndex(16, 1, 17)]).toBe(0);
-    expect(grid.waterLevel[grid.getIndex(16, 2, 16)]).toBe(0);
-    expect(grid.waterLevel[grid.getIndex(16, 2, 17)]).toBe(0);
+    expect(grid.waterLevel[grid.getIndex(38, 1, 46)]).toBe(0);
+    expect(grid.waterLevel[grid.getIndex(38, 1, 47)]).toBe(0);
+    expect(grid.waterLevel[grid.getIndex(38, 2, 46)]).toBe(0);
+    expect(grid.waterLevel[grid.getIndex(38, 2, 47)]).toBe(0);
 
     // Water elsewhere keeps a building off that ground as well.
-    grid.waterLevel[grid.getIndex(17, 1, 19)] = 1;
-    expect(rejected(sim, BuildingType.Sawmill, 16, 1, 19)).toBe(BuildRejectReason.Obstructed);
+    grid.waterLevel[grid.getIndex(39, 1, 49)] = 1;
+    expect(rejected(sim, BuildingType.Sawmill, 38, 1, 49)).toBe(BuildRejectReason.Obstructed);
   });
 
   it("does not let the ground under a building collapse when it is dug out from below", () => {
     const sim = new SimulationEngine();
     const grid = sim.grid;
     // A 2×2 platform one block above the sand, with a sawmill on top of it.
-    for (const [x, z] of [[14, 19], [15, 19], [14, 20], [15, 20]]) {
+    for (const [x, z] of [[36, 49], [37, 49], [36, 50], [37, 50]]) {
       expect(grid.setBlock(x, 1, z, BlockType.WetSand)).toBe(true);
     }
-    build(sim, BuildingType.Sawmill, 14, 2, 19);
+    build(sim, BuildingType.Sawmill, 36, 2, 49);
     expect(sim.drainEvents().map((event) => event.type)).toEqual(["BUILDING_PLACED"]);
 
     // Digging the sand under a pillar would make the pillar collapse: it stays, it carries the building.
-    expect(grid.setBlock(14, 0, 19, BlockType.Air)).toBe(true);
-    expect(grid.hasSolidBlock(14, 1, 19)).toBe(true);
-    expect(buildingIdsAt(grid, footprint(14, 2, 19))).toEqual([1, 1, 1, 1]);
+    expect(grid.setBlock(36, 0, 49, BlockType.Air)).toBe(true);
+    expect(grid.hasSolidBlock(36, 1, 49)).toBe(true);
+    expect(buildingIdsAt(grid, footprint(36, 2, 49))).toEqual([1, 1, 1, 1]);
   });
 });

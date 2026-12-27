@@ -37,6 +37,13 @@ export interface SiegeEndedEvent {
   readonly waveNumber: number;
 }
 
+export interface WaveRewardGrantedEvent {
+  readonly type: "WAVE_REWARD_GRANTED";
+  readonly waveNumber: number;
+  readonly planks: number;
+  readonly rum: number;
+}
+
 export interface EnemySpawnedEvent {
   readonly type: "ENEMY_SPAWNED";
   readonly enemyId: number;
@@ -152,6 +159,7 @@ export type CombatEvent =
   | WaveStartedEvent
   | WaveClearedEvent
   | SiegeEndedEvent
+  | WaveRewardGrantedEvent
   | EnemySpawnedEvent
   | EnemyDestroyedEvent
   | PlayerSquadDestroyedEvent

@@ -37,6 +37,8 @@ export * from "./combat/EnemyManager";
 export * from "./combat/EnemyAI";
 export * from "./combat/ArtillerySystem";
 export * from "./combat/SiegeDirector";
+export * from "./combat/TrapEvents";
+export * from "./combat/DoubloonTrapSystem";
 export * from "./water/WaveSystem";
 export * from "./combat/Knockback";
 export * from "./SimulationEngine";

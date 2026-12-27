@@ -3,6 +3,8 @@ import {
   BuildRejectReason,
   BuildingType,
   GridPos,
+  SiegeOutcome,
+  SiegePhase,
   SimulationEngine,
   SquadFacing,
   squadFacingFromVector
@@ -17,6 +19,7 @@ import { EnemyRenderer } from "./EnemyRenderer";
 import { FalconetRenderer } from "./FalconetRenderer";
 import { FlagRenderer } from "./FlagRenderer";
 import { SquadAimPreview, SquadRenderer } from "./SquadRenderer";
+import { DraftLink, TrapRenderer } from "./TrapRenderer";
 
 // The test carrier: a capsule ~0.4 cells wide standing on the floor of its cell.
 const UNIT_RADIUS = 0.2;
@@ -62,12 +65,14 @@ export class VoxelScene {
   private readonly enemyRenderer: EnemyRenderer;
   private readonly flagRenderer: FlagRenderer;
   private readonly cannonWarningRenderer: CannonWarningRenderer;
+  private readonly trapRenderer: TrapRenderer;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
   private readonly dummy = new THREE.Object3D();
   private readonly unitFrom = new THREE.Vector3();
   private readonly unitTo = new THREE.Vector3();
   private readonly dragPoint = new THREE.Vector3();
+  private readonly draftPoint = new THREE.Vector3();
 
   private lastSignature = "";
   private lastUnitTick = -1;
@@ -76,6 +81,9 @@ export class VoxelScene {
   private ghostAt: { x: number; y: number } | null = null;
   private orderAim: OrderAim | null = null;
   private spaceHeld = false;
+  /** The doubloon picked first in trigger-link mode; null until one is clicked. */
+  private linkAnchor: GridPos | null = null;
+  private audioCtx: AudioContext | null = null;
 
   constructor(
     private readonly container: HTMLElement,
@@ -84,15 +92,22 @@ export class VoxelScene {
     private readonly getSelectedBuilding: () => BuildingType | null,
     private readonly cancelBuilding: () => void,
     private readonly getSelectedSquadId: () => number | null,
-    private readonly selectSquad: (id: number | null) => void
+    private readonly selectSquad: (id: number | null) => void,
+    private readonly getLinkMode: () => boolean,
+    private readonly setLinkMode: (on: boolean) => void
   ) {
+    const { width, depth } = sim.grid;
+    const centerX = width * 0.5 - 0.5;
+    const centerZ = depth * 0.5 - 0.5;
+    const span = Math.max(width, depth);
+
     this.scene.background = new THREE.Color(0x7dd3fc);
-    this.scene.fog = new THREE.FogExp2(0x7dd3fc, 0.014);
+    this.scene.fog = new THREE.FogExp2(0x7dd3fc, 0.33 / span);
 
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 250);
-    this.camera.position.set(12, 20, 32);
+    this.camera = new THREE.PerspectiveCamera(42, w / h, 0.1, span * 12);
+    this.camera.position.set(centerX + span * 0.02, span * 0.82, centerZ + span * 0.88);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setSize(w, h);
@@ -102,14 +117,15 @@ export class VoxelScene {
     container.appendChild(this.renderer.domElement);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.target.set(11.5, 1, 11.5);
+    this.controls.target.set(centerX, 1, centerZ);
     this.controls.enableDamping = true;
     this.controls.maxPolarAngle = Math.PI * 0.45;
     this.controls.update();
 
     this.setupLights();
 
-    const oceanGeo = new THREE.PlaneGeometry(180, 180);
+    const oceanSize = span * 7.5;
+    const oceanGeo = new THREE.PlaneGeometry(oceanSize, oceanSize);
     oceanGeo.rotateX(-Math.PI / 2);
     const oceanMat = new THREE.MeshStandardMaterial({
       color: 0x0284c7,
@@ -117,7 +133,7 @@ export class VoxelScene {
       metalness: 0.1
     });
     this.oceanPlane = new THREE.Mesh(oceanGeo, oceanMat);
-    this.oceanPlane.position.set(12, -0.15, 12);
+    this.oceanPlane.position.set(centerX, -0.15, centerZ);
     this.oceanPlane.receiveShadow = true;
 
     const waterGeo = new THREE.BoxGeometry(1.02, 1, 1.02);
@@ -157,6 +173,7 @@ export class VoxelScene {
     this.enemyRenderer = new EnemyRenderer(this.scene);
     this.flagRenderer = new FlagRenderer(this.scene);
     this.cannonWarningRenderer = new CannonWarningRenderer(this.scene);
+    this.trapRenderer = new TrapRenderer(this.scene);
 
     window.addEventListener("resize", this.onResize);
     window.addEventListener("keydown", this.onKeyDown);
@@ -173,19 +190,26 @@ export class VoxelScene {
     const hemi = new THREE.HemisphereLight(0xf0f9ff, 0xfde68a, 0.85);
     this.scene.add(hemi);
 
+    const { width, depth } = this.sim.grid;
+    const centerX = width * 0.5 - 0.5;
+    const centerZ = depth * 0.5 - 0.5;
+    const span = Math.max(width, depth);
+
     const dir = new THREE.DirectionalLight(0xfffbeb, 1.25);
-    dir.position.set(22, 34, 24);
+    dir.position.set(centerX + span * 0.44, span * 1.42, centerZ + span * 0.52);
+    dir.target.position.set(centerX, 0, centerZ);
     dir.castShadow = true;
     dir.shadow.mapSize.set(2048, 2048);
     dir.shadow.camera.near = 5;
-    dir.shadow.camera.far = 90;
-    const d = 18;
+    dir.shadow.camera.far = span * 3.75;
+    const d = span * 0.75;
     dir.shadow.camera.left = -d;
     dir.shadow.camera.right = d;
     dir.shadow.camera.top = d;
     dir.shadow.camera.bottom = -d;
     dir.shadow.bias = -0.0005;
-    this.scene.add(dir);
+    dir.shadow.camera.updateProjectionMatrix();
+    this.scene.add(dir, dir.target);
   }
 
   private onPointerDown = (e: PointerEvent): void => {
@@ -194,6 +218,11 @@ export class VoxelScene {
       // The order goes out on release (onPointerUp), so dragging with these buttons still moves the camera.
       e.preventDefault();
       this.movePress = { button: e.button, x: e.clientX, y: e.clientY };
+      return;
+    }
+
+    if (this.getLinkMode()) {
+      this.onLinkPointerDown(e);
       return;
     }
 
@@ -223,6 +252,13 @@ export class VoxelScene {
     if (hit === null) return;
 
     const cell = this.terrainCell(hit);
+    // In the build phase a click on an existing plate starts trigger-link mode (UX_UI_SPEC 1.2).
+    if (e.button === 0 && this.canLink() && this.isDoubloonAt(cell)) {
+      this.setLinkMode(true);
+      this.linkAnchor = { x: cell.x, y: cell.y, z: cell.z };
+      this.ghostAt = { x: e.clientX, y: e.clientY };
+      return;
+    }
     if (e.button === 2) {
       this.sim.executeCommand({ type: "PLACE_BLOCK", ...cell, block: BlockType.Air });
     } else if (hit.face) {
@@ -280,6 +316,11 @@ export class VoxelScene {
     }
     if (e.repeat) return;
 
+    if (e.code === "Escape" && this.getLinkMode()) {
+      this.cancelLinking();
+      return;
+    }
+
     if (e.code === "Digit1" || e.code === "Digit2") {
       const squads = this.sim.squadManager.getAll();
       const squad = squads[e.code === "Digit1" ? 0 : 1];
@@ -301,6 +342,7 @@ export class VoxelScene {
     this.spaceHeld = false;
     this.movePress = null;
     this.cancelAim();
+    if (this.getLinkMode()) this.cancelLinking();
   };
 
   /** Tactical time scale for the next simulation update: 20% while aiming or holding Space. */
@@ -404,9 +446,115 @@ export class VoxelScene {
     return target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT";
   }
 
-  /** Turn off OrbitControls' left-drag rotation while a squad is selected so LMB drag sets facing. */
+  /** Trigger linking happens in the build phase while the siege is still undecided. */
+  private canLink(): boolean {
+    return (
+      this.sim.siege.phase === SiegePhase.Build && this.sim.siege.outcome === SiegeOutcome.Ongoing
+    );
+  }
+
+  private blockAt(cell: GridPos): BlockType {
+    const grid = this.sim.grid;
+    if (!grid.isInBounds(cell.x, cell.y, cell.z)) return BlockType.Air;
+    return grid.blockType[grid.getIndex(cell.x, cell.y, cell.z)] as BlockType;
+  }
+
+  private isDoubloonAt(cell: GridPos): boolean {
+    return this.blockAt(cell) === BlockType.Doubloon;
+  }
+
+  /**
+   * In link mode: LMB on a doubloon picks it (or re-picks the anchor), then LMB on a
+   * sluice sends LINK_DOUBLOON. RMB cancels the whole mode.
+   */
+  private onLinkPointerDown(e: PointerEvent): void {
+    if (e.button === 2) {
+      this.cancelLinking();
+      return;
+    }
+    if (e.button !== 0) return;
+    if (!this.canLink()) {
+      this.cancelLinking();
+      return;
+    }
+    const hit = this.pickTerrain(e.clientX, e.clientY);
+    if (hit === null) return;
+    const cell = this.terrainCell(hit);
+    const block = this.blockAt(cell);
+    this.ghostAt = { x: e.clientX, y: e.clientY };
+
+    if (this.linkAnchor === null) {
+      if (block === BlockType.Doubloon) this.linkAnchor = { x: cell.x, y: cell.y, z: cell.z };
+      return;
+    }
+    if (block === BlockType.Doubloon) {
+      this.linkAnchor = { x: cell.x, y: cell.y, z: cell.z };
+      return;
+    }
+    if (block === BlockType.SluiceClosed || block === BlockType.SluiceOpen) {
+      const anchor = this.linkAnchor;
+      this.sim.executeCommand({
+        type: "LINK_DOUBLOON",
+        x: anchor.x, y: anchor.y, z: anchor.z,
+        sluiceX: cell.x, sluiceY: cell.y, sluiceZ: cell.z
+      });
+      this.cancelLinking();
+    }
+  }
+
+  private cancelLinking(): void {
+    this.linkAnchor = null;
+    if (this.getLinkMode()) this.setLinkMode(false);
+  }
+
+  /** Keeps the anchor honest when the mode is toggled in the HUD or the plate disappears. */
+  private syncLinkState(): void {
+    if (!this.getLinkMode()) {
+      this.linkAnchor = null;
+      return;
+    }
+    const anchor = this.linkAnchor;
+    if (anchor !== null && !this.isDoubloonAt(anchor)) this.linkAnchor = null;
+  }
+
+  private getDraftLink(): DraftLink | null {
+    const anchor = this.linkAnchor;
+    if (anchor === null || !this.getLinkMode()) return null;
+    let end: THREE.Vector3 | null = null;
+    if (this.ghostAt !== null && this.canLink()) {
+      const planeY = anchor.y - 0.5 + 0.3;
+      if (this.groundPointAt(this.ghostAt.x, this.ghostAt.y, planeY, this.draftPoint)) {
+        end = this.draftPoint;
+      }
+    }
+    return { anchorX: anchor.x, anchorY: anchor.y, anchorZ: anchor.z, end };
+  }
+
+  /** Short synthesized click when an enemy steps on a doubloon (UX_UI_SPEC 3). */
+  private playDoubloonClick(): void {
+    try {
+      if (this.audioCtx === null) this.audioCtx = new AudioContext();
+      const ctx = this.audioCtx;
+      if (ctx.state === "suspended") void ctx.resume();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "square";
+      osc.frequency.setValueAtTime(1500, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(420, ctx.currentTime + 0.09);
+      gain.gain.setValueAtTime(0.2, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.15);
+    } catch {
+      // Sound is feedback only; the trap works without audio.
+    }
+  }
+
+  /** Turn off OrbitControls' left-drag rotation while a squad is selected or a trigger link is being made. */
   private syncCameraMode(): void {
-    this.controls.enableRotate = this.getSelectedSquadId() === null;
+    this.controls.enableRotate = this.getSelectedSquadId() === null && !this.getLinkMode();
   }
 
   /**
@@ -527,6 +675,7 @@ export class VoxelScene {
   }
 
   public syncAndRender(): void {
+    this.syncLinkState();
     this.syncCameraMode();
     this.controls.update();
 
@@ -575,6 +724,12 @@ export class VoxelScene {
     this.enemyRenderer.sync(this.sim.enemyManager.getAll(), this.sim.combatTick, this.sim.combatTickProgress);
     this.flagRenderer.sync(this.sim.flag);
     this.cannonWarningRenderer.sync(this.sim.artillery.getPendingShots());
+    this.trapRenderer.sync(
+      this.sim.grid,
+      this.sim.doubloons.getAll(),
+      this.getDraftLink(),
+      this.sim.combatTick
+    );
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -582,14 +737,22 @@ export class VoxelScene {
   private syncUnit(): void {
     for (const event of this.sim.drainEvents()) {
       // The ring marks what just failed: a move order with no route, or a building that did not fit.
-      if (event.type === "TEST_UNIT_PATH_FAILED" || event.type === "BUILD_REJECTED" || event.type === "SQUAD_PATH_FAILED") {
+      if (
+        event.type === "TEST_UNIT_PATH_FAILED" || event.type === "BUILD_REJECTED" ||
+        event.type === "SQUAD_PATH_FAILED" || event.type === "DOUBLOON_REJECTED" ||
+        event.type === "DOUBLOON_LINK_REJECTED"
+      ) {
         this.goalMarker.position.set(event.x, event.y - 0.5 + MARKER_LIFT, event.z);
         this.goalMarker.visible = true;
       } else if (
         event.type === "TEST_UNIT_MOVE_STARTED" || event.type === "TEST_UNIT_ARRIVED" ||
-        event.type === "BUILDING_PLACED" || event.type === "SQUAD_MOVE_STARTED" || event.type === "SQUAD_ARRIVED"
+        event.type === "BUILDING_PLACED" || event.type === "SQUAD_MOVE_STARTED" ||
+        event.type === "SQUAD_ARRIVED" || event.type === "DOUBLOON_PLACED" ||
+        event.type === "DOUBLOON_LINKED"
       ) {
         this.goalMarker.visible = false;
+      } else if (event.type === "DOUBLOON_PRESSED") {
+        this.playDoubloonClick();
       }
     }
 
@@ -616,6 +779,13 @@ export class VoxelScene {
     this.spaceHeld = false;
     this.movePress = null;
     this.cancelAim();
+    this.linkAnchor = null;
+    if (this.getLinkMode()) this.setLinkMode(false);
+    if (this.audioCtx !== null) {
+      void this.audioCtx.close();
+      this.audioCtx = null;
+    }
+    this.trapRenderer.dispose();
     window.removeEventListener("resize", this.onResize);
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);

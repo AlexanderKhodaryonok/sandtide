@@ -5,20 +5,25 @@ import {
   getPlayerSquadDef,
   MAX_PLAYER_SQUADS,
   ResourceType,
+  SIEGE_CONFIG,
   SiegeOutcome,
   SiegePhase,
   SimulationEngine,
   SquadType
 } from "@sandtide/core-sim";
-import { CSSProperties, useEffect, useRef } from "react";
+import { CSSProperties, useEffect, useRef, useState } from "react";
 import { VoxelScene } from "./renderer/VoxelScene";
 import { SiegeHud, SquadHud, useGameStore } from "./store/useGameStore";
+import { DefeatOverlay } from "./ui/DefeatOverlay";
 
-const TOOLS: { label: string; type: BlockType }[] = [
+const DOUBLOON_COST = SIEGE_CONFIG.doubloon.costPlanks;
+
+const TOOLS: { label: string; type: BlockType; note?: string }[] = [
   { label: "Сухой песок", type: BlockType.DrySand },
   { label: "Влажный песок", type: BlockType.WetSand },
   { label: "Доски", type: BlockType.DriftwoodPlank },
-  { label: "Шлюз", type: BlockType.SluiceClosed }
+  { label: "Шлюз", type: BlockType.SluiceClosed },
+  { label: "Дублон", type: BlockType.Doubloon, note: `${DOUBLOON_COST} досок` }
 ];
 
 const BUILDINGS: { label: string; type: BuildingType }[] = [
@@ -67,12 +72,29 @@ function squadAffordable(type: SquadType, stock: number[]): boolean {
 // The HUD mirrors the warehouse this often; the 3D scene reads the sim every frame.
 const HUD_SYNC_MS = 250;
 
+// Top HUD: the three groups wrap onto extra rows instead of covering each other on narrow windows.
+const topBarStyle: CSSProperties = {
+  position: "absolute", top: 16, left: 16, right: 16, zIndex: 10,
+  display: "flex", flexWrap: "wrap", alignItems: "flex-start",
+  justifyContent: "space-between", gap: 12, pointerEvents: "none"
+};
 const panelStyle: CSSProperties = {
-  position: "absolute", top: 16, left: 16, display: "flex", flexDirection: "column", gap: 8
+  display: "flex", flexDirection: "column", gap: 8,
+  flex: "0 1 500px", maxWidth: 500, minWidth: 0, pointerEvents: "auto"
 };
 const toolbarStyle: CSSProperties = {
-  display: "flex", gap: 8, alignItems: "stretch", background: "rgba(15, 23, 42, 0.85)",
+  display: "flex", flexWrap: "wrap", gap: 8, alignItems: "stretch", background: "rgba(15, 23, 42, 0.85)",
   padding: 12, borderRadius: 10, color: "#fff"
+};
+const bannerSlotStyle: CSSProperties = {
+  flex: "0 1 340px", minWidth: 300, display: "flex", flexDirection: "column",
+  alignItems: "center", gap: 8, pointerEvents: "none"
+};
+const resourcesStyle: CSSProperties = {
+  flex: "0 1 340px", display: "flex", flexWrap: "wrap", gap: "4px 14px",
+  justifyContent: "flex-end", marginLeft: "auto", boxSizing: "border-box",
+  background: "rgba(15, 23, 42, 0.85)", padding: "10px 14px", borderRadius: 10,
+  color: "#fff", fontSize: 13, pointerEvents: "auto"
 };
 const sectionLabelStyle: CSSProperties = {
   alignSelf: "center", color: "#cbd5e1", fontSize: 12, fontWeight: 700,
@@ -150,8 +172,8 @@ function SiegeBanner({ siege, onStartAssault }: { siege: SiegeHud; onStartAssaul
 
   return (
     <div style={{
-      position: "absolute", top: 16, left: "50%", transform: "translateX(-50%)",
-      minWidth: 300, maxWidth: 380, padding: "10px 14px", borderRadius: 10,
+      width: "100%", maxWidth: 380, boxSizing: "border-box", padding: "10px 14px", borderRadius: 10,
+      pointerEvents: "auto",
       background: ended
         ? siege.outcome === SiegeOutcome.Victory ? "rgba(20, 83, 45, 0.92)" : "rgba(127, 29, 29, 0.92)"
         : "rgba(15, 23, 42, 0.88)",
@@ -187,9 +209,12 @@ function SiegeBanner({ siege, onStartAssault }: { siege: SiegeHud; onStartAssaul
 export function App() {
   const mountRef = useRef<HTMLDivElement>(null);
   const simRef = useRef<SimulationEngine | null>(null);
+  // Bumped on restart: recreates the simulation and the 3D scene from scratch.
+  const [runId, setRunId] = useState(0);
   const {
     selectedBlock, selectedBuilding, selectedSquadId, squads, stock, carriers, siege, sluiceTriggerCounter,
-    setSelectedBlock, setSelectedBuilding, selectSquad, syncSquads, setEconomy, syncSiege, triggerSluices
+    linkMode, setSelectedBlock, setSelectedBuilding, selectSquad, syncSquads, setEconomy, syncSiege,
+    triggerSluices, setLinkMode, resetGame
   } = useGameStore();
 
   useEffect(() => {
@@ -203,7 +228,9 @@ export function App() {
       () => useGameStore.getState().selectedBuilding,
       () => useGameStore.getState().setSelectedBuilding(null),
       () => useGameStore.getState().selectedSquadId,
-      (id) => useGameStore.getState().selectSquad(id)
+      (id) => useGameStore.getState().selectSquad(id),
+      () => useGameStore.getState().linkMode,
+      (on) => useGameStore.getState().setLinkMode(on)
     );
 
     const syncHud = (): void => {
@@ -250,7 +277,13 @@ export function App() {
       scene.dispose();
       simRef.current = null;
     };
-  }, []);
+  }, [runId]);
+
+  // Linking belongs to the build phase: leave the mode as soon as the assault starts or the siege ends.
+  const canLink = siege.phase === SiegePhase.Build && siege.outcome === SiegeOutcome.Ongoing;
+  useEffect(() => {
+    if (linkMode && !canLink) setLinkMode(false);
+  }, [linkMode, canLink, setLinkMode]);
 
   useEffect(() => {
     if (sluiceTriggerCounter > 0) {
@@ -266,29 +299,58 @@ export function App() {
     simRef.current?.executeCommand({ type: "START_ASSAULT" });
   };
 
+  const restart = (): void => {
+    resetGame();
+    setRunId((id) => id + 1);
+  };
+
   const commandMode = selectedSquadId !== null;
   const armyFull = squads.length >= MAX_PLAYER_SQUADS;
 
   return (
     <div style={{ width: "100vw", height: "100vh", position: "relative" }} onContextMenu={(e) => e.preventDefault()}>
       <div ref={mountRef} style={{ width: "100%", height: "100%" }} />
-      <div style={panelStyle}>
+      <div style={topBarStyle}>
+        <div style={panelStyle}>
         <div style={toolbarStyle}>
           {TOOLS.map((t) => (
             <button
               key={t.type}
               onClick={() => setSelectedBlock(t.type)}
-              style={buttonStyle(!commandMode && selectedBuilding === null && selectedBlock === t.type)}
+              title={t.type === BlockType.Doubloon
+                ? `Нажимной дублон: ${DOUBLOON_COST} досок. Враг на плите открывает связанный шлюз.`
+                : undefined}
+              style={buttonStyle(
+                !commandMode && selectedBuilding === null && !linkMode && selectedBlock === t.type
+              )}
             >
-              {t.label}
+              <span>{t.label}</span>
+              {t.note !== undefined && (
+                <small style={{ fontWeight: 400, opacity: 0.82 }}>{t.note}</small>
+              )}
             </button>
           ))}
+          <button
+            onClick={() => setLinkMode(!linkMode)}
+            disabled={!canLink && !linkMode}
+            title="Связка триггера: клик по дублону, затем по шлюзу (ПКМ или Esc — отмена)"
+            style={{
+              padding: "8px 14px", borderRadius: 6, border: "none",
+              cursor: !canLink && !linkMode ? "default" : "pointer",
+              background: linkMode ? "#fbbf24" : "#334155",
+              color: linkMode ? "#0f172a" : "#fff", fontWeight: 700,
+              opacity: !canLink && !linkMode ? 0.45 : 1,
+              marginLeft: 12
+            }}
+          >
+            Связка
+          </button>
           <button
             onClick={triggerSluices}
             title="Открыть или закрыть шлюзы"
             style={{
               padding: "8px 14px", borderRadius: 6, border: "none", cursor: "pointer",
-              background: "#ef4444", color: "#fff", fontWeight: 700, marginLeft: 12
+              background: "#ef4444", color: "#fff", fontWeight: 700, marginLeft: 4
             }}
           >
             Шлюзы
@@ -332,17 +394,26 @@ export function App() {
             );
           })}
         </div>
-      </div>
-      <SiegeBanner siege={siege} onStartAssault={startAssault} />
-      <div style={{
-        position: "absolute", top: 16, right: 16, display: "flex", flexWrap: "wrap", gap: "4px 14px",
-        maxWidth: 520, justifyContent: "flex-end",
-        background: "rgba(15, 23, 42, 0.85)", padding: "10px 14px", borderRadius: 10, color: "#fff", fontSize: 13
-      }}>
-        {RESOURCES.map((r) => (
-          <span key={r.type}>{r.label} <b>{stock[r.type] ?? 0}</b></span>
-        ))}
-        <span>Носильщики <b>{carriers}</b></span>
+        </div>
+        <div style={bannerSlotStyle}>
+          <SiegeBanner siege={siege} onStartAssault={startAssault} />
+          {linkMode && (
+            <div style={{
+              padding: "7px 14px", borderRadius: 12, textAlign: "center",
+              background: "rgba(120, 53, 15, 0.94)", border: "1px solid #fbbf24",
+              color: "#fef3c7", fontSize: 12, fontWeight: 700, lineHeight: 1.35,
+              boxShadow: "0 4px 16px rgba(15, 23, 42, 0.3)"
+            }}>
+              Связка: клик по дублону, затем по шлюзу · ПКМ / Esc — отмена
+            </div>
+          )}
+        </div>
+        <div style={resourcesStyle}>
+          {RESOURCES.map((r) => (
+            <span key={r.type}>{r.label} <b>{stock[r.type] ?? 0}</b></span>
+          ))}
+          <span>Носильщики <b>{carriers}</b></span>
+        </div>
       </div>
       {squads.length > 0 && (
         <div style={{
@@ -367,8 +438,16 @@ export function App() {
       }}>
         <div>ЛКМ — поставить блок / здание | ПКМ — убрать блок / отложить здание | СКМ / Shift+ЛКМ — отправить носильщика</div>
         <div>Отряд: 1/2 или клик — выбрать | ЛКМ по клетке — идти | зажать ЛКМ и потянуть — разворот | Space — замедление 20% | Esc — снять выбор</div>
+        <div>Дублон ({DOUBLOON_COST} досок) — клик по плите или «Связка», затем клик по шлюзу. Враг на плите открывает шлюз через 0.5 с, перезарядка 15 с.</div>
         <div>Красное кольцо — пути нет или строить нельзя</div>
       </div>
+      {siege.outcome === SiegeOutcome.Defeat && (
+        <DefeatOverlay
+          waveNumber={siege.waveNumber}
+          waveCount={siege.waveCount}
+          onRestart={restart}
+        />
+      )}
     </div>
   );
 }

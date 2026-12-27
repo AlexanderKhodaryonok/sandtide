@@ -9,12 +9,15 @@ import { SquadManager } from "./combat/SquadManager";
 import { isSquadFacing, SquadFacing, SquadType } from "./combat/SquadTypes";
 import { ArtillerySystem } from "./combat/ArtillerySystem";
 import { CombatEvent } from "./combat/CombatEvents";
+import { DoubloonTrapSystem } from "./combat/DoubloonTrapSystem";
 import { EnemyAI } from "./combat/EnemyAI";
 import { EnemyManager } from "./combat/EnemyManager";
 import { FlagStandard } from "./combat/FlagStandard";
 import { SIEGE_CONFIG } from "./combat/SiegeConfig";
 import { SiegeDirector } from "./combat/SiegeDirector";
 import { SquadCombat } from "./combat/SquadCombat";
+import { TrapEvent } from "./combat/TrapEvents";
+import { ResourceType } from "./economy/resources/Resources";
 import { BlockDamageCause, BlockEditor, GridBlockEvent } from "./grid/BlockEditor";
 import { BlockType } from "./grid/BlockType";
 import { Pathfinder } from "./grid/Pathfinder";
@@ -32,7 +35,12 @@ export type SimCommand =
   | { type: "START_ASSAULT" }
   | { type: "MOVE_TEST_UNIT"; x: number; y: number; z: number }
   | { type: "RECRUIT_SQUAD"; squadType: SquadType }
-  | { type: "MOVE_SQUAD"; squadId: number; x: number; y: number; z: number; facing?: SquadFacing };
+  | { type: "MOVE_SQUAD"; squadId: number; x: number; y: number; z: number; facing?: SquadFacing }
+  | {
+    type: "LINK_DOUBLOON";
+    x: number; y: number; z: number;
+    sluiceX: number; sluiceY: number; sluiceZ: number;
+  };
 
 export type SimEvent =
   | { type: "TEST_UNIT_MOVE_STARTED"; x: number; y: number; z: number }
@@ -43,6 +51,7 @@ export type SimEvent =
   | DeliveryEvent
   | SquadEvent
   | CombatEvent
+  | TrapEvent
   | GridBlockEvent;
 
 export class SimulationEngine {
@@ -56,6 +65,7 @@ export class SimulationEngine {
   public readonly flag: FlagStandard;
   public readonly blockEditor: BlockEditor;
   public readonly enemyManager: EnemyManager;
+  public readonly doubloons: DoubloonTrapSystem;
   public readonly squadCombat: SquadCombat;
   public readonly enemyAI: EnemyAI;
   public readonly artillery: ArtillerySystem;
@@ -87,6 +97,10 @@ export class SimulationEngine {
     this.enemyManager = new EnemyManager(
       this.grid, this.pathfinder, siege, (x, y, z) => this.isUnitInCell(x, y, z)
     );
+    this.doubloons = new DoubloonTrapSystem(
+      this.grid, this.buildings, this.enemyManager, siege.doubloon,
+      (x, y, z) => this.isUnitInCell(x, y, z)
+    );
     this.squadCombat = new SquadCombat(
       this.grid, this.squadManager, this.enemyManager, this.flag, siege
     );
@@ -103,10 +117,13 @@ export class SimulationEngine {
     const cx = this.grid.width * 0.5 - 0.5;
     const cz = this.grid.depth * 0.5 - 0.5;
 
+    const radiusX = gridConfig.island.radiusX;
+    const radiusZ = gridConfig.island.radiusZ;
+
     for (let z = 0; z < this.grid.depth; z++) {
       for (let x = 0; x < this.grid.width; x++) {
-        const dx = (x - cx) / 9.2;
-        const dz = (z - cz) / 8.8;
+        const dx = (x - cx) / radiusX;
+        const dz = (z - cz) / radiusZ;
         const angle = Math.atan2(dz, dx);
         const bayIndent = Math.cos(angle * 2.0 + 0.6) * 0.16 + Math.sin(angle * 3.0) * 0.1;
         const dist = Math.sqrt(dx * dx + dz * dz) + bayIndent;
@@ -121,27 +138,6 @@ export class SimulationEngine {
       }
     }
 
-    for (let z = 8; z <= 14; z++) {
-      for (let x = 12; x <= 17; x++) {
-        const isWall = z === 8 || z === 14 || x === 12 || x === 17;
-        if (isWall) {
-          this.grid.setBlock(x, 1, z, BlockType.WetSand);
-          this.grid.setBlock(x, 2, z, BlockType.WetSand);
-        } else {
-          this.grid.waterLevel[this.grid.getIndex(x, 1, z)] = 4;
-          this.grid.waterLevel[this.grid.getIndex(x, 2, z)] = 4;
-        }
-      }
-    }
-
-    this.grid.setBlock(12, 1, 11, BlockType.SluiceClosed);
-    this.grid.setBlock(12, 2, 11, BlockType.SluiceClosed);
-
-    for (let z = 9; z <= 13; z++) {
-      this.grid.setBlock(9, 1, z, BlockType.DrySand);
-      this.grid.setBlock(9, 2, z, BlockType.DrySand);
-    }
-
     // Raised plateau for the Pirate Flag Standard: units stand at Y = topY + 1.
     const plateau = SIEGE_CONFIG.flag.plateau;
     for (let dz = 0; dz < plateau.size; dz++) {
@@ -154,6 +150,12 @@ export class SimulationEngine {
 
   public executeCommand(cmd: SimCommand): void {
     if (cmd.type === "PLACE_BLOCK") {
+      if (cmd.block === BlockType.Doubloon) {
+        this.pushEvents(this.doubloons.place(cmd.x, cmd.y, cmd.z));
+        return;
+      }
+      // Replacing or digging out a plate removes its trigger and refunds half its cost.
+      this.doubloons.removeAt(cmd.x, cmd.y, cmd.z);
       const previous = this.grid.isInBounds(cmd.x, cmd.y, cmd.z)
         ? this.grid.blockType[this.grid.getIndex(cmd.x, cmd.y, cmd.z)]
         : BlockType.Air;
@@ -180,6 +182,10 @@ export class SimulationEngine {
       this.recruitSquad(cmd.squadType);
     } else if (cmd.type === "MOVE_SQUAD") {
       this.moveSquad(cmd.squadId, cmd.x, cmd.y, cmd.z, cmd.facing);
+    } else if (cmd.type === "LINK_DOUBLOON") {
+      this.pushEvents(
+        this.doubloons.link(cmd.x, cmd.y, cmd.z, cmd.sluiceX, cmd.sluiceY, cmd.sluiceZ)
+      );
     }
   }
 
@@ -264,6 +270,7 @@ export class SimulationEngine {
     const tickMs = gridConfig.combatTickMs;
     if (this.siege.isCombatOngoing) {
       this.pushEvents(this.enemyAI.step(tickMs, this.combatTickCount));
+      this.stepDoubloons();
       const squadEvents = this.squadManager.step(
         tickMs, (squad) => this.squadCombat.playerIsEngaged(squad)
       );
@@ -271,16 +278,49 @@ export class SimulationEngine {
       this.pushEvents(this.squadCombat.step(tickMs));
       this.flushBlockEvents();
       this.pushEvents(this.artillery.stepCombat(true));
-      this.pushEvents(this.siege.afterCombatTick());
+      const siegeEvents = this.siege.afterCombatTick();
+      this.pushEvents(siegeEvents);
+      this.grantWaveRewards(siegeEvents);
     } else {
       const squadEvents = this.squadManager.step(tickMs);
       for (let i = 0; i < squadEvents.length; i++) this.events.push(squadEvents[i]);
       this.pushEvents(this.artillery.stepCombat(false));
+      this.stepDoubloons();
     }
     this.flushBlockEvents();
   }
 
-  private pushEvents(events: readonly (CombatEvent | GridBlockEvent)[]): void {
+  /** Ticks the doubloon fuses and cooldowns; a fired plate opens its linked sluice into a wave. */
+  private stepDoubloons(): void {
+    const trapEvents = this.doubloons.step();
+    for (let i = 0; i < trapEvents.length; i++) {
+      const event = trapEvents[i];
+      this.events.push(event);
+      if (event.type !== "DOUBLOON_FIRED" || !event.opened) continue;
+      const idx = this.grid.getIndex(event.sluiceX, event.sluiceY, event.sluiceZ);
+      this.grid.blockType[idx] = BlockType.SluiceOpen;
+      this.pushEvents(this.waves.onSluiceOpened(event.sluiceX, event.sluiceY, event.sluiceZ));
+    }
+  }
+
+  /** Credits the wave-clear reward to the warehouse for every cleared wave. */
+  private grantWaveRewards(events: readonly CombatEvent[]): void {
+    const reward = SIEGE_CONFIG.waveClearReward;
+    for (let i = 0; i < events.length; i++) {
+      const event = events[i];
+      if (event.type !== "WAVE_CLEARED") continue;
+      this.buildings.hub.returnGoods(ResourceType.Planks, reward.planks);
+      this.buildings.hub.returnGoods(ResourceType.Rum, reward.rum);
+      this.events.push({
+        type: "WAVE_REWARD_GRANTED",
+        waveNumber: event.waveNumber,
+        planks: reward.planks,
+        rum: reward.rum
+      });
+    }
+  }
+
+  private pushEvents(events: readonly (CombatEvent | TrapEvent | GridBlockEvent)[]): void {
     for (let i = 0; i < events.length; i++) this.events.push(events[i]);
   }
 

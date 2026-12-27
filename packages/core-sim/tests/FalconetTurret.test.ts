@@ -37,39 +37,39 @@ describe("falconet turret", () => {
   it("takes one cell on a solid block, on the ground or on a wall, and charges twelve planks", () => {
     const sim = new SimulationEngine();
 
-    const onGround = buildTurret(sim, 15, 1, 16);
+    const onGround = buildTurret(sim, 37, 1, 46);
     expect(sim.buildings.getStock(ResourceType.Planks)).toBe(13);
-    expect(sim.grid.buildingId[sim.grid.getIndex(15, 1, 16)]).toBe(onGround.id);
-    expect(sim.grid.buildingId[sim.grid.getIndex(15, 2, 16)]).toBe(onGround.id);
+    expect(sim.grid.buildingId[sim.grid.getIndex(37, 1, 46)]).toBe(onGround.id);
+    expect(sim.grid.buildingId[sim.grid.getIndex(37, 2, 46)]).toBe(onGround.id);
 
-    expect(sim.grid.setBlock(16, 1, 16, BlockType.WetSand)).toBe(true);
-    const onWall = buildTurret(sim, 16, 2, 16);
-    expect([onWall.x, onWall.y, onWall.z]).toEqual([16, 2, 16]);
+    expect(sim.grid.setBlock(38, 1, 46, BlockType.WetSand)).toBe(true);
+    const onWall = buildTurret(sim, 38, 2, 46);
+    expect([onWall.x, onWall.y, onWall.z]).toEqual([38, 2, 46]);
     expect(sim.buildings.getStock(ResourceType.Planks)).toBe(1);
-    expect(sim.grid.isCellVacant(16, 2, 16)).toBe(false);
-    expect(sim.grid.setBlock(16, 1, 16, BlockType.Air)).toBe(false);
-    expect(sim.canBuild(BuildingType.FalconetTurret, 16, 2, 16)).toBe(BuildRejectReason.Obstructed);
+    expect(sim.grid.isCellVacant(38, 2, 46)).toBe(false);
+    expect(sim.grid.setBlock(38, 1, 46, BlockType.Air)).toBe(false);
+    expect(sim.canBuild(BuildingType.FalconetTurret, 38, 2, 46)).toBe(BuildRejectReason.Obstructed);
   });
 
   it("refuses a cell below ground, off the grid, without support, or without the planks to pay for it", () => {
     const sim = new SimulationEngine();
 
-    expect(buildReason(sim, 15, 0, 16)).toBe(BuildRejectReason.OutOfBounds);
-    expect(buildReason(sim, 24, 1, 16)).toBe(BuildRejectReason.OutOfBounds);
-    expect(buildReason(sim, 15, 2, 16)).toBe(BuildRejectReason.NoGround);
-    expect(buildReason(sim, 12, 1, 16)).toBe(BuildRejectReason.Obstructed);
+    expect(buildReason(sim, 37, 0, 46)).toBe(BuildRejectReason.OutOfBounds);
+    expect(buildReason(sim, 68, 1, 16)).toBe(BuildRejectReason.OutOfBounds);
+    expect(buildReason(sim, 37, 2, 46)).toBe(BuildRejectReason.NoGround);
+    expect(buildReason(sim, 34, 1, 46)).toBe(BuildRejectReason.Obstructed);
 
-    buildTurret(sim, 15, 1, 16);
-    buildTurret(sim, 16, 1, 16);
+    buildTurret(sim, 37, 1, 46);
+    buildTurret(sim, 38, 1, 46);
     expect(sim.buildings.getStock(ResourceType.Planks)).toBe(1);
-    expect(buildReason(sim, 15, 1, 19)).toBe(BuildRejectReason.NotEnoughResources);
+    expect(buildReason(sim, 37, 1, 49)).toBe(BuildRejectReason.NotEnoughResources);
     expect(sim.buildings.count).toBe(3);
   });
 
   it("keeps its five cannonballs until carriers can climb up to a wall-top gun", () => {
     const sim = new SimulationEngine();
-    expect(sim.grid.setBlock(15, 1, 16, BlockType.WetSand)).toBe(true);
-    const turret = buildTurret(sim, 15, 2, 16);
+    expect(sim.grid.setBlock(37, 1, 46, BlockType.WetSand)).toBe(true);
+    const turret = buildTurret(sim, 37, 2, 46);
 
     // The wall stands alone, so the gun has no access cell at its level: orders wait.
     // Three carriers take loads from the warehouse and stand with them, waiting for a way up.
@@ -81,8 +81,8 @@ describe("falconet turret", () => {
       expect([carrier.state, carrier.cargo]).toEqual([CarrierState.ToTarget, CANNONBALLS]);
     }
 
-    // A plank against the wall makes (14, 2, 16) reachable and standable.
-    expect(sim.grid.setBlock(14, 1, 16, BlockType.DriftwoodPlank)).toBe(true);
+    // A plank against the wall makes (36, 2, 46) reachable and standable.
+    expect(sim.grid.setBlock(36, 1, 46, BlockType.DriftwoodPlank)).toBe(true);
     expect(turret.getAccessCells(sim.grid).length).toBe(1);
 
     let sawLoaded = false;
@@ -115,8 +115,8 @@ describe("falconet turret", () => {
 
   it("prefers cannonballs straight from the quarry, then tops the gun up from the warehouse", () => {
     const { buildings, logistics } = flatWorld();
-    const quarry = buildings.place(BuildingType.Quarry, 15, 1, 16) as Workshop;
-    const turret = buildings.place(BuildingType.FalconetTurret, 8, 1, 16) as FalconetTurret;
+    const quarry = buildings.place(BuildingType.Quarry, 37, 1, 46) as Workshop;
+    const turret = buildings.place(BuildingType.FalconetTurret, 30, 1, 46) as FalconetTurret;
     expect([quarry, turret].every((b) => b !== null)).toBe(true);
     // Take the rum away so the quarry stays idle: the only quarry rounds are the two put by hand.
     expect(buildings.hub.takeGoods(ResourceType.Rum, buildings.getStock(ResourceType.Rum))).toBe(true);

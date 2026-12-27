@@ -63,19 +63,19 @@ describe("SimulationEngine test unit", () => {
   it("walks a flat route one cell every four ticks and reports when it arrives", () => {
     const sim = new SimulationEngine();
     const unit = sim.testUnit;
-    move(sim, 11, 1, 13);
+    move(sim, 33, 1, 35);
 
     expect(drained(sim)).toEqual(["TEST_UNIT_MOVE_STARTED"]);
-    expect(nextCell(unit)).toEqual([11, 1, 12]);
+    expect(nextCell(unit)).toEqual([33, 1, 34]);
     expect(unit.stepDurationMs).toBe(400);
 
     steps(sim, 1);
     expect(unit.stepProgress).toBe(0.25);
-    expect(cell(unit)).toEqual([11, 1, 11]);
+    expect(cell(unit)).toEqual([33, 1, 33]);
 
     steps(sim, WALK_TICKS - 1);
-    expect(cell(unit)).toEqual([11, 1, 12]);
-    expect(nextCell(unit)).toEqual([11, 1, 13]);
+    expect(cell(unit)).toEqual([33, 1, 34]);
+    expect(nextCell(unit)).toEqual([33, 1, 35]);
     expect(unit.stepElapsedMs).toBe(0);
 
     steps(sim, WALK_TICKS - 1);
@@ -83,8 +83,8 @@ describe("SimulationEngine test unit", () => {
     expect(unit.stepProgress).toBe(0.75);
 
     steps(sim, 1);
-    expect(cell(unit)).toEqual([11, 1, 13]);
-    expect(nextCell(unit)).toEqual([11, 1, 13]);
+    expect(cell(unit)).toEqual([33, 1, 35]);
+    expect(nextCell(unit)).toEqual([33, 1, 35]);
     expect(unit.isMoving).toBe(false);
     expect(unit.stepProgress).toBe(0);
     expect(drained(sim)).toEqual(["TEST_UNIT_ARRIVED"]);
@@ -94,29 +94,29 @@ describe("SimulationEngine test unit", () => {
   it("climbs onto a plank and comes back down, one level per seven ticks", () => {
     const sim = new SimulationEngine();
     const unit = sim.testUnit;
-    place(sim, 11, 1, 14, BlockType.DriftwoodPlank);
-    move(sim, 11, 2, 14);
+    place(sim, 33, 1, 36, BlockType.DriftwoodPlank);
+    move(sim, 33, 2, 36);
 
     steps(sim, 2 * WALK_TICKS);
-    expect(cell(unit)).toEqual([11, 1, 13]);
-    expect(nextCell(unit)).toEqual([11, 2, 14]);
+    expect(cell(unit)).toEqual([33, 1, 35]);
+    expect(nextCell(unit)).toEqual([33, 2, 36]);
     expect(unit.stepDurationMs).toBe(667);
 
     steps(sim, CLIMB_TICKS - 2);
-    expect(cell(unit)).toEqual([11, 1, 13]);
+    expect(cell(unit)).toEqual([33, 1, 35]);
     expect(unit.isMoving).toBe(true);
 
     steps(sim, 2);
-    expect(cell(unit)).toEqual([11, 2, 14]);
+    expect(cell(unit)).toEqual([33, 2, 36]);
     expect(unit.isMoving).toBe(false);
     expect(drained(sim)).toEqual(["TEST_UNIT_MOVE_STARTED", "TEST_UNIT_ARRIVED"]);
 
-    move(sim, 11, 1, 13);
+    move(sim, 33, 1, 35);
     steps(sim, CLIMB_TICKS - 1);
-    expect(cell(unit)).toEqual([11, 2, 14]);
+    expect(cell(unit)).toEqual([33, 2, 36]);
 
     steps(sim, 1);
-    expect(cell(unit)).toEqual([11, 1, 13]);
+    expect(cell(unit)).toEqual([33, 1, 35]);
     expect(unit.isMoving).toBe(false);
     expect(drained(sim)).toEqual(["TEST_UNIT_MOVE_STARTED", "TEST_UNIT_ARRIVED"]);
   });
@@ -125,9 +125,9 @@ describe("SimulationEngine test unit", () => {
     const sim = new SimulationEngine();
     const unit = sim.testUnit;
 
-    move(sim, 12, 3, 9); // top of the pool wall: no stairs lead there
+    move(sim, 16, 2, 16); // top of the plateau: no stairs lead there
     expect(drained(sim)).toEqual(["TEST_UNIT_PATH_FAILED"]);
-    move(sim, 11, 2, 13); // air above the ground
+    move(sim, 33, 2, 35); // air above the ground
     expect(drained(sim)).toEqual(["TEST_UNIT_PATH_FAILED"]);
     move(sim, 0, 1, 0); // open sea
     expect(drained(sim)).toEqual(["TEST_UNIT_PATH_FAILED"]);
@@ -149,19 +149,19 @@ describe("SimulationEngine test unit", () => {
   it("finishes the step it is on before following a new order", () => {
     const sim = new SimulationEngine();
     const unit = sim.testUnit;
-    move(sim, 11, 1, 13);
+    move(sim, 33, 1, 35);
     steps(sim, 2);
 
-    move(sim, 10, 1, 13);
-    expect(nextCell(unit)).toEqual([11, 1, 12]);
+    move(sim, 32, 1, 35);
+    expect(nextCell(unit)).toEqual([33, 1, 34]);
     expect(unit.stepProgress).toBe(0.5);
 
     steps(sim, 2);
-    expect(cell(unit)).toEqual([11, 1, 12]);
+    expect(cell(unit)).toEqual([33, 1, 34]);
     expect(unit.isMoving).toBe(true);
 
     steps(sim, 2 * WALK_TICKS);
-    expect(cell(unit)).toEqual([10, 1, 13]);
+    expect(cell(unit)).toEqual([32, 1, 35]);
     expect(unit.isMoving).toBe(false);
     expect(drained(sim)).toEqual(["TEST_UNIT_MOVE_STARTED", "TEST_UNIT_MOVE_STARTED", "TEST_UNIT_ARRIVED"]);
   });
@@ -169,13 +169,13 @@ describe("SimulationEngine test unit", () => {
   it("stops in the cell it is entering when that becomes the goal", () => {
     const sim = new SimulationEngine();
     const unit = sim.testUnit;
-    move(sim, 11, 1, 13);
+    move(sim, 33, 1, 35);
     steps(sim, 2);
 
-    move(sim, 11, 1, 12);
+    move(sim, 33, 1, 34);
     steps(sim, 2);
 
-    expect(cell(unit)).toEqual([11, 1, 12]);
+    expect(cell(unit)).toEqual([33, 1, 34]);
     expect(unit.isMoving).toBe(false);
     expect(drained(sim)).toEqual(["TEST_UNIT_MOVE_STARTED", "TEST_UNIT_MOVE_STARTED", "TEST_UNIT_ARRIVED"]);
   });
@@ -183,17 +183,17 @@ describe("SimulationEngine test unit", () => {
   it("walks around a block that appears in its way", () => {
     const sim = new SimulationEngine();
     const unit = sim.testUnit;
-    move(sim, 11, 1, 13);
+    move(sim, 33, 1, 35);
     steps(sim, 1);
-    place(sim, 11, 1, 12);
+    place(sim, 33, 1, 34);
 
     steps(sim, 1);
-    expect(cell(unit)).toEqual([11, 1, 11]);
-    expect(nextCell(unit)).toEqual([10, 1, 11]);
+    expect(cell(unit)).toEqual([33, 1, 33]);
+    expect(nextCell(unit)).toEqual([32, 1, 33]);
     expect(unit.stepProgress).toBe(0);
 
     steps(sim, 4 * WALK_TICKS);
-    expect(cell(unit)).toEqual([11, 1, 13]);
+    expect(cell(unit)).toEqual([33, 1, 35]);
     expect(unit.isMoving).toBe(false);
     expect(drained(sim)).toEqual(["TEST_UNIT_MOVE_STARTED", "TEST_UNIT_ARRIVED"]);
   });
@@ -201,32 +201,32 @@ describe("SimulationEngine test unit", () => {
   it("takes another route when the next step of its path is blocked", () => {
     const sim = new SimulationEngine();
     const unit = sim.testUnit;
-    move(sim, 11, 1, 14);
+    move(sim, 33, 1, 36);
     steps(sim, 1);
-    place(sim, 11, 1, 13);
+    place(sim, 33, 1, 35);
 
     steps(sim, WALK_TICKS);
-    expect(cell(unit)).toEqual([11, 1, 12]);
-    expect(nextCell(unit)).toEqual([10, 1, 12]);
+    expect(cell(unit)).toEqual([33, 1, 34]);
+    expect(nextCell(unit)).toEqual([32, 1, 34]);
 
     steps(sim, 4 * WALK_TICKS);
-    expect(cell(unit)).toEqual([11, 1, 14]);
+    expect(cell(unit)).toEqual([33, 1, 36]);
     expect(drained(sim)).toEqual(["TEST_UNIT_MOVE_STARTED", "TEST_UNIT_ARRIVED"]);
   });
 
   it("gives up with a failure when its only way forward disappears", () => {
     const sim = new SimulationEngine();
     const unit = sim.testUnit;
-    place(sim, 11, 1, 12, BlockType.DriftwoodPlank);
-    move(sim, 11, 2, 12);
+    place(sim, 33, 1, 34, BlockType.DriftwoodPlank);
+    move(sim, 33, 2, 34);
     steps(sim, 1);
 
-    remove(sim, 11, 1, 12);
+    remove(sim, 33, 1, 34);
     steps(sim, 1);
 
     expect(unit.isMoving).toBe(false);
-    expect(cell(unit)).toEqual([11, 1, 11]);
-    expect(nextCell(unit)).toEqual([11, 1, 11]);
+    expect(cell(unit)).toEqual([33, 1, 33]);
+    expect(nextCell(unit)).toEqual([33, 1, 33]);
     expect(unit.stepProgress).toBe(0);
     expect(drained(sim)).toEqual(["TEST_UNIT_MOVE_STARTED", "TEST_UNIT_PATH_FAILED"]);
   });
@@ -234,13 +234,13 @@ describe("SimulationEngine test unit", () => {
   it("gives up when the goal itself is taken away on the way", () => {
     const sim = new SimulationEngine();
     const unit = sim.testUnit;
-    move(sim, 11, 1, 13);
+    move(sim, 33, 1, 35);
     steps(sim, 1);
-    place(sim, 11, 1, 13);
+    place(sim, 33, 1, 35);
 
     steps(sim, WALK_TICKS);
 
-    expect(cell(unit)).toEqual([11, 1, 12]);
+    expect(cell(unit)).toEqual([33, 1, 34]);
     expect(unit.isMoving).toBe(false);
     expect(drained(sim)).toEqual(["TEST_UNIT_MOVE_STARTED", "TEST_UNIT_PATH_FAILED"]);
   });
@@ -249,23 +249,23 @@ describe("SimulationEngine test unit", () => {
     const sim = new SimulationEngine();
     const unit = sim.testUnit;
 
-    place(sim, 11, 1, 11); // a block placed into the unit's cell
+    place(sim, 33, 1, 33); // a block placed into the unit's cell
     steps(sim, 1);
-    expect(cell(unit)).toEqual([11, 2, 11]);
-    expect(nextCell(unit)).toEqual([11, 2, 11]);
+    expect(cell(unit)).toEqual([33, 2, 33]);
+    expect(nextCell(unit)).toEqual([33, 2, 33]);
 
-    remove(sim, 11, 1, 11); // its support is dug away
+    remove(sim, 33, 1, 33); // its support is dug away
     steps(sim, 1);
-    expect(cell(unit)).toEqual([11, 1, 11]);
+    expect(cell(unit)).toEqual([33, 1, 33]);
 
-    place(sim, 11, 1, 12, BlockType.DriftwoodPlank);
-    move(sim, 11, 2, 12);
+    place(sim, 33, 1, 34, BlockType.DriftwoodPlank);
+    move(sim, 33, 2, 34);
     steps(sim, CLIMB_TICKS);
-    expect(cell(unit)).toEqual([11, 2, 12]);
+    expect(cell(unit)).toEqual([33, 2, 34]);
 
-    remove(sim, 11, 1, 12);
+    remove(sim, 33, 1, 34);
     steps(sim, 1);
-    expect(cell(unit)).toEqual([11, 1, 12]);
+    expect(cell(unit)).toEqual([33, 1, 34]);
     expect(drained(sim)).toEqual(["TEST_UNIT_MOVE_STARTED", "TEST_UNIT_ARRIVED"]);
   });
 
@@ -273,41 +273,41 @@ describe("SimulationEngine test unit", () => {
     const sim = new SimulationEngine();
     const unit = sim.testUnit;
 
-    move(sim, 11, 1, 13);
+    move(sim, 33, 1, 35);
     steps(sim, 1);
-    remove(sim, 11, 0, 13);
-    place(sim, 11, 1, 13); // and the goal is built over while the unit is on its way
+    remove(sim, 33, 0, 35);
+    place(sim, 33, 1, 35); // and the goal is built over while the unit is on its way
     steps(sim, WALK_TICKS);
 
-    expect(cell(unit)).toEqual([11, 1, 12]);
+    expect(cell(unit)).toEqual([33, 1, 34]);
     expect(drained(sim)).toEqual(["TEST_UNIT_MOVE_STARTED", "TEST_UNIT_PATH_FAILED"]);
   });
 
   it("respawns when the ground under it disappears, and drops its order", () => {
     const sim = new SimulationEngine();
     const unit = sim.testUnit;
-    move(sim, 11, 1, 13);
+    move(sim, 33, 1, 35);
     steps(sim, 1);
 
-    remove(sim, 11, 0, 11);
+    remove(sim, 33, 0, 33);
     steps(sim, 1);
 
     expect(unit.isMoving).toBe(false);
     expect(nextCell(unit)).toEqual(cell(unit));
     expect(sim.grid.isStandable(unit.x, unit.y, unit.z)).toBe(true);
-    expect(cell(unit)).not.toEqual([11, 1, 11]); // the spawn column is a hole now: first surface left in the grid
+    expect(cell(unit)).not.toEqual([33, 1, 33]); // the spawn column is a hole now: first surface left in the grid
     expect(drained(sim)).toEqual(["TEST_UNIT_MOVE_STARTED", "TEST_UNIT_PATH_FAILED"]);
   });
 
   it("walks the same way for the same ticks and orders", () => {
     const script = (sim: SimulationEngine, tick: number): void => {
-      if (tick === 3) move(sim, 11, 1, 14);
-      if (tick === 7) place(sim, 11, 1, 13);
-      if (tick === 12) place(sim, 11, 1, 12, BlockType.DriftwoodPlank);
-      if (tick === 16) move(sim, 11, 2, 12);
-      if (tick === 24) remove(sim, 11, 1, 12);
-      if (tick === 30) move(sim, 8, 1, 11);
-      if (tick === 41) remove(sim, 10, 0, 11);
+      if (tick === 3) move(sim, 33, 1, 36);
+      if (tick === 7) place(sim, 33, 1, 35);
+      if (tick === 12) place(sim, 33, 1, 34, BlockType.DriftwoodPlank);
+      if (tick === 16) move(sim, 33, 2, 34);
+      if (tick === 24) remove(sim, 33, 1, 34);
+      if (tick === 30) move(sim, 30, 1, 33);
+      if (tick === 41) remove(sim, 32, 0, 33);
     };
     const run = (): { states: number[][]; events: string[] } => {
       const sim = new SimulationEngine();

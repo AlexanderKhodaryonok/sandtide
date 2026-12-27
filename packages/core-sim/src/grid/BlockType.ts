@@ -4,7 +4,8 @@ export enum BlockType {
   WetSand = 2,
   DriftwoodPlank = 3,
   SluiceClosed = 4,
-  SluiceOpen = 5
+  SluiceOpen = 5,
+  Doubloon = 6
 }
 
 export function isSolidBlock(type: BlockType): boolean {

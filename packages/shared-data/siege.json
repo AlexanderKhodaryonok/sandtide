@@ -1,11 +1,11 @@
 {
   "buildPhaseMs": 90000,
   "flag": {
-    "x": 6,
+    "x": 19,
     "y": 2,
-    "z": 6,
+    "z": 19,
     "maxHp": 300,
-    "plateau": { "x": 5, "z": 5, "size": 4, "topY": 1, "block": "WetSand" }
+    "plateau": { "x": 14, "z": 14, "size": 11, "topY": 1, "block": "WetSand" }
   },
   "fall": {
     "safeDrop": 1,
@@ -28,6 +28,15 @@
   "bomber": {
     "blastRadiusCells": 1.5,
     "blockDamage": 120
+  },
+  "doubloon": {
+    "costPlanks": 4,
+    "triggerDelayMs": 500,
+    "cooldownMs": 15000
+  },
+  "waveClearReward": {
+    "Planks": 15,
+    "Rum": 5
   },
   "waves": [
     {

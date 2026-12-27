@@ -1,6 +1,6 @@
 {
   "startStock": { "Planks": 25, "Rum": 10, "Cannonballs": 10 },
-  "startWarehouse": { "x": 12, "y": 1, "z": 16 },
+  "startWarehouse": { "x": 34, "y": 1, "z": 46 },
   "buildings": {
     "Warehouse": { "size": 2, "storage": 100 },
     "Sawmill": { "size": 2, "cost": { "Planks": 6 }, "cycleTicks": 40, "inputStorage": 0, "outputStorage": 8, "inputs": {}, "outputs": { "Planks": 1 } },

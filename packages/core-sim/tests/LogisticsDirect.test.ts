@@ -4,8 +4,8 @@ import {
   ResourceType, SimulationEngine, VoxelGrid, Workshop
 } from "../src";
 
-const SITE = { x: 15, y: 1, z: 16 };
-const SECOND_SITE = { x: 15, y: 1, z: 19 };
+const SITE = { x: 37, y: 1, z: 46 };
+const SECOND_SITE = { x: 37, y: 1, z: 49 };
 
 function build(sim: SimulationEngine, type: BuildingType, site = SITE): Workshop {
   sim.executeCommand({ type: "BUILD", building: type, ...site });
@@ -75,7 +75,7 @@ describe("direct logistics", () => {
   it("sends the sawmill's plank to the warehouse when the distillery's input buffer is full", () => {
     const { buildings, logistics } = flatWorld();
     const sawmill = buildings.place(BuildingType.Sawmill, SITE.x, SITE.y, SITE.z) as Workshop;
-    const distillery = buildings.place(BuildingType.Distillery, 8, 1, 16) as Workshop;
+    const distillery = buildings.place(BuildingType.Distillery, 30, 1, 46) as Workshop;
     for (let i = 0; i < 40; i++) sawmill.step();
     expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(1);
     expect(distillery.receiveGoods(ResourceType.Planks, distillery.getReceiveRoom())).toBe(true);
@@ -92,7 +92,7 @@ describe("direct logistics", () => {
   it("prefers the local producer over the warehouse and promises no more loads than fit", () => {
     const { buildings, logistics } = flatWorld();
     const sawmill = buildings.place(BuildingType.Sawmill, SITE.x, SITE.y, SITE.z) as Workshop;
-    const distillery = buildings.place(BuildingType.Distillery, 8, 1, 16) as Workshop;
+    const distillery = buildings.place(BuildingType.Distillery, 30, 1, 46) as Workshop;
     for (let i = 0; i < 40; i++) sawmill.step();
     expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(1);
 

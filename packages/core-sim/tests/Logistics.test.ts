@@ -6,9 +6,9 @@ import {
 } from "../src";
 
 const HUB = 0;
-// Flat sand next to the start warehouse (12..13, 16..17) where the buildable buildings fit.
-const SITE = { x: 15, y: 1, z: 16 };
-const SECOND_SITE = { x: 15, y: 1, z: 19 };
+// Flat sand next to the start warehouse (34..35, 46..47) where the buildable buildings fit.
+const SITE = { x: 37, y: 1, z: 46 };
+const SECOND_SITE = { x: 37, y: 1, z: 49 };
 
 function steps(sim: SimulationEngine, count: number): void {
   for (let i = 0; i < count; i++) sim.step();
@@ -201,9 +201,9 @@ describe("logistics", () => {
     const buildings = new BuildingManager(grid);
     const logistics = new LogisticsManager(grid, new Pathfinder(grid), buildings);
 
-    const sawmill = buildings.place(BuildingType.Sawmill, 15, 1, 16) as Workshop;
-    const distillery = buildings.place(BuildingType.Distillery, 8, 1, 16) as Workshop;
-    const quarry = buildings.place(BuildingType.Quarry, 15, 1, 19) as Workshop;
+    const sawmill = buildings.place(BuildingType.Sawmill, 37, 1, 46) as Workshop;
+    const distillery = buildings.place(BuildingType.Distillery, 30, 1, 46) as Workshop;
+    const quarry = buildings.place(BuildingType.Quarry, 37, 1, 49) as Workshop;
     expect([sawmill, distillery, quarry].every((b) => b !== null)).toBe(true);
 
     // Make one crate of each resource and fill the warehouse to the brim.

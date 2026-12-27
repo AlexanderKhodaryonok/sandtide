@@ -48,6 +48,8 @@ interface GameState {
   /** Siege phase, wave, timer, flag and enemy status. */
   siege: SiegeHud;
   sluiceTriggerCounter: number;
+  /** Trigger-link mode: click a doubloon, then the sluice it should open. */
+  linkMode: boolean;
   setSelectedBlock: (b: BlockType) => void;
   setSelectedBuilding: (b: BuildingType | null) => void;
   selectSquad: (id: number | null) => void;
@@ -55,6 +57,9 @@ interface GameState {
   setEconomy: (stock: number[], carriers: number) => void;
   syncSiege: (siege: SiegeHud) => void;
   triggerSluices: () => void;
+  setLinkMode: (on: boolean) => void;
+  /** Back to a fresh island after a restart. */
+  resetGame: () => void;
 }
 
 const INITIAL_SIEGE: SiegeHud = {
@@ -77,13 +82,20 @@ export const useGameStore = create<GameState>((set) => ({
   carriers: 0,
   siege: INITIAL_SIEGE,
   sluiceTriggerCounter: 0,
-  setSelectedBlock: (selectedBlock) => set({ selectedBlock, selectedBuilding: null, selectedSquadId: null }),
+  linkMode: false,
+  setSelectedBlock: (selectedBlock) =>
+    set({ selectedBlock, selectedBuilding: null, selectedSquadId: null, linkMode: false }),
   setSelectedBuilding: (selectedBuilding) =>
-    set((s) => ({ selectedBuilding, selectedSquadId: selectedBuilding !== null ? null : s.selectedSquadId })),
+    set((s) => ({
+      selectedBuilding,
+      linkMode: selectedBuilding !== null ? false : s.linkMode,
+      selectedSquadId: selectedBuilding !== null ? null : s.selectedSquadId
+    })),
   selectSquad: (selectedSquadId) =>
     set((s) => ({
       selectedSquadId,
-      selectedBuilding: selectedSquadId !== null ? null : s.selectedBuilding
+      selectedBuilding: selectedSquadId !== null ? null : s.selectedBuilding,
+      linkMode: selectedSquadId !== null ? false : s.linkMode
     })),
   syncSquads: (squads) =>
     set((s) => ({
@@ -95,5 +107,23 @@ export const useGameStore = create<GameState>((set) => ({
     })),
   setEconomy: (stock, carriers) => set({ stock, carriers }),
   syncSiege: (siege) => set({ siege }),
-  triggerSluices: () => set((s) => ({ sluiceTriggerCounter: s.sluiceTriggerCounter + 1 }))
+  triggerSluices: () => set((s) => ({ sluiceTriggerCounter: s.sluiceTriggerCounter + 1 })),
+  setLinkMode: (linkMode) =>
+    set((s) => ({
+      linkMode,
+      selectedBuilding: linkMode ? null : s.selectedBuilding,
+      selectedSquadId: linkMode ? null : s.selectedSquadId
+    })),
+  resetGame: () =>
+    set({
+      selectedBlock: BlockType.DrySand,
+      selectedBuilding: null,
+      selectedSquadId: null,
+      squads: [],
+      stock: Array.from(createStartStock()),
+      carriers: 0,
+      siege: INITIAL_SIEGE,
+      sluiceTriggerCounter: 0,
+      linkMode: false
+    })
 }));

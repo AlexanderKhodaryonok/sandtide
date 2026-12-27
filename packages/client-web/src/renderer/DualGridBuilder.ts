@@ -5,8 +5,13 @@ const COLORS: Record<number, number> = {
   [BlockType.DrySand]: 0xfde68a,
   [BlockType.WetSand]: 0xeab308,
   [BlockType.DriftwoodPlank]: 0x92400e,
-  [BlockType.SluiceClosed]: 0xdc2626
+  [BlockType.SluiceClosed]: 0xdc2626,
+  [BlockType.Doubloon]: 0xfbbf24
 };
+
+// A doubloon plate is a low flat tile on the floor of its cell, not a full block.
+const DOUBLOON_PLATE_HEIGHT = 0.18;
+const DOUBLOON_BEVEL = 0.26;
 
 function createRoundedTileGeometry(
   tl: boolean, tr: boolean, br: boolean, bl: boolean,
@@ -60,6 +65,19 @@ function createRoundedTileGeometry(
 
 export class DualGridBuilder {
   private readonly geoCache = new Map<string, THREE.BufferGeometry>();
+  private doubloonGeometry: THREE.BufferGeometry | null = null;
+
+  private getDoubloonGeometry(): THREE.BufferGeometry {
+    if (this.doubloonGeometry === null) {
+      const geo = createRoundedTileGeometry(
+        false, false, false, false, DOUBLOON_PLATE_HEIGHT, DOUBLOON_BEVEL
+      );
+      // The tile geometry is centred on its cell; drop it to the floor so it reads as a plate.
+      geo.translate(0, -0.5 + DOUBLOON_PLATE_HEIGHT * 0.5, 0);
+      this.doubloonGeometry = geo;
+    }
+    return this.doubloonGeometry;
+  }
 
   private getGeometry(mask: number, isSand: boolean): THREE.BufferGeometry {
     const key = `${mask}_${isSand ? 1 : 0}`;
@@ -90,6 +108,20 @@ export class DualGridBuilder {
           const idx = grid.getIndex(x, y, z);
           const type = grid.blockType[idx] as BlockType;
           if (type === BlockType.Air || type === BlockType.SluiceOpen) continue;
+
+          if (type === BlockType.Doubloon) {
+            let plate = buckets.get("doubloon");
+            if (!plate) {
+              plate = {
+                geo: this.getDoubloonGeometry(),
+                color: COLORS[type],
+                items: []
+              };
+              buckets.set("doubloon", plate);
+            }
+            plate.items.push({ x, y, z });
+            continue;
+          }
 
           const hasN = this.isSameGroup(grid, x, y, z - 1, type);
           const hasE = this.isSameGroup(grid, x + 1, y, z, type);

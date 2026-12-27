@@ -52,6 +52,17 @@ export interface BomberConfig {
   readonly blockDamage: number;
 }
 
+export interface DoubloonConfig {
+  readonly costPlanks: number;
+  readonly delayTicks: number;
+  readonly cooldownTicks: number;
+}
+
+export interface WaveClearRewardConfig {
+  readonly planks: number;
+  readonly rum: number;
+}
+
 export interface WaveGroupDef {
   readonly type: EnemySquadType;
   readonly side: SpawnSide;
@@ -68,6 +79,8 @@ export interface SiegeConfig {
   readonly sluiceWave: SluiceWaveConfig;
   readonly falconet: FalconetConfig;
   readonly bomber: BomberConfig;
+  readonly doubloon: DoubloonConfig;
+  readonly waveClearReward: WaveClearRewardConfig;
   readonly waves: readonly WaveDef[];
 }
 
@@ -119,6 +132,12 @@ const telegraphMs = positiveInt(siegeJson.falconet.telegraphMs, "falconet telegr
 if (telegraphMs % 50 !== 0) throw new Error("falconet telegraphMs must be a multiple of the 50 ms combat tick");
 const cooldownMs = positiveInt(siegeJson.falconet.cooldownMs, "falconet cooldownMs");
 if (cooldownMs % 50 !== 0) throw new Error("falconet cooldownMs must be a multiple of the 50 ms combat tick");
+const doubloonDelayMs = positiveInt(siegeJson.doubloon.triggerDelayMs, "doubloon.triggerDelayMs");
+if (doubloonDelayMs % 50 !== 0) throw new Error("doubloon triggerDelayMs must be a multiple of the 50 ms combat tick");
+const doubloonCooldownMs = positiveInt(siegeJson.doubloon.cooldownMs, "doubloon.cooldownMs");
+if (doubloonCooldownMs % 50 !== 0) {
+  throw new Error("doubloon cooldownMs must be a multiple of the 50 ms combat tick");
+}
 
 /** Shared-data/siege.json, validated once at module load. */
 export const SIEGE_CONFIG: SiegeConfig = {
@@ -160,6 +179,15 @@ export const SIEGE_CONFIG: SiegeConfig = {
   bomber: {
     blastRadiusCells: positiveNumber(siegeJson.bomber.blastRadiusCells, "bomber.blastRadiusCells"),
     blockDamage: positiveInt(siegeJson.bomber.blockDamage, "bomber.blockDamage")
+  },
+  doubloon: {
+    costPlanks: nonNegativeInt(siegeJson.doubloon.costPlanks, "doubloon.costPlanks"),
+    delayTicks: doubloonDelayMs / 50,
+    cooldownTicks: doubloonCooldownMs / 50
+  },
+  waveClearReward: {
+    planks: nonNegativeInt(siegeJson.waveClearReward.Planks, "waveClearReward.Planks"),
+    rum: nonNegativeInt(siegeJson.waveClearReward.Rum, "waveClearReward.Rum")
   },
   waves
 };

@@ -227,15 +227,15 @@ describe("player squad movement", () => {
     expect(squad).not.toBeNull();
     if (squad === null) return;
 
-    move(sim, squad.id, 12, 3, 9, SquadFacing.North);
+    move(sim, squad.id, 16, 2, 16, SquadFacing.North);
     expect(squad.facing).toBe(SquadFacing.South);
     expect(squad.isMoving).toBe(false);
     expect(sim.drainEvents()).toContainEqual({
       type: "SQUAD_PATH_FAILED",
       squadId: squad.id,
-      x: 12,
-      y: 3,
-      z: 9,
+      x: 16,
+      y: 2,
+      z: 16,
       reason: SquadMoveRejectReason.NoPath
     });
 
