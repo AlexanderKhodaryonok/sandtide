@@ -1,4 +1,4 @@
-import { BlockType, isSolidBlock } from "./BlockType";
+import { BlockType, isSlopeOrCliffBlock, isSolidBlock } from "./BlockType";
 import { NO_BUILDING, VoxelGrid } from "./VoxelGrid";
 
 export enum BlockDamageCause {
@@ -39,6 +39,7 @@ export class BlockEditor {
     const grid = this.grid;
     const idx = grid.getIndex(x, y, z);
     if (!isSolidBlock(grid.blockType[idx] as BlockType)) return false;
+    if (isSlopeOrCliffBlock(grid.blockType[idx] as BlockType)) return false;
     if (this.protectsBlock(idx, y)) return false;
     if (grid.blockHp[idx] > amount) {
       grid.blockHp[idx] -= amount;
@@ -80,6 +81,7 @@ export class BlockEditor {
           if (dx * dx + dy * dy + dz * dz > r2) continue;
           const idx = grid.getIndex(x, y, z);
           if (!isSolidBlock(grid.blockType[idx] as BlockType)) continue;
+          if (isSlopeOrCliffBlock(grid.blockType[idx] as BlockType)) continue;
           if (this.protectsBlock(idx, y)) continue;
           targets.push(idx);
           columns.add(grid.getFlatIndex(x, z));

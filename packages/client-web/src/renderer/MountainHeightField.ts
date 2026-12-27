@@ -1,0 +1,749 @@
+import { PropType, VoxelGrid } from "@sandtide/core-sim";
+import { SimplexNoise2D, ridgedMultifractal, valueNoise2D } from "./MountainNoise";
+
+export const MOUNTAIN_SAMPLES_PER_CELL = 4;
+export const MOUNTAIN_STEP = 1 / MOUNTAIN_SAMPLES_PER_CELL;
+
+// Reference-style rock massifs: every logical CliffRock cluster is blown up
+// three times wider (away from the central canyon) and three times taller.
+const ROCK_VISUAL_SCALE = 3;
+const MIN_SCALED_COMPONENT_CELLS = 50;
+const EDGE_BLEND_WIDTH = 0.75;
+const BASE_RELAX_PASSES = 2;
+
+const MOUNTAIN_SEED = 0x5a17d1;
+const CLIFF_DOME_HEIGHT = 23.2;
+const HEIGHT_SIZE_MIN = 0.5;
+const MAX_MOUNTAIN_Y = 28.5;
+const HEIGHT_SOFT_CEILING = 0.2;
+const CLIFF_DETAIL_MASK_RADIUS = 4.5;
+const FOOTPRINT_EDGE_FADE = 16.0;
+const PEAK_RADIUS_FACTOR = 1.75;
+const PEAK_WEIGHT_MIN = 0.55;
+
+const RIDGE_AMPLITUDE = 5.4;
+const RIDGE_OCTAVES = 4;
+const RIDGE_BASE_FREQUENCY = 0.017;
+const RIDGE_LACUNARITY = 2.0;
+const RIDGE_GAIN = 1.8;
+
+const FLUTE_AMPLITUDE = 5.0;
+const FLUTE_BROAD_AMPLITUDE = 2.2;
+const FLUTE_WARP_FREQ = 0.023;
+const FLUTE_DEPTH_FREQ = 0.031;
+
+const SLOPE_DETAIL_AMPLITUDE = 0.085;
+
+interface LogicalPeak {
+  readonly x: number;
+  readonly z: number;
+  readonly count: number;
+  readonly weight: number;
+}
+
+interface CliffComponent {
+  readonly id: number;
+  readonly area: number;
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+  readonly anchorX: number;
+  readonly anchorZ: number;
+  readonly scaled: boolean;
+  readonly peaks: LogicalPeak[];
+  visualArea: number;
+}
+
+interface VisualPeak {
+  readonly x: number;
+  readonly z: number;
+  readonly amplitude: number;
+  readonly radius: number;
+  readonly fluteK: number;
+}
+
+function clamp01(value: number): number {
+  return value < 0 ? 0 : value > 1 ? 1 : value;
+}
+
+function smoothstep(edge0: number, edge1: number, value: number): number {
+  if (edge1 <= edge0) return value >= edge1 ? 1 : 0;
+  const t = clamp01((value - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
+function chamferDistance(
+  dist: Float32Array,
+  cols: number,
+  rows: number,
+  axial: number,
+  diagonal: number
+): void {
+  for (let z = 0; z < rows; z++) {
+    const row = z * cols;
+    const prev = row - cols;
+    for (let x = 0; x < cols; x++) {
+      const i = row + x;
+      let v = dist[i];
+      if (x > 0) {
+        const cand = dist[i - 1] + axial;
+        if (cand < v) v = cand;
+      }
+      if (z > 0) {
+        let cand = dist[prev + x] + axial;
+        if (cand < v) v = cand;
+        if (x > 0) {
+          cand = dist[prev + x - 1] + diagonal;
+          if (cand < v) v = cand;
+        }
+        if (x < cols - 1) {
+          cand = dist[prev + x + 1] + diagonal;
+          if (cand < v) v = cand;
+        }
+      }
+      dist[i] = v;
+    }
+  }
+  for (let z = rows - 1; z >= 0; z--) {
+    const row = z * cols;
+    const next = row + cols;
+    for (let x = cols - 1; x >= 0; x--) {
+      const i = row + x;
+      let v = dist[i];
+      if (x < cols - 1) {
+        const cand = dist[i + 1] + axial;
+        if (cand < v) v = cand;
+      }
+      if (z < rows - 1) {
+        let cand = dist[next + x] + axial;
+        if (cand < v) v = cand;
+        if (x > 0) {
+          cand = dist[next + x - 1] + diagonal;
+          if (cand < v) v = cand;
+        }
+        if (x < cols - 1) {
+          cand = dist[next + x + 1] + diagonal;
+          if (cand < v) v = cand;
+        }
+      }
+      dist[i] = v;
+    }
+  }
+}
+
+/**
+ * Visual rock field at 0.25-cell resolution. Logical CliffRock components are
+ * rescaled x3 away from the centre of the island and x3 vertically, then shaped
+ * into broad rounded massifs with radial erosion flutes and ridge creases.
+ */
+export class MountainHeightField {
+  private constructor(
+    public readonly minCellX: number,
+    public readonly minCellZ: number,
+    public readonly cellsX: number,
+    public readonly cellsZ: number,
+    public readonly originX: number,
+    public readonly originZ: number,
+    public readonly cols: number,
+    public readonly rows: number,
+    public readonly heights: Float32Array,
+    public readonly cliffRatio: Float32Array,
+    public readonly oreRatio: Float32Array,
+    public readonly used: Uint8Array,
+    public readonly cellActive: Uint8Array,
+    public readonly maxHeight: number
+  ) {}
+
+  public static build(
+    grid: VoxelGrid,
+    topType: Uint8Array,
+    topY: Int16Array,
+    groundTopY: Int16Array
+  ): MountainHeightField | null {
+    const W = grid.width;
+    const D = grid.depth;
+    const H = grid.height;
+    const total = W * D;
+    const centerX = W * 0.5 - 0.5;
+
+    // Label the original CliffRock clusters and choose how far each one expands.
+    const compLabel = new Int16Array(total);
+    const comps: CliffComponent[] = [
+      {
+        id: 0, area: 0, minX: 0, maxX: 0, minZ: 0, maxZ: 0,
+        anchorX: 0, anchorZ: 0, scaled: false, peaks: [], visualArea: 0
+      }
+    ];
+    const queue = new Int32Array(total);
+    const peakQueue = new Int32Array(total);
+    const seenPeak = new Uint8Array(total);
+    let nextId = 0;
+    for (let z = 0; z < D; z++) {
+      for (let x = 0; x < W; x++) {
+        const start = z * W + x;
+        if (topType[start] !== 2 || compLabel[start] !== 0) continue;
+        const id = ++nextId;
+        let head = 0;
+        let tail = 0;
+        queue[tail++] = start;
+        compLabel[start] = id;
+        let area = 0;
+        let minX = x;
+        let maxX = x;
+        let minZ = z;
+        let maxZ = z;
+        let sumX = 0;
+        let maxTop = -1;
+        while (head < tail) {
+          const cur = queue[head++];
+          const cx = cur % W;
+          const cz = (cur / W) | 0;
+          area++;
+          sumX += cx;
+          if (cx < minX) minX = cx;
+          if (cx > maxX) maxX = cx;
+          if (cz < minZ) minZ = cz;
+          if (cz > maxZ) maxZ = cz;
+          if (topY[cur] > maxTop) maxTop = topY[cur];
+          for (let d = 0; d < 4; d++) {
+            const nx = cx + (d === 0 ? 1 : d === 1 ? -1 : 0);
+            const nz = cz + (d === 2 ? 1 : d === 3 ? -1 : 0);
+            if (nx < 0 || nz < 0 || nx >= W || nz >= D) continue;
+            const ni = nz * W + nx;
+            if (topType[ni] !== 2 || compLabel[ni] !== 0) continue;
+            compLabel[ni] = id;
+            queue[tail++] = ni;
+          }
+        }
+
+        // The highest logical cells form the peak clusters that will become the
+        // main summit and secondary shoulders of the enlarged massif.
+        const rawPeaks: { x: number; z: number; count: number }[] = [];
+        for (let i = 0; i < area; i++) {
+          const cell = queue[i];
+          if (topY[cell] !== maxTop || seenPeak[cell] !== 0) continue;
+          let pkHead = 0;
+          let pkTail = 0;
+          peakQueue[pkTail++] = cell;
+          seenPeak[cell] = 1;
+          let count = 0;
+          let px = 0;
+          let pz = 0;
+          while (pkHead < pkTail) {
+            const cur = peakQueue[pkHead++];
+            const cx = cur % W;
+            const cz = (cur / W) | 0;
+            count++;
+            px += cx;
+            pz += cz;
+            for (let dz = -1; dz <= 1; dz++) {
+              for (let dx = -1; dx <= 1; dx++) {
+                if (dx === 0 && dz === 0) continue;
+                const nx = cx + dx;
+                const nz = cz + dz;
+                if (nx < 0 || nz < 0 || nx >= W || nz >= D) continue;
+                const ni = nz * W + nx;
+                if (
+                  topType[ni] !== 2 || compLabel[ni] !== id ||
+                  topY[ni] !== maxTop || seenPeak[ni] !== 0
+                ) continue;
+                seenPeak[ni] = 1;
+                peakQueue[pkTail++] = ni;
+              }
+            }
+          }
+          rawPeaks.push({ x: px / count, z: pz / count, count });
+        }
+        for (let i = 0; i < area; i++) {
+          const cell = queue[i];
+          if (topY[cell] === maxTop) seenPeak[cell] = 0;
+        }
+        rawPeaks.sort((a, b) => b.count - a.count || a.x - b.x || a.z - b.z);
+        const maxCount = rawPeaks.length > 0 ? rawPeaks[0].count : 1;
+
+        const centroidX = sumX / area;
+        const expandLeft = centroidX <= centerX;
+        comps.push({
+          id,
+          area,
+          minX,
+          maxX,
+          minZ,
+          maxZ,
+          anchorX: expandLeft ? maxX + 0.5 : minX - 0.5,
+          anchorZ: (minZ + maxZ) * 0.5,
+          scaled: area >= MIN_SCALED_COMPONENT_CELLS,
+          peaks: rawPeaks.map((peak) => ({
+            x: peak.x,
+            z: peak.z,
+            count: peak.count,
+            weight: PEAK_WEIGHT_MIN + (1 - PEAK_WEIGHT_MIN) * (peak.count / maxCount)
+          })),
+          visualArea: 0
+        });
+      }
+    }
+
+    // Remap the large CliffRock clusters three times outward from the central
+    // canyon, keeping the playable centre corridor open.
+    const visualCliff = new Uint8Array(total);
+    for (let ci = 1; ci < comps.length; ci++) {
+      const comp = comps[ci];
+      if (!comp.scaled) continue;
+      const invScale = 1 / ROCK_VISUAL_SCALE;
+      for (let z = 0; z < D; z++) {
+        const oz = comp.anchorZ + (z - comp.anchorZ) * invScale;
+        const iz = Math.floor(oz + 0.5);
+        if (iz < 0 || iz >= D) continue;
+        for (let x = 0; x < W; x++) {
+          const ox = comp.anchorX + (x - comp.anchorX) * invScale;
+          const ix = Math.floor(ox + 0.5);
+          if (ix < 0 || ix >= W) continue;
+          const flat = z * W + x;
+          if (compLabel[iz * W + ix] !== comp.id || visualCliff[flat] !== 0) continue;
+          visualCliff[flat] = comp.id;
+          comp.visualArea++;
+        }
+      }
+    }
+
+    const visualType = new Uint8Array(total);
+    let minX = W;
+    let maxX = -1;
+    let minZ = D;
+    let maxZ = -1;
+    for (let z = 0; z < D; z++) {
+      for (let x = 0; x < W; x++) {
+        const flat = z * W + x;
+        const type = visualCliff[flat] !== 0 ? 2 : topType[flat] !== 0 ? 1 : 0;
+        visualType[flat] = type;
+        if (type === 0) continue;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (z < minZ) minZ = z;
+        if (z > maxZ) maxZ = z;
+      }
+    }
+    if (maxX < minX) return null;
+
+    const cellsX = maxX - minX + 1;
+    const cellsZ = maxZ - minZ + 1;
+    const coarseX0 = minX - 1;
+    const coarseZ0 = minZ - 1;
+    const cw = cellsX + 2;
+    const ch = cellsZ + 2;
+    const coarseCount = cw * ch;
+    const NO_GROUND = 1e9;
+
+    const origType = new Uint8Array(coarseCount);
+    const cellRock = new Uint8Array(coarseCount);
+    const cellComp = new Uint8Array(coarseCount);
+    const cellBase = new Float32Array(coarseCount);
+    const groundRef = new Float32Array(coarseCount).fill(NO_GROUND);
+    const oreCell = new Uint8Array(coarseCount);
+
+    for (let lz = 0; lz < ch; lz++) {
+      const gz = coarseZ0 + lz;
+      for (let lx = 0; lx < cw; lx++) {
+        const gx = coarseX0 + lx;
+        const local = lz * cw + lx;
+        if (gx < 0 || gx >= W || gz < 0 || gz >= D) {
+          groundRef[local] = -0.5;
+          cellBase[local] = -0.5;
+          continue;
+        }
+        const flat = gz * W + gx;
+        const type = topType[flat];
+        origType[local] = type;
+        cellRock[local] = visualType[flat] !== 0 ? 1 : 0;
+        cellComp[local] = visualCliff[flat];
+        if (type !== 0) {
+          const top = topY[flat];
+          cellBase[local] = top + 0.5;
+          if (top + 1 < H) {
+            const prop = grid.propType[grid.getIndex(gx, top + 1, gz)] as PropType;
+            if (prop === PropType.OreVein) oreCell[local] = 1;
+          }
+        } else {
+          const ground = groundTopY[flat] >= 0 ? groundTopY[flat] + 0.5 : -0.5;
+          groundRef[local] = ground;
+          cellBase[local] = ground;
+        }
+      }
+    }
+
+    // Extend the surrounding ground height into the mountain cells so that
+    // points at the perimeter know what height they need to blend down to.
+    const groundQueue = new Int32Array(coarseCount);
+    let head = 0;
+    let tail = 0;
+    for (let i = 0; i < coarseCount; i++) {
+      if (groundRef[i] !== NO_GROUND) groundQueue[tail++] = i;
+    }
+    while (head < tail) {
+      const cur = groundQueue[head++];
+      const value = groundRef[cur];
+      const cx = cur % cw;
+      const cz = (cur / cw) | 0;
+      if (cx > 0) {
+        const n = cur - 1;
+        if (groundRef[n] === NO_GROUND) {
+          groundRef[n] = value;
+          groundQueue[tail++] = n;
+        }
+      }
+      if (cx < cw - 1) {
+        const n = cur + 1;
+        if (groundRef[n] === NO_GROUND) {
+          groundRef[n] = value;
+          groundQueue[tail++] = n;
+        }
+      }
+      if (cz > 0) {
+        const n = cur - cw;
+        if (groundRef[n] === NO_GROUND) {
+          groundRef[n] = value;
+          groundQueue[tail++] = n;
+        }
+      }
+      if (cz < ch - 1) {
+        const n = cur + cw;
+        if (groundRef[n] === NO_GROUND) {
+          groundRef[n] = value;
+          groundQueue[tail++] = n;
+        }
+      }
+    }
+    for (let i = 0; i < coarseCount; i++) {
+      if (groundRef[i] === NO_GROUND) groundRef[i] = 0.5;
+    }
+
+    let relaxedBase = cellBase;
+    for (let pass = 0; pass < BASE_RELAX_PASSES; pass++) {
+      const next = new Float32Array(relaxedBase);
+      for (let lz = 1; lz < ch - 1; lz++) {
+        for (let lx = 1; lx < cw - 1; lx++) {
+          const i = lz * cw + lx;
+          if (origType[i] === 0) continue;
+          let sum = 0;
+          let weight = 0;
+          for (let dz = -1; dz <= 1; dz++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const w = (dx === 0 ? 2 : 1) * (dz === 0 ? 2 : 1);
+              sum += relaxedBase[i + dz * cw + dx] * w;
+              weight += w;
+            }
+          }
+          next[i] = relaxedBase[i] + (sum / weight - relaxedBase[i]) * 0.7;
+        }
+      }
+      relaxedBase = next;
+    }
+
+    const S = MOUNTAIN_SAMPLES_PER_CELL;
+    const cols = cellsX * S + 1;
+    const rows = cellsZ * S + 1;
+    const originX = minX - 0.5;
+    const originZ = minZ - 0.5;
+    const nodeCount = cols * rows;
+    const INF = 1e6;
+
+    const touchLoX = new Int32Array(cols);
+    const touchHiX = new Int32Array(cols);
+    const baseIX = new Int32Array(cols);
+    const baseTX = new Float32Array(cols);
+    for (let ix = 0; ix < cols; ix++) {
+      const wx = originX + ix * MOUNTAIN_STEP;
+      const lo = Math.ceil(wx - 0.5 - 1e-7);
+      const hi = Math.floor(wx + 0.5 + 1e-7);
+      touchLoX[ix] = Math.max(0, lo - coarseX0);
+      touchHiX[ix] = Math.min(cw - 1, hi - coarseX0);
+      const fx = wx - coarseX0;
+      let i0 = Math.floor(fx);
+      if (i0 < 0) i0 = 0;
+      if (i0 > cw - 2) i0 = cw - 2;
+      baseIX[ix] = i0;
+      baseTX[ix] = smoothstep(0, 1, fx - i0);
+    }
+    const touchLoZ = new Int32Array(rows);
+    const touchHiZ = new Int32Array(rows);
+    const baseJZ = new Int32Array(rows);
+    const baseTZ = new Float32Array(rows);
+    for (let iz = 0; iz < rows; iz++) {
+      const wz = originZ + iz * MOUNTAIN_STEP;
+      const lo = Math.ceil(wz - 0.5 - 1e-7);
+      const hi = Math.floor(wz + 0.5 + 1e-7);
+      touchLoZ[iz] = Math.max(0, lo - coarseZ0);
+      touchHiZ[iz] = Math.min(ch - 1, hi - coarseZ0);
+      const fz = wz - coarseZ0;
+      let j0 = Math.floor(fz);
+      if (j0 < 0) j0 = 0;
+      if (j0 > ch - 2) j0 = ch - 2;
+      baseJZ[iz] = j0;
+      baseTZ[iz] = smoothstep(0, 1, fz - j0);
+    }
+
+    const rockDist = new Float32Array(nodeCount);
+    const cliffDist = new Float32Array(nodeCount);
+    const cliffRatio = new Float32Array(nodeCount);
+    const oreRatio = new Float32Array(nodeCount);
+    const compAt = new Uint8Array(nodeCount);
+    const used = new Uint8Array(nodeCount);
+
+    for (let iz = 0; iz < rows; iz++) {
+      const z0 = touchLoZ[iz];
+      const z1 = touchHiZ[iz];
+      for (let ix = 0; ix < cols; ix++) {
+        const x0 = touchLoX[ix];
+        const x1 = touchHiX[ix];
+        let total = 0;
+        let rock = 0;
+        let cliff = 0;
+        let ore = 0;
+        let comp = 0;
+        for (let cz = z0; cz <= z1; cz++) {
+          const row = cz * cw;
+          for (let cx = x0; cx <= x1; cx++) {
+            total++;
+            const local = row + cx;
+            if (cellRock[local] === 0) continue;
+            rock++;
+            const cc = cellComp[local];
+            if (cc !== 0) {
+              cliff++;
+              if (comp === 0) comp = cc;
+            } else if (oreCell[local] === 1) {
+              ore++;
+            }
+          }
+        }
+        if (rock === 0) continue;
+        const idx = iz * cols + ix;
+        used[idx] = 1;
+        compAt[idx] = comp;
+        cliffRatio[idx] = cliff / rock;
+        oreRatio[idx] = cliff === 0 ? ore / rock : 0;
+        rockDist[idx] = rock === total ? INF : 0;
+        cliffDist[idx] = cliff === total ? INF : 0;
+      }
+    }
+
+    const diagonal = MOUNTAIN_STEP * Math.SQRT2;
+    chamferDistance(rockDist, cols, rows, MOUNTAIN_STEP, diagonal);
+    chamferDistance(cliffDist, cols, rows, MOUNTAIN_STEP, diagonal);
+
+    const compHeight = new Float32Array(comps.length);
+    const compPeaks: VisualPeak[][] = comps.map(() => []);
+    let maxVisualArea = 0;
+    for (let ci = 1; ci < comps.length; ci++) {
+      if (comps[ci].scaled && comps[ci].visualArea > maxVisualArea) {
+        maxVisualArea = comps[ci].visualArea;
+      }
+    }
+    for (let ci = 1; ci < comps.length; ci++) {
+      const comp = comps[ci];
+      if (!comp.scaled || maxVisualArea === 0) continue;
+      const areaRatio = comp.visualArea / maxVisualArea;
+      const sizeFactor = HEIGHT_SIZE_MIN + (1 - HEIGHT_SIZE_MIN) * areaRatio;
+      const height = CLIFF_DOME_HEIGHT * sizeFactor;
+      compHeight[ci] = height;
+      const compRadius = Math.sqrt(comp.visualArea / Math.PI);
+      const baseFluteK = Math.max(4, Math.min(10, Math.round(compRadius / 11)));
+      for (let pi = 0; pi < comp.peaks.length; pi++) {
+        const peak = comp.peaks[pi];
+        compPeaks[ci].push({
+          x: comp.anchorX + (peak.x - comp.anchorX) * ROCK_VISUAL_SCALE,
+          z: comp.anchorZ + (peak.z - comp.anchorZ) * ROCK_VISUAL_SCALE,
+          amplitude: height * peak.weight,
+          radius: compRadius * PEAK_RADIUS_FACTOR * (0.84 + 0.16 * peak.weight),
+          fluteK: Math.max(4, Math.min(10, Math.round(baseFluteK * Math.sqrt(peak.weight))))
+        });
+      }
+    }
+
+    const heights = new Float32Array(nodeCount);
+    const ridgeNoise = new SimplexNoise2D(MOUNTAIN_SEED + 301);
+    let maxHeight = -Infinity;
+    for (let iz = 0; iz < rows; iz++) {
+      const wz = originZ + iz * MOUNTAIN_STEP;
+      const j0 = baseJZ[iz];
+      const j1 = j0 + 1;
+      const tz = baseTZ[iz];
+      const row00 = j0 * cw;
+      const row01 = j1 * cw;
+      for (let ix = 0; ix < cols; ix++) {
+        const wx = originX + ix * MOUNTAIN_STEP;
+        const i0 = baseIX[ix];
+        const i1 = i0 + 1;
+        const tx = baseTX[ix];
+        const w00 = (1 - tx) * (1 - tz);
+        const w10 = tx * (1 - tz);
+        const w01 = (1 - tx) * tz;
+        const w11 = tx * tz;
+        const c00 = row00 + i0;
+        const c10 = row00 + i1;
+        const c01 = row01 + i0;
+        const c11 = row01 + i1;
+
+        const base =
+          relaxedBase[c00] * w00 +
+          relaxedBase[c10] * w10 +
+          relaxedBase[c01] * w01 +
+          relaxedBase[c11] * w11;
+
+        let groundSum = 0;
+        let groundWeight = 0;
+        if (origType[c00] === 0) {
+          groundSum += groundRef[c00] * w00;
+          groundWeight += w00;
+        }
+        if (origType[c10] === 0) {
+          groundSum += groundRef[c10] * w10;
+          groundWeight += w10;
+        }
+        if (origType[c01] === 0) {
+          groundSum += groundRef[c01] * w01;
+          groundWeight += w01;
+        }
+        if (origType[c11] === 0) {
+          groundSum += groundRef[c11] * w11;
+          groundWeight += w11;
+        }
+        const ground =
+          groundWeight > 1e-6
+            ? groundSum / groundWeight
+            : groundRef[c00] * w00 +
+              groundRef[c10] * w10 +
+              groundRef[c01] * w01 +
+              groundRef[c11] * w11;
+
+        const idx = iz * cols + ix;
+        let mountain = base;
+        const comp = compAt[idx];
+        if (comp !== 0) {
+          const factor = compHeight[comp] / CLIFF_DOME_HEIGHT;
+          const dCliff = cliffDist[idx];
+          const edgeMask = smoothstep(0, FOOTPRINT_EDGE_FADE, dCliff);
+          const detailMask = smoothstep(0, CLIFF_DETAIL_MASK_RADIUS, dCliff);
+          const peaks = compPeaks[comp];
+          let peakRelief = 0;
+          let fluteAccum = 0;
+          let fluteWeight = 0;
+          for (let pi = 0; pi < peaks.length; pi++) {
+            const pk = peaks[pi];
+            const dx = wx - pk.x;
+            const dz = wz - pk.z;
+            const q = Math.sqrt(dx * dx + dz * dz) / pk.radius;
+            if (q >= 1) continue;
+            const profile = 1 - smoothstep(0, 1, q);
+            const peakHeight = pk.amplitude * profile;
+            if (peakHeight > peakRelief) peakRelief = peakHeight;
+            if (detailMask > 0) {
+              const band = smoothstep(0.05, 0.16, q) * (1 - smoothstep(0.82, 0.98, q)) * detailMask;
+              if (band > 0) {
+                const angle = Math.atan2(dz, dx);
+                const warp =
+                  (valueNoise2D(wx * FLUTE_WARP_FREQ + 11.3, wz * FLUTE_WARP_FREQ - 4.7, MOUNTAIN_SEED + 81) - 0.5) * 1.4;
+                const warp2 =
+                  (valueNoise2D(wx * 0.016 - 7.1, wz * 0.016 + 3.9, MOUNTAIN_SEED + 82) - 0.5) * 1.2;
+                const k = pk.fluteK;
+                const k2 = Math.max(2, Math.round(k * 0.5));
+                const grooves = 1 - Math.abs(Math.sin((angle + warp) * k + warp2));
+                const broad = 1 - Math.abs(Math.sin(angle * k2 - warp2 * 1.7));
+                const weight = peakHeight * band;
+                fluteAccum +=
+                  ((grooves - 0.62) * FLUTE_AMPLITUDE + (broad - 0.62) * FLUTE_BROAD_AMPLITUDE) * weight;
+                fluteWeight += weight;
+              }
+            }
+          }
+          let relief = peakRelief;
+          if (detailMask > 0) {
+            const ridge = ridgedMultifractal(
+              ridgeNoise,
+              wx,
+              wz,
+              RIDGE_OCTAVES,
+              RIDGE_BASE_FREQUENCY,
+              RIDGE_LACUNARITY,
+              RIDGE_GAIN
+            );
+            relief += ridge * RIDGE_AMPLITUDE * detailMask * factor;
+            if (fluteWeight > 0) {
+              const depthMod =
+                0.55 + 0.45 * valueNoise2D(wx * FLUTE_DEPTH_FREQ + 5.2, wz * FLUTE_DEPTH_FREQ - 9.4, MOUNTAIN_SEED + 83);
+              relief += (fluteAccum / fluteWeight) * depthMod * factor;
+            }
+          }
+          relief *= edgeMask;
+          if (relief > 0) mountain += relief;
+        } else if (used[idx] === 1) {
+          const slopeMask = (1 - cliffRatio[idx]) * smoothstep(0, 0.5, rockDist[idx]);
+          if (slopeMask > 0) {
+            const detail =
+              (valueNoise2D(wx * 0.13, wz * 0.13, MOUNTAIN_SEED + 51) - 0.5) * 0.65 +
+              (valueNoise2D(wx * 0.31 + 3.1, wz * 0.31 - 1.7, MOUNTAIN_SEED + 52) - 0.5) * 0.35;
+            mountain += detail * 2 * SLOPE_DETAIL_AMPLITUDE * slopeMask;
+          }
+        }
+
+        if (mountain > MAX_MOUNTAIN_Y) {
+          mountain = MAX_MOUNTAIN_Y + (mountain - MAX_MOUNTAIN_Y) * HEIGHT_SOFT_CEILING;
+        }
+        const edge = smoothstep(0, EDGE_BLEND_WIDTH, rockDist[idx]);
+        const h = ground + (mountain - ground) * edge;
+        heights[idx] = h;
+        if (used[idx] === 1 && h > maxHeight) maxHeight = h;
+      }
+    }
+    if (!Number.isFinite(maxHeight)) maxHeight = 0;
+
+    // Crop the coarse margin off the rendering mask: buildTerrainIndices indexes
+    // it with the cellsX stride, not the padded coarse-field stride.
+    const cellActive = new Uint8Array(cellsX * cellsZ);
+    for (let lz = 0; lz < cellsZ; lz++) {
+      for (let lx = 0; lx < cellsX; lx++) {
+        cellActive[lz * cellsX + lx] = cellRock[(lz + 1) * cw + lx + 1];
+      }
+    }
+
+    return new MountainHeightField(
+      minX,
+      minZ,
+      cellsX,
+      cellsZ,
+      originX,
+      originZ,
+      cols,
+      rows,
+      heights,
+      cliffRatio,
+      oreRatio,
+      used,
+      cellActive,
+      maxHeight
+    );
+  }
+
+  /** Height of the rendered mountain triangles at a world position, or NaN outside. */
+  public sampleHeight(wx: number, wz: number): number {
+    const fx = (wx - this.originX) / MOUNTAIN_STEP;
+    const fz = (wz - this.originZ) / MOUNTAIN_STEP;
+    if (fx < 0 || fz < 0 || fx > this.cols - 1 || fz > this.rows - 1) return NaN;
+    let i = Math.floor(fx);
+    let j = Math.floor(fz);
+    if (i >= this.cols - 1) i = this.cols - 2;
+    if (j >= this.rows - 1) j = this.rows - 2;
+    const u = clamp01(fx - i);
+    const v = clamp01(fz - j);
+    const row0 = j * this.cols;
+    const row1 = row0 + this.cols;
+    const y00 = this.heights[row0 + i];
+    const y10 = this.heights[row0 + i + 1];
+    const y01 = this.heights[row1 + i];
+    const y11 = this.heights[row1 + i + 1];
+    if (v <= u) return y00 + (y10 - y00) * u + (y11 - y10) * v;
+    return y00 + (y01 - y00) * v + (y11 - y01) * u;
+  }
+}

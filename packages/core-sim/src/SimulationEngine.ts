@@ -20,6 +20,7 @@ import { TrapEvent } from "./combat/TrapEvents";
 import { ResourceType } from "./economy/resources/Resources";
 import { BlockDamageCause, BlockEditor, GridBlockEvent } from "./grid/BlockEditor";
 import { BlockType } from "./grid/BlockType";
+import { IslandGenerator } from "./grid/IslandGenerator";
 import { Pathfinder } from "./grid/Pathfinder";
 import { VoxelGrid } from "./grid/VoxelGrid";
 import { SeededRandom } from "./math/SeededRandom";
@@ -118,29 +119,7 @@ export class SimulationEngine {
   }
 
   private initOrganicIsland(): void {
-    const cx = this.grid.width * 0.5 - 0.5;
-    const cz = this.grid.depth * 0.5 - 0.5;
-
-    const radiusX = gridConfig.island.radiusX;
-    const radiusZ = gridConfig.island.radiusZ;
-
-    for (let z = 0; z < this.grid.depth; z++) {
-      for (let x = 0; x < this.grid.width; x++) {
-        const dx = (x - cx) / radiusX;
-        const dz = (z - cz) / radiusZ;
-        const angle = Math.atan2(dz, dx);
-        const bayIndent = Math.cos(angle * 2.0 + 0.6) * 0.16 + Math.sin(angle * 3.0) * 0.1;
-        const dist = Math.sqrt(dx * dx + dz * dz) + bayIndent;
-
-        if (dist <= 1.0) {
-          this.grid.seaMask[this.grid.getFlatIndex(x, z)] = 0;
-          this.grid.setBlock(x, 0, z, BlockType.WetSand);
-        } else {
-          this.grid.seaMask[this.grid.getFlatIndex(x, z)] = 1;
-          this.grid.waterLevel[this.grid.getIndex(x, 0, z)] = gridConfig.maxWaterLevel;
-        }
-      }
-    }
+    IslandGenerator.generate(this.grid, this.rng);
   }
 
   public executeCommand(cmd: SimCommand): void {
@@ -171,6 +150,7 @@ export class SimulationEngine {
           this.grid.blockType[i] = BlockType.SluiceClosed;
         }
       }
+      this.grid.touchTerrain();
     } else if (cmd.type === "START_ASSAULT") {
       this.pushEvents(this.siege.startAssault());
     } else if (cmd.type === "MOVE_TEST_UNIT") {
@@ -296,6 +276,7 @@ export class SimulationEngine {
       if (event.type !== "DOUBLOON_FIRED" || !event.opened) continue;
       const idx = this.grid.getIndex(event.sluiceX, event.sluiceY, event.sluiceZ);
       this.grid.blockType[idx] = BlockType.SluiceOpen;
+      this.grid.touchTerrain();
       this.pushEvents(this.waves.onSluiceOpened(event.sluiceX, event.sluiceY, event.sluiceZ));
     }
   }

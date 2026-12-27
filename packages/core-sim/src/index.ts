@@ -1,4 +1,6 @@
 export * from "./grid/BlockType";
+export * from "./grid/PropType";
+export * from "./grid/IslandGenerator";
 export * from "./grid/VoxelGrid";
 export * from "./grid/Pathfinder";
 export * from "./grid/BlockEditor";

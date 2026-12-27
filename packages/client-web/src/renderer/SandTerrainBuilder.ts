@@ -1,4 +1,4 @@
-import { BlockType, isSolidBlock, VoxelGrid } from "@sandtide/core-sim";
+import { BlockType, isSlopeOrCliffBlock, isSolidBlock, VoxelGrid } from "@sandtide/core-sim";
 import * as THREE from "three";
 
 // Heightfield sand mesher: every column's top is bevelled with a rounded shoulder inside
@@ -14,8 +14,11 @@ const PAD_CELLS = 2;
 const WATER_TOP_Y = 0.36; // matches the visual sea surface in VoxelScene
 const UV_SCALE = 0.42;
 
-const DRY_COLOR = new THREE.Color(0xf0dfb8);
-const WET_COLOR = new THREE.Color(0xd8c090);
+const DRY_COLOR = new THREE.Color(0xf2e0b3);
+const WET_COLOR = new THREE.Color(0xc79a55);
+const GRASS_COLOR = new THREE.Color(0x58a13c);
+const GRASS_HIGH_COLOR = new THREE.Color(0x4b8f3f);
+const ROCK_COLOR = new THREE.Color(0x757e88);
 
 function hash2(ix: number, iz: number, seed: number): number {
   let h = Math.imul(ix | 0, 374761393) ^ Math.imul(iz | 0, 668265263) ^ Math.imul(seed | 0, 2246822519);
@@ -185,6 +188,10 @@ export class SandTerrainBuilder {
     const colTop = new Int16Array(total);
     const colType = new Uint8Array(total);
     const colWet = new Float32Array(total);
+    const colR = new Float32Array(total);
+    const colG = new Float32Array(total);
+    const colB = new Float32Array(total);
+    const tmpCellColor = new THREE.Color();
 
     let minX = W;
     let maxX = -1;
@@ -194,13 +201,22 @@ export class SandTerrainBuilder {
       for (let x = 0; x < W; x++) {
         let top = 0;
         let type = 0;
+        let solidTop = 0;
+        let surfaceType = 0;
         for (let y = H - 1; y >= 0; y--) {
           const bt = grid.blockType[grid.getIndex(x, y, z)] as BlockType;
-          if (isSolidBlock(bt)) {
+          if (!isSolidBlock(bt)) continue;
+          if (solidTop === 0) {
+            solidTop = y + 1;
+            surfaceType = bt;
+          }
+          // Mountain rock is drawn by MountainMesher; the smooth terrain stays flat
+          // underneath it instead of climbing into ramps beside the cliffs.
+          if (!isSlopeOrCliffBlock(bt) && top === 0) {
             top = y + 1;
             type = bt;
-            break;
           }
+          if (top > 0 && solidTop > 0) break;
         }
         const ci = z * W + x;
         colTop[ci] = top;
@@ -211,10 +227,32 @@ export class SandTerrainBuilder {
           if (z < minZ) minZ = z;
           if (z > maxZ) maxZ = z;
           colWet[ci] =
-            type === BlockType.WetSand ? 1 : type === BlockType.DrySand ? 0 : 0.5;
+            type === BlockType.WetSand ? 1 :
+            type === BlockType.DrySand ? 0 :
+            type === BlockType.GrassSoil ? 0.25 : 0.5;
         } else {
           colWet[ci] = grid.seaMask[ci] === 1 ? 1 : 0.35;
         }
+
+        const topY = solidTop > 0 ? solidTop - 1 : -1;
+        const surface = surfaceType as BlockType;
+        if (surface === BlockType.WetSand) {
+          tmpCellColor.copy(WET_COLOR);
+        } else if (surface === BlockType.DrySand) {
+          tmpCellColor.copy(DRY_COLOR);
+        } else if (surface === BlockType.GrassSoil) {
+          const high = Math.max(0, Math.min(1, (topY - 1) / 4));
+          tmpCellColor.copy(GRASS_COLOR).lerp(GRASS_HIGH_COLOR, high * 0.55);
+          tmpCellColor.lerp(ROCK_COLOR, high * 0.22);
+        } else if (isSlopeOrCliffBlock(surface)) {
+          const lift = Math.max(0, Math.min(1, topY / 5));
+          tmpCellColor.copy(ROCK_COLOR).multiplyScalar(0.9 + lift * 0.16);
+        } else {
+          tmpCellColor.copy(WET_COLOR);
+        }
+        colR[ci] = tmpCellColor.r;
+        colG[ci] = tmpCellColor.g;
+        colB[ci] = tmpCellColor.b;
       }
     }
     if (maxX < minX) {
@@ -223,17 +261,19 @@ export class SandTerrainBuilder {
       return;
     }
 
-    const nearSand = new Uint8Array(total);
+    const nearTerrain = new Uint8Array(total);
     for (let z = 0; z < D; z++) {
       for (let x = 0; x < W; x++) {
         const ci = z * W + x;
         const type = colType[ci] as BlockType;
-        if (colTop[ci] === 0 || (type !== BlockType.DrySand && type !== BlockType.WetSand)) continue;
+        const smoothGround =
+          type === BlockType.DrySand || type === BlockType.WetSand || type === BlockType.GrassSoil;
+        if (colTop[ci] === 0 || !smoothGround) continue;
         for (let dz = -PAD_CELLS; dz <= PAD_CELLS; dz++) {
           for (let dx = -PAD_CELLS; dx <= PAD_CELLS; dx++) {
             const nx = x + dx;
             const nz = z + dz;
-            if (nx >= 0 && nx < W && nz >= 0 && nz < D) nearSand[nz * W + nx] = 1;
+            if (nx >= 0 && nx < W && nz >= 0 && nz < D) nearTerrain[nz * W + nx] = 1;
           }
         }
       }
@@ -384,8 +424,10 @@ export class SandTerrainBuilder {
         let active = false;
         if (top > 0) {
           const type = colType[ci] as BlockType;
-          active = type === BlockType.DrySand || type === BlockType.WetSand;
-        } else if (nearSand[ci] === 1) {
+          active =
+            type === BlockType.DrySand || type === BlockType.WetSand ||
+            type === BlockType.GrassSoil;
+        } else if (nearTerrain[ci] === 1) {
           const f00 = F[j * sx + i];
           const f10 = F[j * sx + i + 1];
           const f01 = F[(j + 1) * sx + i];
@@ -422,19 +464,20 @@ export class SandTerrainBuilder {
       const v = F[j * sx + i];
       return v < -50 ? fb : v;
     };
-    const wetAt = (wx: number, wz: number): number => {
+    const sampleField = (data: Float32Array, wx: number, wz: number): number => {
       const x0 = Math.max(0, Math.min(W - 1, Math.floor(wx)));
       const z0 = Math.max(0, Math.min(D - 1, Math.floor(wz)));
       const x1 = Math.min(W - 1, x0 + 1);
       const z1 = Math.min(D - 1, z0 + 1);
       const tx = Math.max(0, Math.min(1, wx - x0));
       const tz = Math.max(0, Math.min(1, wz - z0));
-      const a = colWet[z0 * W + x0];
-      const b = colWet[z0 * W + x1];
-      const c = colWet[z1 * W + x0];
-      const d = colWet[z1 * W + x1];
+      const a = data[z0 * W + x0];
+      const b = data[z0 * W + x1];
+      const c = data[z1 * W + x0];
+      const d = data[z1 * W + x1];
       return (a + (b - a) * tx) * (1 - tz) + (c + (d - c) * tx) * tz;
     };
+    const wetAt = (wx: number, wz: number): number => sampleField(colWet, wx, wz);
 
     for (let j = 0; j < sz; j++) {
       const wz = wz0 + j * invN;
@@ -480,7 +523,13 @@ export class SandTerrainBuilder {
         const variation = 0.93 + n * 0.13;
         const damp = Math.max(0, Math.min(1, (WATER_TOP_Y + 0.12 - h) / 0.24));
         const factor = ao * slope * variation * (1 - damp * 0.14);
-        tmpColor.copy(DRY_COLOR).lerp(WET_COLOR, w);
+        tmpColor.setRGB(
+          sampleField(colR, wx, wz),
+          sampleField(colG, wx, wz),
+          sampleField(colB, wx, wz)
+        );
+        const steep = Math.max(0, Math.min(1, (0.9 - ny) / 0.35));
+        if (steep > 0) tmpColor.lerp(ROCK_COLOR, steep * 0.35);
         colors[vi * 3] = tmpColor.r * factor;
         colors[vi * 3 + 1] = tmpColor.g * factor;
         colors[vi * 3 + 2] = tmpColor.b * factor;

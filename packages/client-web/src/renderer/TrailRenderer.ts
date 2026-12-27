@@ -1,5 +1,6 @@
 import { VoxelGrid } from "@sandtide/core-sim";
 import * as THREE from "three";
+import { MountainMesher } from "./MountainMesher";
 import { SandTerrainBuilder } from "./SandTerrainBuilder";
 import { makeTrailTextures } from "./TrailTexture";
 
@@ -151,7 +152,20 @@ export class TrailRenderer {
     this.decorations.length = 0;
   }
 
-  public rebuild(grid: VoxelGrid, sand: SandTerrainBuilder): void {
+  private sampleSurface(
+    sand: SandTerrainBuilder,
+    mountain: MountainMesher,
+    wx: number,
+    wz: number,
+    fallback: number
+  ): number {
+    const rockH = mountain.sampleHeight(wx, wz);
+    if (Number.isFinite(rockH)) return rockH;
+    const sandH = sand.sampleHeight(wx, wz);
+    return Number.isFinite(sandH) ? sandH : fallback;
+  }
+
+  public rebuild(grid: VoxelGrid, sand: SandTerrainBuilder, mountain: MountainMesher): void {
     this.clearOld();
     const span = Math.max(grid.width, grid.depth);
     const nextSamples = span > 450 ? 3 : span > 128 ? 4 : 8;
@@ -337,15 +351,14 @@ export class TrailRenderer {
         if (existing >= 0) return existing;
         const wx = -0.5 + i / N;
         const wz = -0.5 + j / N;
-        let h = sand.sampleHeight(wx, wz);
-        if (!Number.isFinite(h)) h = y - 0.5;
+        const h = this.sampleSurface(sand, mountain, wx, wz, y - 0.5);
         positions.push(wx, h + LIFT, wz);
 
         const eps = 0.16;
-        const hL = sand.sampleHeight(wx - eps, wz);
-        const hR = sand.sampleHeight(wx + eps, wz);
-        const hU = sand.sampleHeight(wx, wz - eps);
-        const hD = sand.sampleHeight(wx, wz + eps);
+        const hL = this.sampleSurface(sand, mountain, wx - eps, wz, h);
+        const hR = this.sampleSurface(sand, mountain, wx + eps, wz, h);
+        const hU = this.sampleSurface(sand, mountain, wx, wz - eps, h);
+        const hD = this.sampleSurface(sand, mountain, wx, wz + eps, h);
         let nx = 0;
         let ny = 1;
         let nz = 0;
@@ -405,10 +418,15 @@ export class TrailRenderer {
     this.trailMesh.castShadow = false;
     this.group.add(this.trailMesh);
 
-    this.buildDecorations(grid, sand, cells);
+    this.buildDecorations(grid, sand, mountain, cells);
   }
 
-  private buildDecorations(grid: VoxelGrid, sand: SandTerrainBuilder, cells: number[]): void {
+  private buildDecorations(
+    grid: VoxelGrid,
+    sand: SandTerrainBuilder,
+    mountain: MountainMesher,
+    cells: number[]
+  ): void {
     const dummy = new THREE.Object3D();
     const pebbleMatrices: THREE.Matrix4[] = [];
     const pebbleColors: THREE.Color[] = [];
@@ -427,7 +445,7 @@ export class TrailRenderer {
         const radius = TRAIL_RADIUS + 0.02 + hashCell(x + attempt, z - attempt, 701) * 0.17;
         const px = x + Math.cos(angle) * radius;
         const pz = z + Math.sin(angle) * radius;
-        const h = sand.sampleHeight(px, pz);
+        const h = this.sampleSurface(sand, mountain, px, pz, y - 0.5);
         if (!Number.isFinite(h)) continue;
         const active = grid.isInBounds(Math.round(px), y, Math.round(pz)) &&
           grid.isStandable(Math.round(px), y, Math.round(pz));
@@ -450,7 +468,7 @@ export class TrailRenderer {
         const radius = TRAIL_RADIUS + 0.1 + hashCell(x, z, 921) * 0.16;
         const cx = x + Math.cos(angle) * radius;
         const cz = z + Math.sin(angle) * radius;
-        const h = sand.sampleHeight(cx, cz);
+        const h = this.sampleSurface(sand, mountain, cx, cz, y - 0.5);
         if (Number.isFinite(h)) {
           for (let b = 0; b < 3; b++) {
             const a = hashCell(x + b, z - b, 931) * Math.PI * 2;

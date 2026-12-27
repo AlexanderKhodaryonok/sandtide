@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BlockType, Pathfinder, PathMode, VoxelGrid, type GridPos } from "../src";
+import { BlockType, Pathfinder, PathMode, PropType, VoxelGrid, type GridPos } from "../src";
 
 function flatGrid(): VoxelGrid {
   const grid = new VoxelGrid();
@@ -92,6 +92,49 @@ describe("Pathfinder A*", () => {
 
     expect(grid.setTrail(4, 1, 3, false)).toBe(true);
     expect(pathfinder.findPath(start, goal, PathMode.RequireTrail)).toBeNull();
+  });
+
+  it("routes around forest trees and boulders and reopens cleared cells", () => {
+    const grid = flatGrid();
+    const pathfinder = new Pathfinder(grid);
+    expect(grid.setProp(2, 1, 2, PropType.ForestTree, 40)).toBe(true);
+    expect(grid.setProp(4, 1, 2, PropType.Boulder, 120)).toBe(true);
+    expect(grid.isStandable(2, 1, 2)).toBe(false);
+
+    const path = pathfinder.findPath({ x: 1, y: 1, z: 2 }, { x: 5, y: 1, z: 2 });
+    expect(path).not.toBeNull();
+    for (const idx of path as Int32Array) expect(grid.propType[idx]).toBe(PropType.None);
+    expect(pathfinder.findPath({ x: 1, y: 1, z: 2 }, { x: 2, y: 1, z: 2 })).toBeNull();
+
+    expect(grid.clearProp(2, 1, 2)).toBe(true);
+    expect(grid.clearProp(4, 1, 2)).toBe(true);
+    expect(pathfinder.findPath({ x: 1, y: 1, z: 2 }, { x: 5, y: 1, z: 2 })?.length).toBe(5);
+  });
+
+  it("routes around a cliff wall", () => {
+    const grid = flatGrid();
+    for (let z = 1; z <= 3; z++) raise(grid, 3, 1, z, BlockType.CliffRock);
+    const pathfinder = new Pathfinder(grid);
+
+    const path = pathfinder.findPath({ x: 1, y: 1, z: 2 }, { x: 5, y: 1, z: 2 });
+    expect(path).not.toBeNull();
+    for (const idx of path as Int32Array) {
+      expect(grid.blockType[idx]).not.toBe(BlockType.CliffRock);
+    }
+  });
+
+  it("climbs a SlopeRock terrace but cannot cross CliffRock", () => {
+    const grid = flatGrid();
+    raise(grid, 4, 1, 2, BlockType.SlopeRock);
+    raise(grid, 5, 1, 2, BlockType.CliffRock);
+    raise(grid, 5, 2, 2, BlockType.CliffRock);
+    const pathfinder = new Pathfinder(grid);
+    const ground: GridPos = { x: 3, y: 1, z: 2 };
+    const slopeTop: GridPos = { x: 4, y: 2, z: 2 };
+    const cliffTop: GridPos = { x: 5, y: 3, z: 2 };
+
+    expect(pathfinder.findPath(ground, slopeTop)?.length).toBe(2);
+    expect(pathfinder.findPath(slopeTop, cliffTop)).toBeNull();
   });
 });
 

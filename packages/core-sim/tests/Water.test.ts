@@ -4,14 +4,18 @@ import {
   WaterSystem
 } from "../src";
 
+const SLUICE_X = 300;
+const HIT_X = SLUICE_X - 3;
+const TEST_Z = 552;
+
 function block(grid: VoxelGrid, x: number, y: number, z: number, type: BlockType): void {
   expect(grid.setBlock(x, y, z, type)).toBe(true);
 }
 
 function buildHighSluice(sim: SimulationEngine): void {
-  block(sim.grid, 286, 1, 289, BlockType.WetSand);
-  block(sim.grid, 286, 2, 289, BlockType.SluiceClosed);
-  sim.grid.waterLevel[sim.grid.getIndex(287, 2, 289)] = 4;
+  block(sim.grid, SLUICE_X, 1, TEST_Z, BlockType.WetSand);
+  block(sim.grid, SLUICE_X, 2, TEST_Z, BlockType.SluiceClosed);
+  sim.grid.waterLevel[sim.grid.getIndex(SLUICE_X + 1, 2, TEST_Z)] = 4;
 }
 
 function worldTicks(sim: SimulationEngine, count: number): void {
@@ -65,23 +69,23 @@ describe("water physics", () => {
 
   it("opens a high sluice into a wave that advances, erodes dry sand and stops at the sea", () => {
     const sim = new SimulationEngine();
-    block(sim.grid, 283, 1, 289, BlockType.WetSand);
-    block(sim.grid, 283, 2, 289, BlockType.DrySand);
+    block(sim.grid, HIT_X, 1, TEST_Z, BlockType.WetSand);
+    block(sim.grid, HIT_X, 2, TEST_Z, BlockType.DrySand);
     buildHighSluice(sim);
 
     sim.executeCommand({ type: "TOGGLE_SLUICES" });
     expect(sim.drainEvents()).toContainEqual({
-      type: "SLUICE_WAVE_STARTED", waveId: 0, x: 286, y: 2, z: 289, dx: -1, dz: 0
+      type: "SLUICE_WAVE_STARTED", waveId: 0, x: SLUICE_X, y: 2, z: TEST_Z, dx: -1, dz: 0
     });
     expect(sim.waves.getActiveWaves()).toHaveLength(1);
 
     worldTicks(sim, 6);
     const events = sim.drainEvents();
     expect(events).toContainEqual({
-      type: "BLOCK_DESTROYED", x: 283, y: 2, z: 289, cause: BlockDamageCause.Wave
+      type: "BLOCK_DESTROYED", x: HIT_X, y: 2, z: TEST_Z, cause: BlockDamageCause.Wave
     });
-    expect(sim.grid.blockType[sim.grid.getIndex(283, 2, 289)]).toBe(BlockType.Air);
-    expect(sim.grid.blockType[sim.grid.getIndex(283, 1, 289)]).toBe(BlockType.WetSand);
+    expect(sim.grid.blockType[sim.grid.getIndex(HIT_X, 2, TEST_Z)]).toBe(BlockType.Air);
+    expect(sim.grid.blockType[sim.grid.getIndex(HIT_X, 1, TEST_Z)]).toBe(BlockType.WetSand);
 
     for (let i = 0; i < 300 && sim.waves.getActiveWaves().length > 0; i++) worldTicks(sim, 2);
     expect(sim.waves.getActiveWaves()).toHaveLength(0);
@@ -89,12 +93,12 @@ describe("water physics", () => {
 
   it("hits a squad once for 15 per unit and knocks it back two cells off a ledge", () => {
     const sim = new SimulationEngine();
-    sim.executeCommand({ type: "BUILD", building: BuildingType.Warehouse, x: 304, y: 1, z: 316 });
-    block(sim.grid, 283, 1, 289, BlockType.WetSand);
+    sim.executeCommand({ type: "BUILD", building: BuildingType.Warehouse, x: 300, y: 2, z: 438 });
+    block(sim.grid, HIT_X, 1, TEST_Z, BlockType.WetSand);
     buildHighSluice(sim);
     sim.executeCommand({ type: "RECRUIT_SQUAD", squadType: SquadType.Shieldbearers });
     const squad = sim.squadManager.getAll()[0];
-    squad.displaceTo(283, 2, 289);
+    squad.displaceTo(HIT_X, 2, TEST_Z);
     sim.drainEvents();
 
     sim.executeCommand({ type: "TOGGLE_SLUICES" });
@@ -105,7 +109,7 @@ describe("water physics", () => {
 
     expect(knock).toMatchObject({
       side: SquadSide.Player, squadId: squad.id,
-      fromX: 283, fromY: 2, fromZ: 289, toX: 281, toY: 1, toZ: 289,
+      fromX: HIT_X, fromY: 2, fromZ: TEST_Z, toX: HIT_X - 2, toY: 1, toZ: TEST_Z,
       fallHeight: 1, waveDamagePerUnit: 15, fallDamagePerUnit: 0, killed: false
     });
     expect(events.filter((event) => event.type === "SQUAD_KNOCKED_BACK")).toHaveLength(1);

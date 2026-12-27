@@ -1,7 +1,7 @@
 {
   "width": 608,
   "depth": 608,
-  "height": 6,
+  "height": 20,
   "economyTickMs": 100,
   "combatTickMs": 50,
   "waterTickMs": 200,

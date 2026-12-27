@@ -12,6 +12,8 @@ export class WaterSystem {
   /** Deep-sea floor words (4 cells each) whose every cell stays full and never moves. */
   private staticSeaWords: Uint8Array | null = null;
   private readonly waterWords: Uint32Array;
+  /** Highest layer that currently holds any water; renderers skip empty layers above it. */
+  private highestWaterYValue: number = 0;
 
   constructor(private readonly grid: VoxelGrid) {
     this.nextWater = new Uint8Array(grid.totalCells);
@@ -19,6 +21,10 @@ export class WaterSystem {
     this.waterWords = (level.byteOffset & 3) === 0
       ? new Uint32Array(level.buffer, level.byteOffset, level.length >>> 2)
       : new Uint32Array(0);
+  }
+
+  public get highestWaterY(): number {
+    return this.highestWaterYValue;
   }
 
   /** Deep-sea floor cells at Y = 0, the endless water sources. */
@@ -121,8 +127,29 @@ export class WaterSystem {
     }
 
     waterLevel.set(this.nextWater);
+    this.updateHighestWaterY();
     if (this.grid.trailCount > 0) this.grid.clearSubmergedTrails();
     this.processErosion();
+  }
+
+  private updateHighestWaterY(): void {
+    const words = this.waterWords;
+    const layerWords = (this.grid.width * this.grid.depth) >>> 2;
+    if (words.length === 0 || layerWords === 0) {
+      this.highestWaterYValue = this.grid.height - 1;
+      return;
+    }
+    let y = this.grid.height - 1;
+    for (; y >= 1; y--) {
+      const start = y * layerWords;
+      const end = start + layerWords;
+      let found = false;
+      for (let w = start; w < end; w++) {
+        if (words[w] !== 0) { found = true; break; }
+      }
+      if (found) break;
+    }
+    this.highestWaterYValue = y < 0 ? 0 : y;
   }
 
   /** Flows one water-bearing cell down or sideways; returns the next cell index. */

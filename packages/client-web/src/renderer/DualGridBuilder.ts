@@ -11,6 +11,13 @@ const COLORS: Record<number, number> = {
 const DOUBLOON_PLATE_HEIGHT = 0.18;
 const DOUBLOON_BEVEL = 0.26;
 
+interface TileBucket {
+  geo: THREE.BufferGeometry;
+  color: number;
+  flat: boolean;
+  items: { x: number; y: number; z: number }[];
+}
+
 function createRoundedTileGeometry(
   tl: boolean, tr: boolean, br: boolean, bl: boolean,
   height: number, bevel: number
@@ -60,7 +67,7 @@ function createRoundedTileGeometry(
 
 export class DualGridBuilder {
   private readonly geoCache = new Map<number, THREE.BufferGeometry>();
-  private readonly materialCache = new Map<number, THREE.MeshStandardMaterial>();
+  private readonly materialCache = new Map<string, THREE.MeshStandardMaterial>();
   private readonly pickGeometry = new THREE.BoxGeometry(1, 1, 1);
   private readonly pickMaterial = new THREE.MeshBasicMaterial();
   private doubloonGeometry: THREE.BufferGeometry | null = null;
@@ -89,11 +96,17 @@ export class DualGridBuilder {
     return geo;
   }
 
-  private getMaterial(color: number): THREE.MeshStandardMaterial {
-    let mat = this.materialCache.get(color);
+  private getMaterial(color: number, flat: boolean): THREE.MeshStandardMaterial {
+    const key = `${color}_${flat ? 1 : 0}`;
+    let mat = this.materialCache.get(key);
     if (!mat) {
-      mat = new THREE.MeshStandardMaterial({ color, roughness: 0.78, metalness: 0.05 });
-      this.materialCache.set(color, mat);
+      mat = new THREE.MeshStandardMaterial({
+        color,
+        roughness: flat ? 0.94 : 0.78,
+        metalness: flat ? 0.01 : 0.05,
+        flatShading: flat
+      });
+      this.materialCache.set(key, mat);
     }
     return mat;
   }
@@ -109,7 +122,7 @@ export class DualGridBuilder {
     }
     hitTargets.length = 0;
 
-    const buckets = new Map<string, { geo: THREE.BufferGeometry; color: number; items: { x: number; y: number; z: number }[] }>();
+    const buckets = new Map<string, TileBucket>();
     let pickCount = 0;
 
     for (let y = 0; y < grid.height; y++) {
@@ -119,12 +132,18 @@ export class DualGridBuilder {
           const type = grid.blockType[idx] as BlockType;
           if (type === BlockType.Air || type === BlockType.SluiceOpen) continue;
           pickCount++;
-          if (type === BlockType.DrySand || type === BlockType.WetSand) continue;
+          if (
+            type === BlockType.DrySand || type === BlockType.WetSand ||
+            type === BlockType.GrassSoil ||
+            type === BlockType.SlopeRock || type === BlockType.CliffRock
+          ) continue;
 
           if (type === BlockType.Doubloon) {
             let plate = buckets.get("doubloon");
             if (!plate) {
-              plate = { geo: this.getDoubloonGeometry(), color: COLORS[type], items: [] };
+              plate = {
+                geo: this.getDoubloonGeometry(), color: COLORS[type], flat: false, items: []
+              };
               buckets.set("doubloon", plate);
             }
             plate.items.push({ x, y, z });
@@ -144,6 +163,7 @@ export class DualGridBuilder {
             bucket = {
               geo: this.getGeometry(mask),
               color: COLORS[type] ?? 0xffffff,
+              flat: false,
               items: []
             };
             buckets.set(bKey, bucket);
@@ -157,7 +177,7 @@ export class DualGridBuilder {
     for (const bucket of buckets.values()) {
       const inst = new THREE.InstancedMesh(
         bucket.geo,
-        this.getMaterial(bucket.color),
+        this.getMaterial(bucket.color, bucket.flat),
         bucket.items.length
       );
       inst.castShadow = true;
@@ -165,6 +185,8 @@ export class DualGridBuilder {
       for (let i = 0; i < bucket.items.length; i++) {
         const it = bucket.items[i];
         dummy.position.set(it.x, it.y, it.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         inst.setMatrixAt(i, dummy.matrix);
       }

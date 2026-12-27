@@ -1,3 +1,5 @@
+import { BlockType, isSolidBlock } from "../../grid/BlockType";
+import { PropType } from "../../grid/PropType";
 import { VoxelGrid } from "../../grid/VoxelGrid";
 import { RESOURCE_COUNT, ResourceType, createStartStock } from "../resources/Resources";
 import { Building } from "./Building";
@@ -77,7 +79,10 @@ export class BuildingManager {
       for (let dx = 0; dx < def.size; dx++) {
         const cx = x + dx;
         const cz = z + dz;
-        if (!grid.hasSolidBlock(cx, y - 1, cz)) return BuildRejectReason.NoGround;
+        const support = grid.blockType[grid.getIndex(cx, y - 1, cz)] as BlockType;
+        if (!isSolidBlock(support) || support === BlockType.CliffRock) {
+          return BuildRejectReason.NoGround;
+        }
         // The body needs its own cells and the ones above them free.
         if (!grid.isCellVacant(cx, y, cz) || !grid.isCellVacant(cx, y + 1, cz)) return BuildRejectReason.Obstructed;
       }
@@ -165,6 +170,10 @@ export class BuildingManager {
           const cx = building.x + dx;
           const cy = building.y + dy;
           const cz = building.z + dz;
+          const prop = this.grid.getPropType(cx, cy, cz);
+          if (prop === PropType.OreVein || prop === PropType.StoneDeposit) {
+            this.grid.clearProp(cx, cy, cz);
+          }
           this.grid.buildingId[this.grid.getIndex(cx, cy, cz)] = building.id;
           this.grid.clearTrailAt(cx, cy, cz);
         }

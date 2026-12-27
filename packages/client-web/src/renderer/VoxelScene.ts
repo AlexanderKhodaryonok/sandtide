@@ -18,6 +18,8 @@ import { CarrierRenderer, readWalkerPosition } from "./CarrierRenderer";
 import { DualGridBuilder } from "./DualGridBuilder";
 import { EnemyRenderer } from "./EnemyRenderer";
 import { FalconetRenderer } from "./FalconetRenderer";
+import { MountainMesher } from "./MountainMesher";
+import { PropRenderer } from "./PropRenderer";
 import { SandTerrainBuilder } from "./SandTerrainBuilder";
 import { SquadAimPreview, SquadRenderer } from "./SquadRenderer";
 import { TownHallRenderer } from "./TownHallRenderer";
@@ -131,6 +133,7 @@ export class VoxelScene {
   private readonly seaSurface: THREE.Mesh;
   private readonly waterNormal: THREE.CanvasTexture;
   private readonly sandBuilder: SandTerrainBuilder;
+  private readonly mountainBuilder = new MountainMesher();
   private readonly unitMesh: THREE.Mesh;
   private readonly goalMarker: THREE.Mesh;
   private readonly buildingRenderer: BuildingRenderer;
@@ -142,6 +145,7 @@ export class VoxelScene {
   private readonly cannonWarningRenderer: CannonWarningRenderer;
   private readonly trapRenderer: TrapRenderer;
   private readonly trailRenderer: TrailRenderer;
+  private readonly propRenderer: PropRenderer;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
   private readonly dummy = new THREE.Object3D();
@@ -150,8 +154,10 @@ export class VoxelScene {
   private readonly dragPoint = new THREE.Vector3();
   private readonly draftPoint = new THREE.Vector3();
 
-  private lastSignature = "";
+  private lastTerrainVersion = -1;
   private lastTrailVersion = -1;
+  private lastPropVersion = -1;
+  private propPickTarget: THREE.Object3D | null = null;
   private lastUnitTick = -1;
   private movePress: { button: number; x: number; y: number } | null = null;
   private trailStroke: TrailStroke | null = null;
@@ -261,7 +267,10 @@ export class VoxelScene {
     this.goalMarker = new THREE.Mesh(markerGeo, markerMat);
     this.goalMarker.visible = false;
 
-    this.scene.add(this.oceanPlane, this.seaSurface, this.terrainGroup, this.sandBuilder.group, this.waterMesh, this.unitMesh, this.goalMarker);
+    this.scene.add(
+      this.oceanPlane, this.seaSurface, this.terrainGroup, this.sandBuilder.group,
+      this.mountainBuilder.group, this.waterMesh, this.unitMesh, this.goalMarker
+    );
     this.buildingRenderer = new BuildingRenderer(this.scene);
     this.falconetRenderer = new FalconetRenderer(this.scene);
     // Carriers spawn only once the warehouse is placed: size the buffers for the full crew up front.
@@ -272,6 +281,7 @@ export class VoxelScene {
     this.cannonWarningRenderer = new CannonWarningRenderer(this.scene);
     this.trapRenderer = new TrapRenderer(this.scene);
     this.trailRenderer = new TrailRenderer(this.scene);
+    this.propRenderer = new PropRenderer(this.scene);
 
     window.addEventListener("resize", this.onResize);
     window.addEventListener("keydown", this.onKeyDown);
@@ -872,38 +882,37 @@ export class VoxelScene {
     return { x: aim.goal.x, y: aim.goal.y, z: aim.goal.z, facing: aim.facing };
   }
 
-  private computeTerrainSignature(): string {
-    const bt = this.sim.grid.blockType;
-    let hash = 2166136261;
-    for (let i = 0; i < bt.length; i++) {
-      hash ^= bt[i];
-      hash = Math.imul(hash, 16777619);
-    }
-    return String(hash >>> 0);
-  }
-
   public syncAndRender(): void {
     this.syncLinkState();
     this.syncCameraMode();
     this.controls.update();
 
-    const sig = this.computeTerrainSignature();
-    const terrainChanged = sig !== this.lastSignature;
+    const terrainVersion = this.sim.grid.terrainVersion;
+    const terrainChanged = terrainVersion !== this.lastTerrainVersion;
     if (terrainChanged) {
-      this.lastSignature = sig;
+      this.lastTerrainVersion = terrainVersion;
       this.gridBuilder.rebuildMesh(this.sim.grid, this.terrainGroup, this.hitTargets);
       this.sandBuilder.rebuildMesh(this.sim.grid);
+      this.mountainBuilder.rebuild(this.sim.grid);
     }
+    const propVersion = this.sim.grid.propVersion;
+    const propsChanged = propVersion !== this.lastPropVersion;
+    if (propsChanged) {
+      this.lastPropVersion = propVersion;
+      this.propRenderer.rebuild(this.sim.grid);
+    }
+    if (terrainChanged || propsChanged) this.syncPropHitTarget();
     const trailVersion = this.sim.grid.trailVersion;
     if (terrainChanged || trailVersion !== this.lastTrailVersion) {
       this.lastTrailVersion = trailVersion;
-      this.trailRenderer.rebuild(this.sim.grid, this.sandBuilder);
+      this.trailRenderer.rebuild(this.sim.grid, this.sandBuilder, this.mountainBuilder);
     }
 
-    const { width, depth, height, waterLevel, seaMask } = this.sim.grid;
+    const { width, depth, waterLevel, seaMask } = this.sim.grid;
     let wCount = 0;
+    const highestWaterY = this.sim.water.highestWaterY;
 
-    for (let y = 0; y < height; y++) {
+    for (let y = 0; y <= highestWaterY; y++) {
       for (let z = 0; z < depth; z++) {
         for (let x = 0; x < width; x++) {
           if (y === 0 && seaMask[this.sim.grid.getFlatIndex(x, z)] === 1) continue;
@@ -953,6 +962,17 @@ export class VoxelScene {
       this.sim.combatTick
     );
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Keeps the invisible prop picking box in the raycast targets across terrain/prop rebuilds. */
+  private syncPropHitTarget(): void {
+    if (this.propPickTarget !== null) {
+      const index = this.hitTargets.indexOf(this.propPickTarget);
+      if (index >= 0) this.hitTargets.splice(index, 1);
+    }
+    const hit = this.propRenderer.hitTarget;
+    this.propPickTarget = hit;
+    if (hit !== null) this.hitTargets.push(hit);
   }
 
   /** Plays sim events into the scene and puts the capsule where the sim is between its last two ticks. */
@@ -1010,7 +1030,10 @@ export class VoxelScene {
     }
     this.trapRenderer.dispose();
     this.trailRenderer.dispose();
+    this.propRenderer.dispose();
     this.sandBuilder.dispose();
+    this.scene.remove(this.mountainBuilder.group);
+    this.mountainBuilder.dispose();
     window.removeEventListener("resize", this.onResize);
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);

@@ -1,5 +1,7 @@
 import pathfindingConfig from "../../../shared-data/pathfinding.json";
+import { BlockType } from "./BlockType";
 import { OpenList } from "./OpenList";
+import { PropType, isBlockingProp } from "./PropType";
 import { VoxelGrid } from "./VoxelGrid";
 
 export interface GridPos {
@@ -56,6 +58,8 @@ export class Pathfinder {
   public findPath(start: GridPos, goal: GridPos, mode: PathMode = PathMode.Any): Int32Array | null {
     if (!this.grid.isStandable(start.x, start.y, start.z)) return null;
     if (!this.grid.isStandable(goal.x, goal.y, goal.z)) return null;
+    if (this.grid.hasBlockingProp(start.x, start.y, start.z)) return null;
+    if (this.grid.hasBlockingProp(goal.x, goal.y, goal.z)) return null;
 
     if (mode === PathMode.RequireTrail) return this.search(start, goal, true, true);
     if (mode === PathMode.PreferTrail) return this.search(start, goal, false, true);
@@ -137,9 +141,14 @@ export class Pathfinder {
       for (let s = 0; s < STEP_DY.length; s++) {
         const dy = STEP_DY[s];
         const ny = y + dy;
+        if (ny < 1 || ny >= grid.height) continue;
+        // Cliff rock is never traversable, even across a zero or one level step.
+        if (grid.blockType[grid.getIndex(nx, ny - 1, nz)] === BlockType.CliffRock) continue;
         if (!grid.canStep(x, y, z, nx, ny, nz)) continue;
 
         const nIdx = grid.getIndex(nx, ny, nz);
+        // Trees and boulders occupy the cell they stand in: walkers must route around them.
+        if (isBlockingProp(grid.propType[nIdx] as PropType)) continue;
         const onTrail = grid.isTrailIndex(nIdx);
         if (trailOnly && !onTrail) continue;
 

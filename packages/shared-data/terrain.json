@@ -1,0 +1,99 @@
+{
+  "island": {
+    "bayFrequency": 2.0,
+    "bayPhase": 0.6,
+    "bayAmplitude": 0.16,
+    "bayHarmonic": 3.0,
+    "baySecondaryAmplitude": 0.1,
+    "coastNoiseScale": 0.018,
+    "coastNoiseAmplitude": 0.11
+  },
+  "beach": {
+    "widthRatio": 0.13,
+    "minWidthCells": 6,
+    "widthJitterCells": 6,
+    "widthNoiseScale": 0.035,
+    "wetBandCells": 3,
+    "palmCountPerRadius": 0.32,
+    "minPalms": 4,
+    "maxPalms": 100,
+    "palmSpacingCells": 4,
+    "palmMinCoastCells": 4,
+    "palmAttemptsPerProp": 40
+  },
+  "grove": {
+    "grassTopY": 1,
+    "forestCountPerRadius": 9.0,
+    "minForestTrees": 60,
+    "maxForestTrees": 2200,
+    "forestSpacingCells": 2,
+    "forestAttemptsPerTree": 12
+  },
+  "boulders": {
+    "countPerRadius": 0.24,
+    "minBoulders": 8,
+    "maxBoulders": 120,
+    "spacingCells": 3,
+    "minCoastCells": 3,
+    "attemptsPerBoulder": 40
+  },
+  "mountain": {
+    "radiusXRatio": 0.33,
+    "radiusZRatio": 0.29,
+    "edgeNoiseScale": 0.05,
+    "edgeJitter": 0.24,
+    "terraceInnerRadiusRatio": 0.5,
+    "terraceMinTopY": 1,
+    "terraceMaxTopY": 3,
+    "terraceNoiseScale": 0.06,
+    "terraceNoiseAmplitude": 0.15,
+    "cliffMinTopY": 3,
+    "cliffMaxTopY": 5,
+    "cliffNoiseScale": 0.1,
+    "cliffNoiseAmplitude": 0.8,
+    "cliffEdgeNoiseAmplitude": 0.26,
+    "cliffPeaks": [
+      { "u": -0.38, "v": -0.28, "radiusRatio": 0.42, "topY": 5 },
+      { "u": -0.16, "v": 0.34, "radiusRatio": 0.38, "topY": 5 },
+      { "u": 0.4, "v": 0.0, "radiusRatio": 0.44, "topY": 5 }
+    ],
+    "gorgeAnglesDeg": [90],
+    "gorgeWidthCells": 5,
+    "gorgeMeanderCells": 1.5,
+    "gorgeMeanderFrequency": 2.4
+  },
+  "oreVeins": {
+    "countPerRadius": 0.2,
+    "minVeins": 14,
+    "maxVeins": 320,
+    "spacingCells": 4,
+    "attemptsPerVein": 30,
+    "minTopY": 1
+  },
+  "stoneDeposits": {
+    "countPerRadius": 0.022,
+    "minClusters": 4,
+    "maxClusters": 7,
+    "clusterRadiusMinCells": 7.0,
+    "clusterRadiusMaxCells": 11.0,
+    "clusterAspectMin": 0.7,
+    "clusterShapeNoiseScale": 0.22,
+    "clusterShapeNoiseAmplitude": 0.34,
+    "clusterFillChance": 0.94,
+    "clusterMinCells": 50,
+    "clusterCenterSpacingCells": 52,
+    "attemptsPerCluster": 120,
+    "minCoastCells": 4
+  },
+  "exclusions": {
+    "centerRadiusRatio": 0.16,
+    "spawnRadiusCells": 6
+  },
+  "props": {
+    "PalmTree": { "maxHp": 30 },
+    "ForestTree": { "maxHp": 40 },
+    "Boulder": { "maxHp": 120 },
+    "OreVein": { "maxHp": 80 },
+    "StoneDeposit": { "maxHp": 85 }
+  }
+}
