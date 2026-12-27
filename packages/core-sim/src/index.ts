@@ -19,4 +19,8 @@ export * from "./economy/logistics/DeliveryEvent";
 export * from "./economy/logistics/DeliveryRequest";
 export * from "./economy/logistics/Carrier";
 export * from "./economy/logistics/LogisticsManager";
+export * from "./combat/SquadTypes";
+export * from "./combat/SquadEvents";
+export * from "./combat/PlayerSquad";
+export * from "./combat/SquadManager";
 export * from "./SimulationEngine";

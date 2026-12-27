@@ -4,6 +4,9 @@ import { BuildRejectReason, BuildingType } from "./economy/buildings/BuildingDef
 import { BuildingManager } from "./economy/buildings/BuildingManager";
 import { DeliveryEvent } from "./economy/logistics/DeliveryEvent";
 import { LogisticsManager } from "./economy/logistics/LogisticsManager";
+import { SquadEvent, SquadMoveRejectReason } from "./combat/SquadEvents";
+import { SquadManager } from "./combat/SquadManager";
+import { isSquadFacing, SquadFacing, SquadType } from "./combat/SquadTypes";
 import { BlockType } from "./grid/BlockType";
 import { Pathfinder } from "./grid/Pathfinder";
 import { VoxelGrid } from "./grid/VoxelGrid";
@@ -16,7 +19,9 @@ export type SimCommand =
   | { type: "PLACE_BLOCK"; x: number; y: number; z: number; block: BlockType }
   | { type: "BUILD"; building: BuildingType; x: number; y: number; z: number }
   | { type: "TOGGLE_SLUICES" }
-  | { type: "MOVE_TEST_UNIT"; x: number; y: number; z: number };
+  | { type: "MOVE_TEST_UNIT"; x: number; y: number; z: number }
+  | { type: "RECRUIT_SQUAD"; squadType: SquadType }
+  | { type: "MOVE_SQUAD"; squadId: number; x: number; y: number; z: number; facing?: SquadFacing };
 
 export type SimEvent =
   | { type: "TEST_UNIT_MOVE_STARTED"; x: number; y: number; z: number }
@@ -24,7 +29,8 @@ export type SimEvent =
   | { type: "TEST_UNIT_PATH_FAILED"; x: number; y: number; z: number }
   | { type: "BUILDING_PLACED"; building: BuildingType; x: number; y: number; z: number }
   | { type: "BUILD_REJECTED"; building: BuildingType; x: number; y: number; z: number; reason: BuildRejectReason }
-  | DeliveryEvent;
+  | DeliveryEvent
+  | SquadEvent;
 
 export class SimulationEngine {
   public readonly grid: VoxelGrid;
@@ -32,6 +38,7 @@ export class SimulationEngine {
   public readonly rng: SeededRandom;
   public readonly buildings: BuildingManager;
   public readonly logistics: LogisticsManager;
+  public readonly squadManager: SquadManager;
   public readonly testUnit: TestUnit;
 
   private readonly pathfinder: Pathfinder;
@@ -39,6 +46,8 @@ export class SimulationEngine {
   private tickCount = 0;
   private accumulatorMs = 0;
   private waterAccumulatorMs = 0;
+  private combatTickCount = 0;
+  private combatAccumulatorMs = 0;
 
   constructor(seed = 1337) {
     this.rng = new SeededRandom(seed);
@@ -48,6 +57,7 @@ export class SimulationEngine {
     this.pathfinder = new Pathfinder(this.grid);
     this.buildings = new BuildingManager(this.grid);
     this.logistics = new LogisticsManager(this.grid, this.pathfinder, this.buildings);
+    this.squadManager = new SquadManager(this.grid, this.pathfinder, this.buildings);
     this.testUnit = new TestUnit(this.grid, this.pathfinder, unitsConfig.testUnitSpawn);
   }
 
@@ -110,6 +120,10 @@ export class SimulationEngine {
       }
     } else if (cmd.type === "MOVE_TEST_UNIT") {
       this.moveTestUnit(cmd.x, cmd.y, cmd.z);
+    } else if (cmd.type === "RECRUIT_SQUAD") {
+      this.recruitSquad(cmd.squadType);
+    } else if (cmd.type === "MOVE_SQUAD") {
+      this.moveSquad(cmd.squadId, cmd.x, cmd.y, cmd.z, cmd.facing);
     }
   }
 
@@ -131,21 +145,46 @@ export class SimulationEngine {
     return this.tickCount;
   }
 
-  /** Share of the current tick that has already elapsed, 0..1: for renders that interpolate between ticks. */
+  /** Share of the current economy tick that has already elapsed, 0..1: for renders that interpolate between ticks. */
   public get tickProgress(): number {
     return this.accumulatorMs / gridConfig.economyTickMs;
   }
 
+  /** Combat tick counter (20 Hz), used by the squad renderer alongside combatTickProgress. */
+  public get combatTick(): number {
+    return this.combatTickCount;
+  }
+
+  /** Share of the current combat tick that has already elapsed, 0..1. */
+  public get combatTickProgress(): number {
+    return this.combatAccumulatorMs / gridConfig.combatTickMs;
+  }
+
   public update(deltaMs: number): void {
     this.accumulatorMs += deltaMs;
+    this.combatAccumulatorMs += deltaMs;
+
+    const combatMs = gridConfig.combatTickMs;
+    while (this.combatAccumulatorMs >= combatMs) {
+      this.combatAccumulatorMs -= combatMs;
+      this.stepCombat();
+    }
+
     const stepMs = gridConfig.economyTickMs;
     while (this.accumulatorMs >= stepMs) {
       this.accumulatorMs -= stepMs;
-      this.step();
+      this.stepWorld();
     }
   }
 
+  /** Advances exactly one economy tick (100 ms), including its two 50 ms combat ticks. */
   public step(): void {
+    this.stepCombat();
+    this.stepCombat();
+    this.stepWorld();
+  }
+
+  private stepWorld(): void {
     this.tickCount++;
     this.waterAccumulatorMs += gridConfig.economyTickMs;
     while (this.waterAccumulatorMs >= gridConfig.waterTickMs) {
@@ -156,11 +195,21 @@ export class SimulationEngine {
     this.stepTestUnit();
   }
 
+  private stepCombat(): void {
+    this.combatTickCount++;
+    const events = this.squadManager.step(gridConfig.combatTickMs);
+    for (let i = 0; i < events.length; i++) this.events.push(events[i]);
+  }
+
   /** Whether a unit stands in the cell or is stepping into it. */
   private isUnitInCell(x: number, y: number, z: number): boolean {
     if (this.walkerInCell(this.testUnit, x, y, z)) return true;
     for (let i = 0; i < this.logistics.carriers.length; i++) {
       if (this.walkerInCell(this.logistics.carriers[i], x, y, z)) return true;
+    }
+    const squads = this.squadManager.getAll();
+    for (let i = 0; i < squads.length; i++) {
+      if (this.walkerInCell(squads[i], x, y, z)) return true;
     }
     return false;
   }
@@ -208,6 +257,53 @@ export class SimulationEngine {
       this.events.push({ type: "TEST_UNIT_ARRIVED", x: unit.x, y: unit.y, z: unit.z });
     } else if (status === MoveStatus.Blocked) {
       this.events.push({ type: "TEST_UNIT_PATH_FAILED", x: unit.goalX, y: unit.goalY, z: unit.goalZ });
+    }
+  }
+
+  private recruitSquad(squadType: SquadType): void {
+    const result = this.squadManager.recruit(squadType);
+    const squad = result.squad;
+    if (squad === null) {
+      this.events.push({ type: "SQUAD_RECRUIT_REJECTED", squadType, reason: result.reason });
+      return;
+    }
+    this.events.push({
+      type: "SQUAD_RECRUITED",
+      squadId: squad.id,
+      squadType: squad.type,
+      x: squad.x,
+      y: squad.y,
+      z: squad.z,
+      facing: squad.facing
+    });
+  }
+
+  private moveSquad(squadId: number, x: number, y: number, z: number, facing?: SquadFacing): void {
+    const fail = (reason: SquadMoveRejectReason): void => {
+      this.events.push({ type: "SQUAD_PATH_FAILED", squadId, x, y, z, reason });
+    };
+    if (facing !== undefined && !isSquadFacing(facing)) {
+      fail(SquadMoveRejectReason.InvalidFacing);
+      return;
+    }
+
+    const status = this.squadManager.orderMove(squadId, x, y, z, facing);
+    if (status === null) {
+      fail(SquadMoveRejectReason.UnknownSquad);
+      return;
+    }
+    if (status === MoveStatus.Rejected) {
+      fail(SquadMoveRejectReason.NoPath);
+      return;
+    }
+    if (status === MoveStatus.Arrived) {
+      const squad = this.squadManager.get(squadId);
+      if (squad === null) return;
+      this.events.push({ type: "SQUAD_ARRIVED", squadId, x: squad.x, y: squad.y, z: squad.z });
+    } else if (status === MoveStatus.Started) {
+      this.events.push({ type: "SQUAD_MOVE_STARTED", squadId, x, y, z });
+    } else {
+      fail(SquadMoveRejectReason.NoPath);
     }
   }
 }

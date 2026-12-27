@@ -19,11 +19,17 @@ export enum MoveStatus {
   Rejected = 4
 }
 
+/** Time one cell takes with the walker's own movement profile. */
+export interface WalkerSpeed {
+  readonly walkMsPerCell: number;
+  readonly climbMsPerCell: number;
+}
+
 /**
  * A unit that walks the surfaces of a VoxelGrid along Pathfinder routes. It moves
- * one cell per step, timed by the carrier stats in shared-data/units.json. Where it is
- * inside the current step is stepElapsedMs / stepDurationMs; time only enters through
- * step(tickMs), so the result depends on the ticks alone.
+ * one cell per step, timed by the speed profile from shared-data/units.json. Where
+ * it is inside the current step is stepElapsedMs / stepDurationMs; time only enters
+ * through step(tickMs), so the result depends on the ticks alone.
  */
 export class Walker {
   /** Cell the unit stands in: the last one it reached. While it walks, the one it is leaving. */
@@ -59,10 +65,13 @@ export class Walker {
   constructor(
     protected readonly grid: VoxelGrid,
     protected readonly pathfinder: Pathfinder,
-    spawn: GridPos
+    spawn: GridPos,
+    speed?: WalkerSpeed
   ) {
-    this.walkMsPerCell = Math.round(MS_PER_SECOND / unitsConfig.carrier.walkSpeedCellsPerSec);
-    this.climbMsPerCell = Math.round(MS_PER_SECOND / unitsConfig.carrier.climbSpeedCellsPerSec);
+    this.walkMsPerCell = speed?.walkMsPerCell ??
+      Math.round(MS_PER_SECOND / unitsConfig.carrier.walkSpeedCellsPerSec);
+    this.climbMsPerCell = speed?.climbMsPerCell ??
+      Math.round(MS_PER_SECOND / unitsConfig.carrier.climbSpeedCellsPerSec);
 
     this.spawnX = spawn.x;
     this.spawnY = spawn.y;

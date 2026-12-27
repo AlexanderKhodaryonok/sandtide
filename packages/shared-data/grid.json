@@ -3,6 +3,7 @@
   "depth": 24,
   "height": 6,
   "economyTickMs": 100,
+  "combatTickMs": 50,
   "waterTickMs": 200,
   "maxWaterLevel": 4
 }

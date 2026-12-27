@@ -1,10 +1,19 @@
-import { BlockType, BuildRejectReason, BuildingType, GridPos, SimulationEngine } from "@sandtide/core-sim";
+import {
+  BlockType,
+  BuildRejectReason,
+  BuildingType,
+  GridPos,
+  SimulationEngine,
+  SquadFacing,
+  squadFacingFromVector
+} from "@sandtide/core-sim";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { BuildingRenderer } from "./BuildingRenderer";
 import { CarrierRenderer, readWalkerPosition } from "./CarrierRenderer";
 import { DualGridBuilder } from "./DualGridBuilder";
 import { FalconetRenderer } from "./FalconetRenderer";
+import { SquadAimPreview, SquadRenderer } from "./SquadRenderer";
 
 // The test carrier: a capsule ~0.4 cells wide standing on the floor of its cell.
 const UNIT_RADIUS = 0.2;
@@ -15,6 +24,21 @@ const CLICK_SLOP_PX = 4;
 const FACE_NUDGE = 0.1;
 // Lifts the goal marker off the top of a block so the two do not z-fight.
 const MARKER_LIFT = 0.03;
+// Tactical slow-mo while Space or the order button is held (UX_UI_SPEC 1.1 / 1.3).
+const TACTICAL_TIME_SCALE = 0.2;
+// A drag shorter than this on the ground plane does not turn the squad.
+const AIM_DRAG_MIN = 0.08;
+const AIM_DRAG_MIN_SQ = AIM_DRAG_MIN * AIM_DRAG_MIN;
+
+interface OrderAim {
+  readonly pointerId: number;
+  readonly squadId: number;
+  readonly goal: GridPos;
+  readonly startX: number;
+  readonly startY: number;
+  readonly startWorld: THREE.Vector3;
+  facing: SquadFacing | null;
+}
 
 export class VoxelScene {
   private readonly scene = new THREE.Scene();
@@ -31,24 +55,30 @@ export class VoxelScene {
   private readonly buildingRenderer: BuildingRenderer;
   private readonly falconetRenderer: FalconetRenderer;
   private readonly carrierRenderer: CarrierRenderer;
+  private readonly squadRenderer: SquadRenderer;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
   private readonly dummy = new THREE.Object3D();
   private readonly unitFrom = new THREE.Vector3();
   private readonly unitTo = new THREE.Vector3();
+  private readonly dragPoint = new THREE.Vector3();
 
   private lastSignature = "";
   private lastUnitTick = -1;
   private movePress: { button: number; x: number; y: number } | null = null;
   /** Where the pointer last was over the canvas, in client pixels; null while it is off the canvas. */
   private ghostAt: { x: number; y: number } | null = null;
+  private orderAim: OrderAim | null = null;
+  private spaceHeld = false;
 
   constructor(
     private readonly container: HTMLElement,
     private readonly sim: SimulationEngine,
     private readonly getSelectedBlock: () => BlockType,
     private readonly getSelectedBuilding: () => BuildingType | null,
-    private readonly cancelBuilding: () => void
+    private readonly cancelBuilding: () => void,
+    private readonly getSelectedSquadId: () => number | null,
+    private readonly selectSquad: (id: number | null) => void
   ) {
     this.scene.background = new THREE.Color(0x7dd3fc);
     this.scene.fog = new THREE.FogExp2(0x7dd3fc, 0.014);
@@ -117,8 +147,12 @@ export class VoxelScene {
     this.buildingRenderer = new BuildingRenderer(this.scene);
     this.falconetRenderer = new FalconetRenderer(this.scene);
     this.carrierRenderer = new CarrierRenderer(this.scene, sim.logistics.carriers.length);
+    this.squadRenderer = new SquadRenderer(this.scene);
 
     window.addEventListener("resize", this.onResize);
+    window.addEventListener("keydown", this.onKeyDown);
+    window.addEventListener("keyup", this.onKeyUp);
+    window.addEventListener("blur", this.onWindowBlur);
     this.renderer.domElement.addEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.addEventListener("pointerup", this.onPointerUp);
     this.renderer.domElement.addEventListener("pointercancel", this.onPointerCancel);
@@ -146,12 +180,28 @@ export class VoxelScene {
   }
 
   private onPointerDown = (e: PointerEvent): void => {
+    this.syncCameraMode();
     if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
       // The order goes out on release (onPointerUp), so dragging with these buttons still moves the camera.
       e.preventDefault();
       this.movePress = { button: e.button, x: e.clientX, y: e.clientY };
       return;
     }
+
+    const selectedSquad = this.getSelectedSquadId();
+    if (selectedSquad !== null) {
+      if (e.button === 0) this.beginSquadOrder(e, selectedSquad);
+      return;
+    }
+
+    if (e.button === 0) {
+      const hitSquad = this.pickSquad(e.clientX, e.clientY);
+      if (hitSquad !== null) {
+        this.selectSquad(hitSquad);
+        return;
+      }
+    }
+
     if (e.button === 2 && this.getSelectedBuilding() !== null) {
       // With a building in hand the right click puts it away instead of digging.
       this.cancelBuilding();
@@ -182,29 +232,173 @@ export class VoxelScene {
   private onPointerUp = (e: PointerEvent): void => {
     const press = this.movePress;
     this.movePress = null;
-    if (press === null || e.button !== press.button) return;
+    if (press !== null) {
+      if (e.button !== press.button) return;
+      const dx = e.clientX - press.x;
+      const dy = e.clientY - press.y;
+      if (dx * dx + dy * dy > CLICK_SLOP_PX * CLICK_SLOP_PX) return;
 
-    const dx = e.clientX - press.x;
-    const dy = e.clientY - press.y;
-    if (dx * dx + dy * dy > CLICK_SLOP_PX * CLICK_SLOP_PX) return;
-
-    const goal = this.pickMoveGoal(e);
-    if (goal !== null) {
-      this.sim.executeCommand({ type: "MOVE_TEST_UNIT", x: goal.x, y: goal.y, z: goal.z });
+      const goal = this.pickMoveGoal(e);
+      if (goal !== null) {
+        this.sim.executeCommand({ type: "MOVE_TEST_UNIT", x: goal.x, y: goal.y, z: goal.z });
+      }
+      return;
     }
+
+    if (this.orderAim !== null && e.button === 0) this.finishOrderAim(e);
   };
 
   private onPointerCancel = (): void => {
     this.movePress = null;
+    this.cancelAim();
   };
 
   private onPointerMove = (e: PointerEvent): void => {
     this.ghostAt = { x: e.clientX, y: e.clientY };
+    if (this.orderAim !== null) this.updateAimFromPointer(e.clientX, e.clientY);
   };
 
   private onPointerLeave = (): void => {
     this.ghostAt = null;
   };
+
+  private onKeyDown = (e: KeyboardEvent): void => {
+    if (this.isTypingTarget(e.target)) return;
+    if (e.code === "Space") {
+      if (this.sim.squadManager.count > 0) e.preventDefault();
+      this.spaceHeld = true;
+      return;
+    }
+    if (e.repeat) return;
+
+    if (e.code === "Digit1" || e.code === "Digit2") {
+      const squads = this.sim.squadManager.getAll();
+      const squad = squads[e.code === "Digit1" ? 0 : 1];
+      if (squad !== undefined) {
+        this.cancelAim();
+        this.selectSquad(squad.id);
+      }
+    } else if (e.code === "Escape" && this.getSelectedSquadId() !== null) {
+      this.cancelAim();
+      this.selectSquad(null);
+    }
+  };
+
+  private onKeyUp = (e: KeyboardEvent): void => {
+    if (e.code === "Space") this.spaceHeld = false;
+  };
+
+  private onWindowBlur = (): void => {
+    this.spaceHeld = false;
+    this.movePress = null;
+    this.cancelAim();
+  };
+
+  /** Tactical time scale for the next simulation update: 20% while aiming or holding Space. */
+  public getSimulationTimeScale(): number {
+    if (this.sim.squadManager.count === 0) return 1;
+    return this.spaceHeld || this.orderAim !== null ? TACTICAL_TIME_SCALE : 1;
+  }
+
+  private beginSquadOrder(e: PointerEvent, squadId: number): void {
+    const hitSquad = this.pickSquad(e.clientX, e.clientY);
+    if (hitSquad !== null && hitSquad !== squadId) {
+      this.cancelAim();
+      this.selectSquad(hitSquad);
+      return;
+    }
+
+    let goal: GridPos | null;
+    if (hitSquad === squadId) {
+      // Clicking the selected squad itself aims at its own cell, so a drag can turn it in place.
+      const squad = this.sim.squadManager.get(squadId);
+      goal = squad === null ? null : { x: squad.x, y: squad.y, z: squad.z };
+    } else {
+      goal = this.pickMoveGoal(e);
+    }
+    if (goal === null) return;
+
+    const floorY = goal.y - 0.5;
+    const startWorld = new THREE.Vector3(goal.x, floorY, goal.z);
+    if (this.groundPointAt(e.clientX, e.clientY, floorY, this.dragPoint)) {
+      startWorld.copy(this.dragPoint);
+    }
+
+    this.cancelAim();
+    this.orderAim = {
+      pointerId: e.pointerId,
+      squadId,
+      goal,
+      startX: e.clientX,
+      startY: e.clientY,
+      startWorld,
+      facing: null
+    };
+    try {
+      this.renderer.domElement.setPointerCapture(e.pointerId);
+    } catch {
+      // Pointer capture is a convenience; the canvas still receives the release in most cases.
+    }
+    e.preventDefault();
+  }
+
+  private finishOrderAim(e: PointerEvent): void {
+    const aim = this.orderAim;
+    if (aim === null || e.pointerId !== aim.pointerId) return;
+    this.updateAimFromPointer(e.clientX, e.clientY);
+    this.orderAim = null;
+    this.releasePointer(aim.pointerId);
+    this.sim.executeCommand({
+      type: "MOVE_SQUAD",
+      squadId: aim.squadId,
+      x: aim.goal.x,
+      y: aim.goal.y,
+      z: aim.goal.z,
+      facing: aim.facing ?? undefined
+    });
+  }
+
+  private updateAimFromPointer(clientX: number, clientY: number): void {
+    const aim = this.orderAim;
+    if (aim === null) return;
+    const dxPx = clientX - aim.startX;
+    const dyPx = clientY - aim.startY;
+    if (dxPx * dxPx + dyPx * dyPx <= CLICK_SLOP_PX * CLICK_SLOP_PX) {
+      aim.facing = null;
+      return;
+    }
+    const floorY = aim.goal.y - 0.5;
+    if (!this.groundPointAt(clientX, clientY, floorY, this.dragPoint)) return;
+    const dx = this.dragPoint.x - aim.startWorld.x;
+    const dz = this.dragPoint.z - aim.startWorld.z;
+    if (dx * dx + dz * dz < AIM_DRAG_MIN_SQ) {
+      aim.facing = null;
+      return;
+    }
+    aim.facing = squadFacingFromVector(dx, dz);
+  }
+
+  private cancelAim(): void {
+    const aim = this.orderAim;
+    this.orderAim = null;
+    if (aim !== null) this.releasePointer(aim.pointerId);
+  }
+
+  private releasePointer(pointerId: number): void {
+    const canvas = this.renderer.domElement;
+    if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+  }
+
+  private isTypingTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) return false;
+    if (target.isContentEditable) return true;
+    return target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT";
+  }
+
+  /** Turn off OrbitControls' left-drag rotation while a squad is selected so LMB drag sets facing. */
+  private syncCameraMode(): void {
+    this.controls.enableRotate = this.getSelectedSquadId() === null;
+  }
 
   /**
    * With a building in hand, shows it over the cell under the pointer: green where it can
@@ -229,13 +423,34 @@ export class VoxelScene {
     this.buildingRenderer.showGhost(building, cell.x, cell.y, cell.z, ok);
   }
 
-  /** Frontmost terrain block under the point (in client pixels), or null over the sea and the sky. */
-  private pickTerrain(clientX: number, clientY: number): THREE.Intersection | null {
+  /** Aims the shared raycaster through a point given in client pixels. */
+  private setRayFromClient(clientX: number, clientY: number): void {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-
     this.raycaster.setFromCamera(this.pointer, this.camera);
+  }
+
+  /** Squad whose tile is under the client point, or null. */
+  private pickSquad(clientX: number, clientY: number): number | null {
+    this.setRayFromClient(clientX, clientY);
+    return this.squadRenderer.pick(this.raycaster);
+  }
+
+  /** Intersects the pointer ray with the horizontal plane at planeY (grid units). */
+  private groundPointAt(clientX: number, clientY: number, planeY: number, target: THREE.Vector3): boolean {
+    this.setRayFromClient(clientX, clientY);
+    const ray = this.raycaster.ray;
+    if (Math.abs(ray.direction.y) < 1e-5) return false;
+    const distance = (planeY - ray.origin.y) / ray.direction.y;
+    if (distance < 0) return false;
+    target.copy(ray.origin).addScaledVector(ray.direction, distance);
+    return true;
+  }
+
+  /** Frontmost terrain block under the point (in client pixels), or null over the sea and the sky. */
+  private pickTerrain(clientX: number, clientY: number): THREE.Intersection | null {
+    this.setRayFromClient(clientX, clientY);
     const hits = this.raycaster.intersectObjects(this.hitTargets, false);
     if (hits.length === 0 || hits[0].instanceId === undefined) return null;
     return hits[0];
@@ -286,6 +501,12 @@ export class VoxelScene {
     return null;
   }
 
+  private getAimPreview(): SquadAimPreview | null {
+    const aim = this.orderAim;
+    if (aim === null) return null;
+    return { x: aim.goal.x, y: aim.goal.y, z: aim.goal.z, facing: aim.facing };
+  }
+
   private computeTerrainSignature(): string {
     const bt = this.sim.grid.blockType;
     let hash = 2166136261;
@@ -297,6 +518,7 @@ export class VoxelScene {
   }
 
   public syncAndRender(): void {
+    this.syncCameraMode();
     this.controls.update();
 
     const sig = this.computeTerrainSignature();
@@ -334,6 +556,13 @@ export class VoxelScene {
     this.updateGhost();
     this.syncUnit();
     this.carrierRenderer.sync(this.sim.logistics.carriers, this.sim.tick, this.sim.tickProgress);
+    this.squadRenderer.sync(
+      this.sim.squadManager.getAll(),
+      this.getSelectedSquadId(),
+      this.sim.combatTick,
+      this.sim.combatTickProgress,
+      this.getAimPreview()
+    );
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -341,10 +570,13 @@ export class VoxelScene {
   private syncUnit(): void {
     for (const event of this.sim.drainEvents()) {
       // The ring marks what just failed: a move order with no route, or a building that did not fit.
-      if (event.type === "TEST_UNIT_PATH_FAILED" || event.type === "BUILD_REJECTED") {
+      if (event.type === "TEST_UNIT_PATH_FAILED" || event.type === "BUILD_REJECTED" || event.type === "SQUAD_PATH_FAILED") {
         this.goalMarker.position.set(event.x, event.y - 0.5 + MARKER_LIFT, event.z);
         this.goalMarker.visible = true;
-      } else if (event.type === "TEST_UNIT_MOVE_STARTED" || event.type === "TEST_UNIT_ARRIVED" || event.type === "BUILDING_PLACED") {
+      } else if (
+        event.type === "TEST_UNIT_MOVE_STARTED" || event.type === "TEST_UNIT_ARRIVED" ||
+        event.type === "BUILDING_PLACED" || event.type === "SQUAD_MOVE_STARTED" || event.type === "SQUAD_ARRIVED"
+      ) {
         this.goalMarker.visible = false;
       }
     }
@@ -369,7 +601,13 @@ export class VoxelScene {
   };
 
   public dispose(): void {
+    this.spaceHeld = false;
+    this.movePress = null;
+    this.cancelAim();
     window.removeEventListener("resize", this.onResize);
+    window.removeEventListener("keydown", this.onKeyDown);
+    window.removeEventListener("keyup", this.onKeyUp);
+    window.removeEventListener("blur", this.onWindowBlur);
     this.renderer.domElement.removeEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.removeEventListener("pointerup", this.onPointerUp);
     this.renderer.domElement.removeEventListener("pointercancel", this.onPointerCancel);
