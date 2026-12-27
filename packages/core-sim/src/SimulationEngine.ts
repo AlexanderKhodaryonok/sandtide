@@ -1,26 +1,54 @@
 import gridConfig from "../../shared-data/grid.json";
+import unitsConfig from "../../shared-data/units.json";
+import { BuildRejectReason, BuildingType } from "./economy/buildings/BuildingDef";
+import { BuildingManager } from "./economy/buildings/BuildingManager";
+import { DeliveryEvent } from "./economy/logistics/DeliveryEvent";
+import { LogisticsManager } from "./economy/logistics/LogisticsManager";
 import { BlockType } from "./grid/BlockType";
+import { Pathfinder } from "./grid/Pathfinder";
 import { VoxelGrid } from "./grid/VoxelGrid";
 import { SeededRandom } from "./math/SeededRandom";
+import { TestUnit } from "./units/TestUnit";
+import { MoveStatus, Walker } from "./units/Walker";
 import { WaterSystem } from "./water/WaterSystem";
 
 export type SimCommand =
   | { type: "PLACE_BLOCK"; x: number; y: number; z: number; block: BlockType }
-  | { type: "TOGGLE_SLUICES" };
+  | { type: "BUILD"; building: BuildingType; x: number; y: number; z: number }
+  | { type: "TOGGLE_SLUICES" }
+  | { type: "MOVE_TEST_UNIT"; x: number; y: number; z: number };
+
+export type SimEvent =
+  | { type: "TEST_UNIT_MOVE_STARTED"; x: number; y: number; z: number }
+  | { type: "TEST_UNIT_ARRIVED"; x: number; y: number; z: number }
+  | { type: "TEST_UNIT_PATH_FAILED"; x: number; y: number; z: number }
+  | { type: "BUILDING_PLACED"; building: BuildingType; x: number; y: number; z: number }
+  | { type: "BUILD_REJECTED"; building: BuildingType; x: number; y: number; z: number; reason: BuildRejectReason }
+  | DeliveryEvent;
 
 export class SimulationEngine {
   public readonly grid: VoxelGrid;
   public readonly water: WaterSystem;
   public readonly rng: SeededRandom;
+  public readonly buildings: BuildingManager;
+  public readonly logistics: LogisticsManager;
+  public readonly testUnit: TestUnit;
 
+  private readonly pathfinder: Pathfinder;
+  private events: SimEvent[] = [];
   private tickCount = 0;
   private accumulatorMs = 0;
+  private waterAccumulatorMs = 0;
 
   constructor(seed = 1337) {
     this.rng = new SeededRandom(seed);
     this.grid = new VoxelGrid();
     this.water = new WaterSystem(this.grid);
     this.initOrganicIsland();
+    this.pathfinder = new Pathfinder(this.grid);
+    this.buildings = new BuildingManager(this.grid);
+    this.logistics = new LogisticsManager(this.grid, this.pathfinder, this.buildings);
+    this.testUnit = new TestUnit(this.grid, this.pathfinder, unitsConfig.testUnitSpawn);
   }
 
   private initOrganicIsland(): void {
@@ -67,9 +95,11 @@ export class SimulationEngine {
     }
   }
 
-  public enqueueCommand(cmd: SimCommand): void {
+  public executeCommand(cmd: SimCommand): void {
     if (cmd.type === "PLACE_BLOCK") {
       this.grid.setBlock(cmd.x, cmd.y, cmd.z, cmd.block);
+    } else if (cmd.type === "BUILD") {
+      this.build(cmd.building, cmd.x, cmd.y, cmd.z);
     } else if (cmd.type === "TOGGLE_SLUICES") {
       for (let i = 0; i < this.grid.totalCells; i++) {
         if (this.grid.blockType[i] === BlockType.SluiceClosed) {
@@ -78,7 +108,32 @@ export class SimulationEngine {
           this.grid.blockType[i] = BlockType.SluiceClosed;
         }
       }
+    } else if (cmd.type === "MOVE_TEST_UNIT") {
+      this.moveTestUnit(cmd.x, cmd.y, cmd.z);
     }
+  }
+
+  /** Whether a building of the type can go with its corner on the cell, and if not, why. */
+  public canBuild(type: BuildingType, x: number, y: number, z: number): BuildRejectReason {
+    // Nothing may be built over a unit's feet: it would end up inside the walls.
+    return this.buildings.canPlace(type, x, y, z, (cx, cy, cz) => this.isUnitInCell(cx, cy, cz));
+  }
+
+  /** Events raised since the last call, oldest first. */
+  public drainEvents(): SimEvent[] {
+    const events = this.events;
+    this.events = [];
+    return events;
+  }
+
+  /** Number of the current tick: counts up by one with every step(). */
+  public get tick(): number {
+    return this.tickCount;
+  }
+
+  /** Share of the current tick that has already elapsed, 0..1: for renders that interpolate between ticks. */
+  public get tickProgress(): number {
+    return this.accumulatorMs / gridConfig.economyTickMs;
   }
 
   public update(deltaMs: number): void {
@@ -92,8 +147,67 @@ export class SimulationEngine {
 
   public step(): void {
     this.tickCount++;
-    if (this.tickCount % 2 === 0) {
+    this.waterAccumulatorMs += gridConfig.economyTickMs;
+    while (this.waterAccumulatorMs >= gridConfig.waterTickMs) {
+      this.waterAccumulatorMs -= gridConfig.waterTickMs;
       this.water.step();
+    }
+    this.stepEconomy();
+    this.stepTestUnit();
+  }
+
+  /** Whether a unit stands in the cell or is stepping into it. */
+  private isUnitInCell(x: number, y: number, z: number): boolean {
+    if (this.walkerInCell(this.testUnit, x, y, z)) return true;
+    for (let i = 0; i < this.logistics.carriers.length; i++) {
+      if (this.walkerInCell(this.logistics.carriers[i], x, y, z)) return true;
+    }
+    return false;
+  }
+
+  private walkerInCell(walker: Walker, x: number, y: number, z: number): boolean {
+    return (
+      (walker.x === x && walker.y === y && walker.z === z) ||
+      (walker.nextX === x && walker.nextY === y && walker.nextZ === z)
+    );
+  }
+
+  private build(type: BuildingType, x: number, y: number, z: number): void {
+    const reason = this.canBuild(type, x, y, z);
+    const building = reason === BuildRejectReason.None ? this.buildings.place(type, x, y, z) : null;
+    if (building !== null) {
+      this.events.push({ type: "BUILDING_PLACED", building: type, x, y, z });
+    } else {
+      this.events.push({ type: "BUILD_REJECTED", building: type, x, y, z, reason });
+    }
+  }
+
+  private stepEconomy(): void {
+    this.buildings.step();
+    const deliveries = this.logistics.step(gridConfig.economyTickMs);
+    for (let i = 0; i < deliveries.length; i++) {
+      this.events.push(deliveries[i]);
+    }
+  }
+
+  private moveTestUnit(x: number, y: number, z: number): void {
+    const status = this.testUnit.moveTo(x, y, z);
+    if (status === MoveStatus.Rejected) {
+      this.events.push({ type: "TEST_UNIT_PATH_FAILED", x, y, z });
+    } else if (status === MoveStatus.Arrived) {
+      this.events.push({ type: "TEST_UNIT_ARRIVED", x, y, z });
+    } else {
+      this.events.push({ type: "TEST_UNIT_MOVE_STARTED", x, y, z });
+    }
+  }
+
+  private stepTestUnit(): void {
+    const unit = this.testUnit;
+    const status = unit.step(gridConfig.economyTickMs);
+    if (status === MoveStatus.Arrived) {
+      this.events.push({ type: "TEST_UNIT_ARRIVED", x: unit.x, y: unit.y, z: unit.z });
+    } else if (status === MoveStatus.Blocked) {
+      this.events.push({ type: "TEST_UNIT_PATH_FAILED", x: unit.goalX, y: unit.goalY, z: unit.goalZ });
     }
   }
 }
