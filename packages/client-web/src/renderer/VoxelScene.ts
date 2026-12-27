@@ -711,7 +711,8 @@ export class VoxelScene {
     this.waterMesh.count = wCount;
     this.waterMesh.instanceMatrix.needsUpdate = true;
 
-    this.buildingRenderer.sync(this.sim.buildings.getAll());
+    const timeTicks = this.sim.tick + this.sim.tickProgress;
+    this.buildingRenderer.sync(this.sim.buildings.getAll(), timeTicks);
     this.falconetRenderer.sync(this.sim.buildings.getAll());
     this.updateGhost();
     this.syncUnit();
