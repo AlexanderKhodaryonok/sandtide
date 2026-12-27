@@ -125,7 +125,7 @@ describe("SimulationEngine test unit", () => {
     const sim = new SimulationEngine();
     const unit = sim.testUnit;
 
-    move(sim, 16, 2, 16); // top of the plateau: no stairs lead there
+    move(sim, 16, 2, 16); // air above the island
     expect(drained(sim)).toEqual(["TEST_UNIT_PATH_FAILED"]);
     move(sim, 33, 2, 35); // air above the ground
     expect(drained(sim)).toEqual(["TEST_UNIT_PATH_FAILED"]);

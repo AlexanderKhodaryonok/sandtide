@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BlockType,
+  BuildingType,
   DamageCause,
   DoubloonState,
   EnemySquadType,
@@ -14,9 +15,22 @@ import {
   TrapRejectReason
 } from "../src";
 
+function placeWarehouse(sim: SimulationEngine): void {
+  sim.executeCommand({ type: "BUILD", building: BuildingType.Warehouse, x: 34, y: 1, z: 46 });
+  sim.drainEvents();
+}
+
+function placeTownHall(sim: SimulationEngine): void {
+  sim.executeCommand({ type: "BUILD", building: BuildingType.TownHall, x: 18, y: 1, z: 18 });
+  sim.drainEvents();
+}
+
 /** Wet sand support under the cell (13, 2, 16) with a doubloon on top, linked to the upper sluice. */
 function setupLinkedTrap(sim: SimulationEngine): void {
+  placeWarehouse(sim);
   expect(sim.grid.setBlock(13, 1, 16, BlockType.WetSand)).toBe(true);
+  expect(sim.grid.setBlock(15, 1, 16, BlockType.WetSand)).toBe(true);
+  expect(sim.grid.setBlock(16, 1, 16, BlockType.WetSand)).toBe(true);
   expect(sim.grid.setBlock(15, 2, 16, BlockType.SluiceClosed)).toBe(true);
   sim.grid.waterLevel[sim.grid.getIndex(16, 2, 16)] = 4;
   sim.executeCommand({ type: "PLACE_BLOCK", x: 13, y: 2, z: 16, block: BlockType.Doubloon });
@@ -41,6 +55,7 @@ describe("doubloon balance data", () => {
 describe("doubloon placement and linking", () => {
   it("places a non-solid standable plate for 4 planks and refunds half when dug out", () => {
     const sim = new SimulationEngine();
+    placeWarehouse(sim);
     expect(sim.buildings.getStock(ResourceType.Planks)).toBe(25);
 
     sim.executeCommand({ type: "PLACE_BLOCK", x: 12, y: 1, z: 16, block: BlockType.Doubloon });
@@ -58,8 +73,9 @@ describe("doubloon placement and linking", () => {
     expect(sim.buildings.getStock(ResourceType.Planks)).toBe(23);
   });
 
-  it("rejects placement without ground, on reserved/occupied cells, out of bounds and without planks", () => {
+  it("rejects placement without ground, on occupied cells, out of bounds and without planks", () => {
     const sim = new SimulationEngine();
+    placeWarehouse(sim);
     const reasonOf = (x: number, y: number, z: number): TrapRejectReason => {
       sim.drainEvents();
       sim.executeCommand({ type: "PLACE_BLOCK", x, y, z, block: BlockType.Doubloon });
@@ -70,7 +86,7 @@ describe("doubloon placement and linking", () => {
     };
 
     expect(reasonOf(12, 3, 16)).toBe(TrapRejectReason.NoGround);
-    expect(reasonOf(19, 2, 19)).toBe(TrapRejectReason.Occupied);
+    expect(reasonOf(34, 1, 46)).toBe(TrapRejectReason.Occupied); // the warehouse footprint
     expect(reasonOf(33, 1, 33)).toBe(TrapRejectReason.Occupied);
     expect(reasonOf(99, 1, 16)).toBe(TrapRejectReason.OutOfBounds);
     expect(reasonOf(12, 0, 16)).toBe(TrapRejectReason.OutOfBounds);
@@ -80,13 +96,13 @@ describe("doubloon placement and linking", () => {
     expect(reasonOf(12, 1, 16)).toBe(TrapRejectReason.Occupied);
 
     const six: SimulationEngine = new SimulationEngine();
+    placeWarehouse(six);
     let placed = 0;
     let lastCell: { x: number; z: number } | null = null;
     for (let z = 2; z < six.grid.depth - 2 && placed < 6; z++) {
       for (let x = 2; x < six.grid.width - 2 && placed < 6; x++) {
         if (six.grid.seaMask[six.grid.getFlatIndex(x, z)] !== 0) continue;
         if (!six.grid.isStandable(x, 1, z)) continue;
-        if (six.grid.structureMask[six.grid.getIndex(x, 1, z)] !== 0) continue;
         six.drainEvents();
         six.executeCommand({ type: "PLACE_BLOCK", x, y: 1, z, block: BlockType.Doubloon });
         const events = six.drainEvents();
@@ -105,7 +121,6 @@ describe("doubloon placement and linking", () => {
       for (let x = 2; x < six.grid.width - 2 && !tried; x++) {
         if (six.grid.seaMask[six.grid.getFlatIndex(x, z)] !== 0) continue;
         if (!six.grid.isStandable(x, 1, z)) continue;
-        if (six.grid.structureMask[six.grid.getIndex(x, 1, z)] !== 0) continue;
         six.drainEvents();
         six.executeCommand({ type: "PLACE_BLOCK", x, y: 1, z, block: BlockType.Doubloon });
         const events = six.drainEvents();
@@ -120,6 +135,7 @@ describe("doubloon placement and linking", () => {
 
   it("links a plate to a sluice, rejects invalid targets and re-links to another sluice", () => {
     const sim = new SimulationEngine();
+    placeWarehouse(sim);
     expect(sim.grid.setBlock(15, 1, 16, BlockType.SluiceClosed)).toBe(true);
     expect(sim.grid.setBlock(15, 2, 16, BlockType.SluiceClosed)).toBe(true);
     sim.executeCommand({ type: "PLACE_BLOCK", x: 12, y: 1, z: 16, block: BlockType.Doubloon });
@@ -320,6 +336,8 @@ describe("doubloon trigger, fuse and wave", () => {
 describe("wave clear rewards", () => {
   it("grants +15 planks and +5 rum for every cleared wave while progressing through 5 waves", () => {
     const sim = new SimulationEngine();
+    placeWarehouse(sim);
+    placeTownHall(sim);
     const startPlanks = sim.buildings.getStock(ResourceType.Planks);
     const startRum = sim.buildings.getStock(ResourceType.Rum);
 
@@ -352,13 +370,15 @@ describe("wave clear rewards", () => {
     expect(sim.siege.outcome).toBe(SiegeOutcome.Victory);
   });
 
-  it("does not grant a reward when the flag falls", () => {
+  it("does not grant a reward when the town hall falls", () => {
     const sim = new SimulationEngine();
+    placeWarehouse(sim);
+    placeTownHall(sim);
     const planks = sim.buildings.getStock(ResourceType.Planks);
     const rum = sim.buildings.getStock(ResourceType.Rum);
     sim.executeCommand({ type: "START_ASSAULT" });
     sim.drainEvents();
-    sim.squadCombat.damageFlag(300);
+    sim.squadCombat.damageTownHall(300);
     sim.update(50);
     const events = sim.drainEvents();
     expect(events).toContainEqual({
@@ -375,6 +395,7 @@ describe("doubloon determinism", () => {
     const run = (): string => {
       const sim = new SimulationEngine(42);
       setupLinkedTrap(sim);
+      placeTownHall(sim);
       spawnOnTrap(sim);
       const events: string[] = [];
       for (let i = 0; i < 80; i++) {

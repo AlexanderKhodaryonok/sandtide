@@ -91,7 +91,7 @@ export class WaveSystem {
           break;
         }
         const idx = grid.getIndex(nx, wave.y, nz);
-        if (grid.buildingId[idx] !== NO_BUILDING || grid.structureMask[idx] !== 0) {
+        if (grid.buildingId[idx] !== NO_BUILDING) {
           active = false;
           break;
         }

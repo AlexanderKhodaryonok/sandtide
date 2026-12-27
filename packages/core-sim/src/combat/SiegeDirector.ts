@@ -1,13 +1,14 @@
+import { BuildingManager } from "../economy/buildings/BuildingManager";
 import { CombatEvent } from "./CombatEvents";
 import { EnemyManager } from "./EnemyManager";
-import { FlagStandard } from "./FlagStandard";
 import { SiegeConfig } from "./SiegeConfig";
 import { SiegeOutcome, SiegePhase } from "./SiegeTypes";
 
 /**
  * Drives the siege clock: an opening build phase (90 s or skipped), a combat phase
  * for every wave in shared-data/siege.json, then a build phase before the next wave.
- * The flag falling ends the siege immediately; clearing the last wave wins it.
+ * The clock waits until the player has built a town hall, its fall ends the siege
+ * immediately; clearing the last wave wins it.
  */
 export class SiegeDirector {
   private phaseValue: SiegePhase = SiegePhase.Build;
@@ -17,7 +18,7 @@ export class SiegeDirector {
   private readonly waveCountValue: number;
 
   constructor(
-    private readonly flag: FlagStandard,
+    private readonly buildings: BuildingManager,
     private readonly enemies: EnemyManager,
     private readonly config: SiegeConfig
   ) {
@@ -54,23 +55,21 @@ export class SiegeDirector {
     return this.outcomeValue === SiegeOutcome.Ongoing;
   }
 
-  /** The build-phase skip button: starts the coming wave at once. */
+  /** The build-phase skip button: starts the coming wave at once, once a town hall stands. */
   public startAssault(): CombatEvent[] {
     if (this.outcomeValue !== SiegeOutcome.Ongoing || this.phaseValue !== SiegePhase.Build) return [];
-    if (!this.flag.isAlive) {
-      this.outcomeValue = SiegeOutcome.Defeat;
-      return [{ type: "SIEGE_ENDED", outcome: SiegeOutcome.Defeat, waveNumber: this.waveNumberValue }];
-    }
+    const townHall = this.buildings.townHall;
+    if (townHall === null) return [];
+    if (!townHall.isAlive) return this.defeat();
     return this.beginCombat();
   }
 
   /** Advances the build timer by one 10 Hz world tick. */
   public stepWorld(tickMs: number): CombatEvent[] {
     if (this.outcomeValue !== SiegeOutcome.Ongoing) return [];
-    if (!this.flag.isAlive) {
-      this.outcomeValue = SiegeOutcome.Defeat;
-      return [{ type: "SIEGE_ENDED", outcome: SiegeOutcome.Defeat, waveNumber: this.waveNumberValue }];
-    }
+    const townHall = this.buildings.townHall;
+    if (townHall === null) return [];
+    if (!townHall.isAlive) return this.defeat();
     if (this.phaseValue !== SiegePhase.Build) return [];
     this.timeLeftMs -= tickMs;
     if (this.timeLeftMs > 0) return [];
@@ -80,10 +79,8 @@ export class SiegeDirector {
   /** Checks for defeat or a cleared wave after one 20 Hz combat tick. */
   public afterCombatTick(): CombatEvent[] {
     if (this.outcomeValue !== SiegeOutcome.Ongoing || this.phaseValue !== SiegePhase.Combat) return [];
-    if (!this.flag.isAlive) {
-      this.outcomeValue = SiegeOutcome.Defeat;
-      return [{ type: "SIEGE_ENDED", outcome: SiegeOutcome.Defeat, waveNumber: this.waveNumberValue }];
-    }
+    const townHall = this.buildings.townHall;
+    if (townHall === null || !townHall.isAlive) return this.defeat();
     if (this.enemies.count > 0) return [];
 
     const events: CombatEvent[] = [{
@@ -106,6 +103,11 @@ export class SiegeDirector {
       waveCount: this.waveCountValue
     });
     return events;
+  }
+
+  private defeat(): CombatEvent[] {
+    this.outcomeValue = SiegeOutcome.Defeat;
+    return [{ type: "SIEGE_ENDED", outcome: SiegeOutcome.Defeat, waveNumber: this.waveNumberValue }];
   }
 
   private beginCombat(): CombatEvent[] {

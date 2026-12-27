@@ -39,7 +39,7 @@ const buttonStyle: CSSProperties = {
   fontSize: 15
 };
 
-/** Full-screen defeat screen shown when the enemies take the Pirate Flag Standard. */
+/** Full-screen defeat screen shown when the enemies destroy the Town Hall. */
 export function DefeatOverlay({
   waveNumber, waveCount, onRestart
 }: {
@@ -57,10 +57,10 @@ export function DefeatOverlay({
           Поражение
         </div>
         <div style={{ fontSize: 28, fontWeight: 800, lineHeight: 1.15 }}>
-          Штандарт захвачен
+          Ратуша разрушена
         </div>
         <div style={{ fontSize: 13, color: "#cbd5e1", lineHeight: 1.45 }}>
-          Флот Короны прорвался к Штандарту на волне {waveNumber}/{waveCount}.
+          Флот Короны разрушил Ратушу на волне {waveNumber}/{waveCount}.
           Соберите новый форт и попробуйте снова.
         </div>
         <button onClick={onRestart} style={buttonStyle}>Рестарт</button>

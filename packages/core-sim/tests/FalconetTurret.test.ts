@@ -6,6 +6,11 @@ import {
 
 const CANNONBALLS = ResourceType.Cannonballs;
 
+function placeWarehouse(sim: SimulationEngine): void {
+  sim.executeCommand({ type: "BUILD", building: BuildingType.Warehouse, x: 34, y: 1, z: 46 });
+  sim.drainEvents();
+}
+
 function buildTurret(sim: SimulationEngine, x: number, y: number, z: number): FalconetTurret {
   sim.executeCommand({ type: "BUILD", building: BuildingType.FalconetTurret, x, y, z });
   const events = sim.drainEvents();
@@ -29,6 +34,7 @@ function flatWorld(): { grid: VoxelGrid; buildings: BuildingManager; logistics: 
     for (let x = 0; x < grid.width; x++) grid.setBlock(x, 0, z, BlockType.WetSand);
   }
   const buildings = new BuildingManager(grid);
+  expect(buildings.place(BuildingType.Warehouse, 34, 1, 46)).not.toBeNull();
   const logistics = new LogisticsManager(grid, new Pathfinder(grid), buildings);
   return { grid, buildings, logistics };
 }
@@ -36,6 +42,7 @@ function flatWorld(): { grid: VoxelGrid; buildings: BuildingManager; logistics: 
 describe("falconet turret", () => {
   it("takes one cell on a solid block, on the ground or on a wall, and charges twelve planks", () => {
     const sim = new SimulationEngine();
+    placeWarehouse(sim);
 
     const onGround = buildTurret(sim, 37, 1, 46);
     expect(sim.buildings.getStock(ResourceType.Planks)).toBe(13);
@@ -53,6 +60,7 @@ describe("falconet turret", () => {
 
   it("refuses a cell below ground, off the grid, without support, or without the planks to pay for it", () => {
     const sim = new SimulationEngine();
+    placeWarehouse(sim);
 
     expect(buildReason(sim, 37, 0, 46)).toBe(BuildRejectReason.OutOfBounds);
     expect(buildReason(sim, 68, 1, 16)).toBe(BuildRejectReason.OutOfBounds);
@@ -68,6 +76,7 @@ describe("falconet turret", () => {
 
   it("keeps its five cannonballs until carriers can climb up to a wall-top gun", () => {
     const sim = new SimulationEngine();
+    placeWarehouse(sim);
     expect(sim.grid.setBlock(37, 1, 46, BlockType.WetSand)).toBe(true);
     const turret = buildTurret(sim, 37, 2, 46);
 
@@ -119,7 +128,10 @@ describe("falconet turret", () => {
     const turret = buildings.place(BuildingType.FalconetTurret, 30, 1, 46) as FalconetTurret;
     expect([quarry, turret].every((b) => b !== null)).toBe(true);
     // Take the rum away so the quarry stays idle: the only quarry rounds are the two put by hand.
-    expect(buildings.hub.takeGoods(ResourceType.Rum, buildings.getStock(ResourceType.Rum))).toBe(true);
+    const hub = buildings.hub;
+    expect(hub).not.toBeNull();
+    if (hub === null) return;
+    expect(hub.takeGoods(ResourceType.Rum, buildings.getStock(ResourceType.Rum))).toBe(true);
     // Two rounds ready at the quarry, ten in the warehouse.
     expect(quarry.returnGoods(CANNONBALLS, 2)).toBe(true);
 

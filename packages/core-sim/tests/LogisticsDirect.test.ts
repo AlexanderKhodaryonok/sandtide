@@ -7,7 +7,14 @@ import {
 const SITE = { x: 37, y: 1, z: 46 };
 const SECOND_SITE = { x: 37, y: 1, z: 49 };
 
+function ensureWarehouse(sim: SimulationEngine): void {
+  if (sim.buildings.hub !== null) return;
+  sim.executeCommand({ type: "BUILD", building: BuildingType.Warehouse, x: 34, y: 1, z: 46 });
+  expect(sim.drainEvents().map((event) => event.type)).toEqual(["BUILDING_PLACED"]);
+}
+
 function build(sim: SimulationEngine, type: BuildingType, site = SITE): Workshop {
+  ensureWarehouse(sim);
   sim.executeCommand({ type: "BUILD", building: type, ...site });
   const events = sim.drainEvents();
   expect(events.map((event) => event.type)).toEqual(["BUILDING_PLACED"]);
@@ -36,6 +43,7 @@ function flatWorld(): { grid: VoxelGrid; buildings: BuildingManager; logistics: 
     for (let x = 0; x < grid.width; x++) grid.setBlock(x, 0, z, BlockType.WetSand);
   }
   const buildings = new BuildingManager(grid);
+  expect(buildings.place(BuildingType.Warehouse, 34, 1, 46)).not.toBeNull();
   const logistics = new LogisticsManager(grid, new Pathfinder(grid), buildings);
   return { grid, buildings, logistics };
 }
@@ -46,7 +54,10 @@ describe("direct logistics", () => {
     const sawmill = build(sim, BuildingType.Sawmill, SITE);
     const distillery = build(sim, BuildingType.Distillery, SECOND_SITE);
     // Empty the warehouse so the distillery can only be fed by the sawmill.
-    expect(sim.buildings.hub.takeGoods(ResourceType.Planks, sim.buildings.getStock(ResourceType.Planks))).toBe(true);
+    const hub = sim.buildings.hub;
+    expect(hub).not.toBeNull();
+    if (hub === null) return;
+    expect(hub.takeGoods(ResourceType.Planks, sim.buildings.getStock(ResourceType.Planks))).toBe(true);
 
     expect(runUntil(sim, () => distillery.isWorking, 200)).toBeGreaterThan(0);
     expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(0);
@@ -61,7 +72,10 @@ describe("direct logistics", () => {
     const distillery = build(sim, BuildingType.Distillery, SITE);
     const quarry = build(sim, BuildingType.Quarry, SECOND_SITE);
     // Empty the warehouse so the quarry can only be fed by the distillery.
-    expect(sim.buildings.hub.takeGoods(ResourceType.Rum, sim.buildings.getStock(ResourceType.Rum))).toBe(true);
+    const hub = sim.buildings.hub;
+    expect(hub).not.toBeNull();
+    if (hub === null) return;
+    expect(hub.takeGoods(ResourceType.Rum, sim.buildings.getStock(ResourceType.Rum))).toBe(true);
 
     expect(runUntil(sim, () => quarry.isWorking, 500)).toBeGreaterThan(0);
     expect(distillery.getGoodsCount(ResourceType.Rum)).toBe(0);
@@ -81,12 +95,15 @@ describe("direct logistics", () => {
     expect(distillery.receiveGoods(ResourceType.Planks, distillery.getReceiveRoom())).toBe(true);
     expect(distillery.getReceiveRoom()).toBe(0);
 
-    const before = buildings.hub.getGoodsCount(ResourceType.Planks);
+    const hub = buildings.hub;
+    expect(hub).not.toBeNull();
+    if (hub === null) return;
+    const before = hub.getGoodsCount(ResourceType.Planks);
     for (let i = 0; i < 100; i++) logistics.step(100);
 
     expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(0);
     expect(distillery.getReceiveRoom()).toBe(0);
-    expect(buildings.hub.getGoodsCount(ResourceType.Planks)).toBe(before + 1);
+    expect(hub.getGoodsCount(ResourceType.Planks)).toBe(before + 1);
   });
 
   it("prefers the local producer over the warehouse and promises no more loads than fit", () => {
@@ -96,7 +113,10 @@ describe("direct logistics", () => {
     for (let i = 0; i < 40; i++) sawmill.step();
     expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(1);
 
-    const hubPlanks = buildings.hub.getGoodsCount(ResourceType.Planks);
+    const hub = buildings.hub;
+    expect(hub).not.toBeNull();
+    if (hub === null) return;
+    const hubPlanks = hub.getGoodsCount(ResourceType.Planks);
     logistics.step(100);
 
     const promised = logistics.queueLength + logistics.carriers.filter((c) => c.bringsTo(distillery.id)).length;
@@ -107,7 +127,7 @@ describe("direct logistics", () => {
     for (let i = 0; i < 200; i++) logistics.step(100);
     expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(0);
     expect(distillery.getReceiveRoom()).toBe(0);
-    expect(buildings.hub.getGoodsCount(ResourceType.Planks)).toBe(hubPlanks - 5);
+    expect(hub.getGoodsCount(ResourceType.Planks)).toBe(hubPlanks - 5);
     expect(logistics.carriers.every((c) => c.state === CarrierState.Idle)).toBe(true);
   });
 

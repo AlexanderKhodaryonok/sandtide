@@ -14,7 +14,13 @@ function steps(sim: SimulationEngine, count: number): void {
   for (let i = 0; i < count; i++) sim.step();
 }
 
+function placeWarehouse(sim: SimulationEngine): void {
+  sim.executeCommand({ type: "BUILD", building: BuildingType.Warehouse, x: 34, y: 1, z: 46 });
+  expect(sim.drainEvents().map((event) => event.type)).toEqual(["BUILDING_PLACED"]);
+}
+
 function build(sim: SimulationEngine, type: BuildingType, site: { x: number; y: number; z: number } = SITE): Workshop {
+  if (sim.buildings.hub === null) placeWarehouse(sim);
   sim.executeCommand({ type: "BUILD", building: type, ...site });
   const events = sim.drainEvents();
   expect(events.map((event) => event.type)).toEqual(["BUILDING_PLACED"]);
@@ -82,14 +88,19 @@ function deliveries(sim: SimulationEngine): { building: number; resource: Resour
 describe("logistics", () => {
   it("starts with three idle carriers at the warehouse, with nothing to do", () => {
     const sim = new SimulationEngine();
+    expect(sim.logistics.carriers.length).toBe(0);
+    placeWarehouse(sim);
     const carriers = sim.logistics.carriers;
+    const hub = sim.buildings.hub;
+    expect(hub).not.toBeNull();
+    if (hub === null) return;
 
     expect(carriers.length).toBe(unitsConfig.carrier.count);
     const cells = new Set<number>();
     for (const carrier of carriers) {
       expect(carrier.state).toBe(CarrierState.Idle);
       expect(carrier.cargo).toBe(NO_RESOURCE);
-      expect(sim.buildings.hub.isAccessCell(carrier.x, carrier.y, carrier.z)).toBe(true);
+      expect(hub.isAccessCell(carrier.x, carrier.y, carrier.z)).toBe(true);
       cells.add(sim.grid.getIndex(carrier.x, carrier.y, carrier.z));
     }
     expect(cells.size).toBe(carriers.length);
@@ -123,7 +134,7 @@ describe("logistics", () => {
 
     // Its whole input buffer was fetched plank by plank (more once it burnt some), and the rum went back.
     const brought = deliveries(sim);
-    const planksBrought = brought.filter((d) => d.building === 1);
+    const planksBrought = brought.filter((d) => d.building === distillery.id);
     expect(planksBrought.length).toBeGreaterThanOrEqual(6);
     expect(planksBrought.every((d) => d.resource === ResourceType.Planks && d.amount === 1)).toBe(true);
     expect(brought.filter((d) => d.building === HUB && d.resource === ResourceType.Rum).length).toBe(1);
@@ -169,7 +180,7 @@ describe("logistics", () => {
     // The three waiting loads arrived first of all; the rest of the buffer was fetched after them.
     const brought = deliveries(sim);
     expect(brought.slice(0, 3)).toEqual(
-      Array.from({ length: 3 }, () => ({ building: 1, resource: ResourceType.Planks, amount: 1 }))
+      Array.from({ length: 3 }, () => ({ building: distillery.id, resource: ResourceType.Planks, amount: 1 }))
     );
     expect(distillery.getReceiveRoom()).toBeLessThan(6);
     // Nothing was lost while the carriers stood waiting.
@@ -199,6 +210,7 @@ describe("logistics", () => {
       for (let x = 0; x < grid.width; x++) grid.setBlock(x, 0, z, BlockType.WetSand);
     }
     const buildings = new BuildingManager(grid);
+    expect(buildings.place(BuildingType.Warehouse, 34, 1, 46)).not.toBeNull();
     const logistics = new LogisticsManager(grid, new Pathfinder(grid), buildings);
 
     const sawmill = buildings.place(BuildingType.Sawmill, 37, 1, 46) as Workshop;
@@ -216,6 +228,8 @@ describe("logistics", () => {
     expect(distillery.receiveGoods(ResourceType.Planks, distillery.getReceiveRoom())).toBe(true);
     expect(quarry.receiveGoods(ResourceType.Rum, quarry.getReceiveRoom())).toBe(true);
     const hub = buildings.hub;
+    expect(hub).not.toBeNull();
+    if (hub === null) return;
     const held = buildings.getStock(ResourceType.Planks) + buildings.getStock(ResourceType.Rum) +
       buildings.getStock(ResourceType.Cannonballs);
     expect(hub.receiveGoods(ResourceType.Planks, hub.def.outputStorage - held)).toBe(true);

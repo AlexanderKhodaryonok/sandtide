@@ -1,6 +1,6 @@
+import { TownHall } from "../economy/buildings/TownHall";
 import { BlockType, isSolidBlock } from "../grid/BlockType";
 import { NO_BUILDING, VoxelGrid } from "../grid/VoxelGrid";
-import { FlagStandard } from "./FlagStandard";
 import { EnemySquad } from "./EnemySquad";
 import { PlayerSquad } from "./PlayerSquad";
 import { Squad } from "./Squad";
@@ -19,14 +19,14 @@ export function distanceSq(ax: number, ay: number, az: number, bx: number, by: n
   return dx * dx + dy * dy + dz * dz;
 }
 
-/** Melee and flag contact: the eight neighbouring cells on the same or an adjacent level. */
+/** Melee and building contact: the eight neighbouring cells on the same or an adjacent level. */
 export function isContact(a: CellPos, b: CellPos): boolean {
   return Math.abs(a.x - b.x) <= 1 && Math.abs(a.z - b.z) <= 1 && Math.abs(a.y - b.y) <= 1;
 }
 
 /**
- * Straight 3D line of sight between two cell centres; solid blocks, buildings and
- * fixed objectives between them block a musket shot.
+ * Straight 3D line of sight between two cell centres; solid blocks and buildings
+ * between them block a musket shot.
  */
 export function hasLineOfSight(grid: VoxelGrid, from: CellPos, to: CellPos): boolean {
   const dx = to.x - from.x;
@@ -42,7 +42,7 @@ export function hasLineOfSight(grid: VoxelGrid, from: CellPos, to: CellPos): boo
     if ((x === from.x && y === from.y && z === from.z) || (x === to.x && y === to.y && z === to.z)) continue;
     if (!grid.isInBounds(x, y, z)) return false;
     const idx = grid.getIndex(x, y, z);
-    if (grid.isReserved(x, y, z) || grid.buildingId[idx] !== NO_BUILDING) return false;
+    if (grid.buildingId[idx] !== NO_BUILDING) return false;
     if (isSolidBlock(grid.blockType[idx] as BlockType)) return false;
   }
   return true;
@@ -102,8 +102,15 @@ export function findMeleeEnemy(player: PlayerSquad, enemies: readonly EnemySquad
   return best;
 }
 
-export function isAtFlag(squad: Squad, flag: FlagStandard): boolean {
-  return isContact(squad, flag.getCell());
+/** Whether a squad touches the town hall footprint on the hall's level or one above or below. */
+export function isAtTownHall(squad: CellPos, townHall: TownHall): boolean {
+  const size = townHall.def.size;
+  for (let dz = 0; dz < size; dz++) {
+    for (let dx = 0; dx < size; dx++) {
+      if (isContact(squad, { x: townHall.x + dx, y: townHall.y, z: townHall.z + dz })) return true;
+    }
+  }
+  return false;
 }
 
 /** True when a player squad is in contact with a living enemy while the fight is unresolved. */

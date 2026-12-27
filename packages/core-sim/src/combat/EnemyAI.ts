@@ -1,3 +1,5 @@
+import { BuildingManager } from "../economy/buildings/BuildingManager";
+import { TownHall } from "../economy/buildings/TownHall";
 import { BlockDamageCause, BlockEditor } from "../grid/BlockEditor";
 import { isSolidBlock, BlockType } from "../grid/BlockType";
 import { Pathfinder } from "../grid/Pathfinder";
@@ -8,7 +10,6 @@ import { distanceSq } from "./CombatTargets";
 import { EnemyGoalKind, EnemySquad } from "./EnemySquad";
 import { EnemyManager } from "./EnemyManager";
 import { EnemySquadType } from "./EnemySquadTypes";
-import { FlagStandard } from "./FlagStandard";
 import { SiegeConfig } from "./SiegeConfig";
 import { SquadCombat } from "./SquadCombat";
 import { SquadFacing, squadFacingFromVector } from "./SquadTypes";
@@ -18,14 +19,14 @@ const SIDE_DIRS: readonly [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]
 const STEP_DY: readonly number[] = [0, 1, -1];
 const RETRY_TICKS = 20;
 
-/** Moves hostile squads: musketeers towards the flag, bombers towards walls. */
+/** Moves hostile squads: musketeers towards the town hall, bombers towards walls. */
 export class EnemyAI {
   constructor(
     private readonly grid: VoxelGrid,
     private readonly pathfinder: Pathfinder,
     private readonly enemyManager: EnemyManager,
     private readonly squadManager: SquadManager,
-    private readonly flag: FlagStandard,
+    private readonly buildings: BuildingManager,
     private readonly config: SiegeConfig,
     private readonly blockEditor: BlockEditor,
     private readonly combat: SquadCombat
@@ -44,20 +45,20 @@ export class EnemyAI {
   }
 
   private stepMusketeer(enemy: EnemySquad, tickMs: number, tick: number): void {
-    if (this.combat.rangedTargetFor(enemy) !== null || this.combat.enemyAtFlag(enemy)) return;
+    if (this.combat.rangedTargetFor(enemy) !== null || this.combat.enemyAtTownHall(enemy)) return;
     if (enemy.isMoving) {
       enemy.step(tickMs);
       return;
     }
-    if (this.hasFlagGoal(enemy) && this.isAtGoal(enemy)) return;
-    if (!this.hasFlagGoal(enemy)) {
+    if (this.hasTownHallGoal(enemy) && this.isAtGoal(enemy)) return;
+    if (!this.hasTownHallGoal(enemy)) {
       if (tick < enemy.aiNextThinkTick) return;
-      if (!this.chooseFlagGoal(enemy)) {
+      if (!this.chooseTownHallGoal(enemy)) {
         enemy.aiNextThinkTick = tick + RETRY_TICKS;
         return;
       }
     }
-    const goal = this.flagGoalCell(enemy);
+    const goal = this.standCell(enemy);
     if (goal === null) return;
     const status = enemy.orderMove(goal.x, goal.y, goal.z, this.facingTo(enemy, goal.x, goal.z));
     if (status === MoveStatus.Rejected) {
@@ -88,7 +89,7 @@ export class EnemyAI {
       enemy.step(tickMs);
       return;
     }
-    const goal = this.flagGoalCell(enemy);
+    const goal = this.standCell(enemy);
     if (goal === null) {
       enemy.aiGoalKind = EnemyGoalKind.None;
       return;
@@ -112,19 +113,23 @@ export class EnemyAI {
       const idx = this.grid.getIndex(enemy.aiTargetX, enemy.aiTargetY, enemy.aiTargetZ);
       return this.isBomberBlock(idx);
     }
-    if (enemy.aiGoalKind === EnemyGoalKind.Flag) return this.flag.isAlive;
+    if (enemy.aiGoalKind === EnemyGoalKind.TownHall) {
+      const townHall = this.buildings.townHall;
+      return townHall !== null && townHall.isAlive;
+    }
     return false;
   }
 
   private inBlastRange(enemy: EnemySquad): boolean {
     if (enemy.aiGoalKind === EnemyGoalKind.None) return false;
+    if (enemy.aiGoalKind === EnemyGoalKind.TownHall && this.combat.enemyAtTownHall(enemy)) return true;
     const radius = this.config.bomber.blastRadiusCells;
     return distanceSq(enemy.x, enemy.y, enemy.z, enemy.aiTargetX, enemy.aiTargetY, enemy.aiTargetZ)
       <= radius * radius + 1e-9;
   }
 
   private detonate(enemy: EnemySquad, events: CombatEvent[]): void {
-    const fallbackFlag = enemy.aiGoalKind === EnemyGoalKind.Flag;
+    const fallbackTownHall = enemy.aiGoalKind === EnemyGoalKind.TownHall;
     this.blockEditor.applyExplosion(
       enemy.x, enemy.y, enemy.z,
       this.config.bomber.blastRadiusCells, this.config.bomber.blockDamage, BlockDamageCause.Explosion
@@ -134,9 +139,9 @@ export class EnemyAI {
       enemyId: enemy.id,
       x: enemy.x, y: enemy.y, z: enemy.z,
       radius: this.config.bomber.blastRadiusCells,
-      hitFlag: fallbackFlag
+      hitTownHall: fallbackTownHall
     });
-    if (fallbackFlag) events.push(...this.combat.damageFlag(this.config.bomber.blockDamage));
+    if (fallbackTownHall) events.push(...this.combat.damageTownHall(this.config.bomber.blockDamage));
     enemy.killAll();
     const destroyed = this.enemyManager.destroy(enemy.id, DamageCause.Bomb);
     if (destroyed !== null) events.push(destroyed);
@@ -145,7 +150,7 @@ export class EnemyAI {
   /** Breadth-first search from the bomber to the nearest reachable solid block above ground. */
   private chooseBomberGoal(enemy: EnemySquad): boolean {
     const grid = this.grid;
-    if (!grid.isStandable(enemy.x, enemy.y, enemy.z)) return this.chooseFlagGoal(enemy);
+    if (!grid.isStandable(enemy.x, enemy.y, enemy.z)) return this.chooseTownHallGoal(enemy);
     const visited = new Uint8Array(grid.totalCells);
     const queue = new Int32Array(grid.totalCells);
     let head = 0;
@@ -187,21 +192,24 @@ export class EnemyAI {
         }
       }
     }
-    return this.chooseFlagGoal(enemy);
+    return this.chooseTownHallGoal(enemy);
   }
 
-  private chooseFlagGoal(enemy: EnemySquad): boolean {
-    if (!this.flag.isAlive) return false;
+  /** Picks the nearest reachable standable cell around the town hall footprint. */
+  private chooseTownHallGoal(enemy: EnemySquad): boolean {
+    const townHall = this.buildings.townHall;
+    if (townHall === null || !townHall.isAlive) return false;
+    const size = townHall.def.size;
     let best: { x: number; y: number; z: number } | null = null;
     let bestLength = Infinity;
     const from = { x: enemy.x, y: enemy.y, z: enemy.z };
     for (let dy = -1; dy <= 1; dy++) {
-      for (let dz = -1; dz <= 1; dz++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          if (dx === 0 && dy === 0 && dz === 0) continue;
-          const x = this.flag.x + dx;
-          const y = this.flag.y + dy;
-          const z = this.flag.z + dz;
+      for (let dz = -1; dz <= size; dz++) {
+        for (let dx = -1; dx <= size; dx++) {
+          if (dx >= 0 && dx < size && dz >= 0 && dz < size) continue;
+          const x = townHall.x + dx;
+          const y = townHall.y + dy;
+          const z = townHall.z + dz;
           if (!this.grid.isStandable(x, y, z)) continue;
           const path = this.pathfinder.findPath(from, { x, y, z });
           if (path === null || path.length >= bestLength) continue;
@@ -211,25 +219,50 @@ export class EnemyAI {
       }
     }
     if (best === null) return false;
-    enemy.aiGoalKind = EnemyGoalKind.Flag;
-    enemy.aiTargetX = this.flag.x;
-    enemy.aiTargetY = this.flag.y;
-    enemy.aiTargetZ = this.flag.z;
+    const target = this.nearestTownHallCell(townHall, best.x, best.y, best.z);
+    enemy.aiGoalKind = EnemyGoalKind.TownHall;
+    enemy.aiTargetX = target.x;
+    enemy.aiTargetY = target.y;
+    enemy.aiTargetZ = target.z;
     enemy.aiStandX = best.x;
     enemy.aiStandY = best.y;
     enemy.aiStandZ = best.z;
     return true;
   }
 
-  private hasFlagGoal(enemy: EnemySquad): boolean {
-    return enemy.aiGoalKind === EnemyGoalKind.Flag && enemy.aiStandX >= 0;
+  /** Nearest cell of the town hall body to the given cell, used for blast range. */
+  private nearestTownHallCell(
+    townHall: TownHall, x: number, y: number, z: number
+  ): { x: number; y: number; z: number } {
+    const size = townHall.def.size;
+    let best = { x: townHall.x, y: townHall.y, z: townHall.z };
+    let bestDistance = Infinity;
+    for (let dy = 0; dy <= 1; dy++) {
+      for (let dz = 0; dz < size; dz++) {
+        for (let dx = 0; dx < size; dx++) {
+          const cx = townHall.x + dx;
+          const cy = townHall.y + dy;
+          const cz = townHall.z + dz;
+          const distance = distanceSq(x, y, z, cx, cy, cz);
+          if (distance < bestDistance) {
+            bestDistance = distance;
+            best = { x: cx, y: cy, z: cz };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  private hasTownHallGoal(enemy: EnemySquad): boolean {
+    return enemy.aiGoalKind === EnemyGoalKind.TownHall && enemy.aiStandX >= 0;
   }
 
   private isAtGoal(enemy: EnemySquad): boolean {
     return enemy.x === enemy.aiStandX && enemy.y === enemy.aiStandY && enemy.z === enemy.aiStandZ;
   }
 
-  private flagGoalCell(enemy: EnemySquad): { x: number; y: number; z: number } | null {
+  private standCell(enemy: EnemySquad): { x: number; y: number; z: number } | null {
     if (enemy.aiStandX < 0) return null;
     return { x: enemy.aiStandX, y: enemy.aiStandY, z: enemy.aiStandZ };
   }
@@ -240,7 +273,7 @@ export class EnemyAI {
 
   private isBomberBlock(idx: number): boolean {
     const grid = this.grid;
-    if (grid.buildingId[idx] !== NO_BUILDING || grid.structureMask[idx] !== 0) return false;
+    if (grid.buildingId[idx] !== NO_BUILDING) return false;
     return isSolidBlock(grid.blockType[idx] as BlockType);
   }
 }

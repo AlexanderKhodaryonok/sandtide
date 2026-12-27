@@ -71,6 +71,7 @@ export class SquadManager {
 
     const def = getPlayerSquadDef(type);
     const hub = this.buildings.hub;
+    if (hub === null) return { reason: SquadRecruitRejectReason.NotEnoughResources, squad: null };
     for (let r = 0; r < RESOURCE_COUNT; r++) {
       if (hub.getGoodsCount(r as ResourceType) < def.recruitCost[r]) {
         return { reason: SquadRecruitRejectReason.NotEnoughResources, squad: null };

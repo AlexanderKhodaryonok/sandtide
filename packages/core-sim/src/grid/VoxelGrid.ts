@@ -18,8 +18,6 @@ export class VoxelGrid {
   public readonly seaMask: Uint8Array;
   /** Id of the building that occupies the cell (the cell a unit would stand in), NO_BUILDING elsewhere. */
   public readonly buildingId: Int16Array;
-  /** Cells reserved by fixed map objectives (the flag standard): no block, unit or building may enter. */
-  public readonly structureMask: Uint8Array;
 
   constructor() {
     this.totalCells = this.width * this.depth * this.height;
@@ -29,16 +27,6 @@ export class VoxelGrid {
     this.erosionProgress = new Uint8Array(this.totalCells);
     this.seaMask = new Uint8Array(this.width * this.depth);
     this.buildingId = new Int16Array(this.totalCells).fill(NO_BUILDING);
-    this.structureMask = new Uint8Array(this.totalCells);
-  }
-
-  /** Marks a cell as belonging to a fixed objective such as a flag standard. */
-  public reserveCell(x: number, y: number, z: number): void {
-    if (this.isInBounds(x, y, z)) this.structureMask[this.getIndex(x, y, z)] = 1;
-  }
-
-  public isReserved(x: number, y: number, z: number): boolean {
-    return this.isInBounds(x, y, z) && this.structureMask[this.getIndex(x, y, z)] !== 0;
   }
 
   public isInBounds(x: number, y: number, z: number): boolean {
@@ -71,8 +59,6 @@ export class VoxelGrid {
 
   public setBlock(x: number, y: number, z: number, type: BlockType): boolean {
     if (!this.isInBounds(x, y, z)) return false;
-    const cellIdx = this.getIndex(x, y, z);
-    if (this.structureMask[cellIdx] !== 0) return false;
     if (type !== BlockType.Air && this.seaMask[this.getFlatIndex(x, z)] === 1 && y === 0) {
       return false;
     }
@@ -88,7 +74,7 @@ export class VoxelGrid {
     if (this.buildingId[idx] !== NO_BUILDING) return false;
     if (type === BlockType.Air && y + 1 < this.height) {
       const aboveIdx = idx + this.width * this.depth;
-      if (this.buildingId[aboveIdx] !== NO_BUILDING || this.structureMask[aboveIdx] !== 0) return false;
+      if (this.buildingId[aboveIdx] !== NO_BUILDING) return false;
     }
 
     this.blockType[idx] = type;
@@ -117,7 +103,7 @@ export class VoxelGrid {
       const belowIdx = this.getIndex(x, y - 1, z);
       if (!isSolidBlock(this.blockType[belowIdx] as BlockType)) {
         const above = idx + this.width * this.depth;
-        if (above < this.totalCells && (this.buildingId[above] !== NO_BUILDING || this.structureMask[above] !== 0)) {
+        if (above < this.totalCells && this.buildingId[above] !== NO_BUILDING) {
           continue;
         }
         this.blockType[idx] = BlockType.Air;
@@ -142,8 +128,7 @@ export class VoxelGrid {
     if (!isSolidBlock(this.blockType[idx] as BlockType)) return false;
     if (this.buildingId[idx] !== NO_BUILDING) return false;
     const above = idx + this.width * this.depth;
-    if (above < this.totalCells &&
-      (this.buildingId[above] !== NO_BUILDING || this.structureMask[above] !== 0)) {
+    if (above < this.totalCells && this.buildingId[above] !== NO_BUILDING) {
       return false;
     }
     if (this.blockHp[idx] > amount) {
@@ -161,8 +146,7 @@ export class VoxelGrid {
     return (
       this.blockType[idx] === BlockType.Air &&
       this.waterLevel[idx] === 0 &&
-      this.buildingId[idx] === NO_BUILDING &&
-      this.structureMask[idx] === 0
+      this.buildingId[idx] === NO_BUILDING
     );
   }
 
@@ -171,7 +155,6 @@ export class VoxelGrid {
     const idx = this.getIndex(x, y, z);
     if (isSolidBlock(this.blockType[idx] as BlockType)) return false;
     if (this.buildingId[idx] !== NO_BUILDING) return false;
-    if (this.structureMask[idx] !== 0) return false;
     return isSolidBlock(this.blockType[this.getIndex(x, y - 1, z)] as BlockType);
   }
 

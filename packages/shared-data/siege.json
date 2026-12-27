@@ -1,12 +1,5 @@
 {
   "buildPhaseMs": 90000,
-  "flag": {
-    "x": 19,
-    "y": 2,
-    "z": 19,
-    "maxHp": 300,
-    "plateau": { "x": 14, "z": 14, "size": 11, "topY": 1, "block": "WetSand" }
-  },
   "fall": {
     "safeDrop": 1,
     "damageDrop": 2,

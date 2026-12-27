@@ -1,5 +1,4 @@
 import siegeJson from "../../../shared-data/siege.json";
-import { BlockType } from "../grid/BlockType";
 import { EnemySquadType, enemySquadTypeOf } from "./EnemySquadTypes";
 
 export enum SpawnSide {
@@ -7,22 +6,6 @@ export enum SpawnSide {
   East = 1,
   South = 2,
   West = 3
-}
-
-export interface PlateauConfig {
-  readonly x: number;
-  readonly z: number;
-  readonly size: number;
-  readonly topY: number;
-  readonly block: BlockType;
-}
-
-export interface FlagConfig {
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-  readonly maxHp: number;
-  readonly plateau: PlateauConfig;
 }
 
 export interface FallConfig {
@@ -74,7 +57,6 @@ export interface WaveDef {
 
 export interface SiegeConfig {
   readonly buildPhaseMs: number;
-  readonly flag: FlagConfig;
   readonly fall: FallConfig;
   readonly sluiceWave: SluiceWaveConfig;
   readonly falconet: FalconetConfig;
@@ -108,15 +90,6 @@ function spawnSideOf(name: string): SpawnSide {
   return side;
 }
 
-function blockOf(name: string): BlockType {
-  if (!Object.prototype.hasOwnProperty.call(BlockType, name)) {
-    throw new Error(`Unknown block "${name}" in shared-data/siege.json`);
-  }
-  const block = BlockType[name as keyof typeof BlockType];
-  if (typeof block !== "number") throw new Error(`Unknown block "${name}" in shared-data/siege.json`);
-  return block;
-}
-
 const waves: WaveDef[] = [];
 for (const rawWave of siegeJson.waves) {
   if (rawWave.groups.length === 0) throw new Error("Empty wave in shared-data/siege.json");
@@ -142,19 +115,6 @@ if (doubloonCooldownMs % 50 !== 0) {
 /** Shared-data/siege.json, validated once at module load. */
 export const SIEGE_CONFIG: SiegeConfig = {
   buildPhaseMs: positiveInt(siegeJson.buildPhaseMs, "buildPhaseMs"),
-  flag: {
-    x: nonNegativeInt(siegeJson.flag.x, "flag.x"),
-    y: positiveInt(siegeJson.flag.y, "flag.y"),
-    z: nonNegativeInt(siegeJson.flag.z, "flag.z"),
-    maxHp: positiveInt(siegeJson.flag.maxHp, "flag.maxHp"),
-    plateau: {
-      x: nonNegativeInt(siegeJson.flag.plateau.x, "plateau.x"),
-      z: nonNegativeInt(siegeJson.flag.plateau.z, "plateau.z"),
-      size: positiveInt(siegeJson.flag.plateau.size, "plateau.size"),
-      topY: positiveInt(siegeJson.flag.plateau.topY, "plateau.topY"),
-      block: blockOf(siegeJson.flag.plateau.block)
-    }
-  },
   fall: {
     safeDrop: nonNegativeInt(siegeJson.fall.safeDrop, "fall.safeDrop"),
     damageDrop: positiveInt(siegeJson.fall.damageDrop, "fall.damageDrop"),

@@ -8,6 +8,9 @@ import { Carrier } from "./Carrier";
 import { DeliveryEvent } from "./DeliveryEvent";
 import { DeliveryRequest } from "./DeliveryRequest";
 
+/** Most carriers the island can ever field; renderers size their instance buffers by it. */
+export const MAX_CARRIERS: number = unitsConfig.carrier.count;
+
 /**
  * The island's transport: the queue of delivery requests and the carriers that see to
  * them. Every tick the buildings' needs go into the queue, idle carriers take the requests
@@ -17,7 +20,7 @@ import { DeliveryRequest } from "./DeliveryRequest";
  * One carrier load per request.
  */
 export class LogisticsManager {
-  public readonly carriers: readonly Carrier[];
+  public readonly carriers: Carrier[] = [];
 
   private readonly queue: DeliveryRequest[] = [];
   private readonly deliveries: DeliveryEvent[] = [];
@@ -25,17 +28,10 @@ export class LogisticsManager {
 
   constructor(
     private readonly grid: VoxelGrid,
-    pathfinder: Pathfinder,
+    private readonly pathfinder: Pathfinder,
     private readonly buildings: BuildingManager
   ) {
-    const cells = buildings.hub.getAccessCells(grid);
-    const carriers: Carrier[] = [];
-    for (let i = 0; i < unitsConfig.carrier.count && cells.length > 0; i++) {
-      const index = cells[i % cells.length];
-      const spawn: GridPos = { x: grid.getX(index), y: grid.getY(index), z: grid.getZ(index) };
-      carriers.push(new Carrier(grid, pathfinder, spawn, i, buildings));
-    }
-    this.carriers = carriers;
+    this.ensureCarriers();
   }
 
   /** Requests waiting for a carrier. */
@@ -46,6 +42,7 @@ export class LogisticsManager {
   /** Advances the transport by one tick. The list holds this tick's deliveries; it is reused next tick. */
   public step(tickMs: number): readonly DeliveryEvent[] {
     this.deliveries.length = 0;
+    this.ensureCarriers();
     this.collectRequests();
     this.dispatch();
 
@@ -62,8 +59,24 @@ export class LogisticsManager {
    * producers to the warehouse for the leftovers. The reservation in request() keeps the
    * three passes from promising the same goods or room twice.
    */
+  /** Spawns the carrier crew at the warehouse the first time one stands on the island. */
+  public ensureCarriers(): void {
+    if (this.carriers.length > 0) return;
+    const hub = this.buildings.hub;
+    if (hub === null) return;
+    const cells = hub.getAccessCells(this.grid);
+    for (let i = 0; i < MAX_CARRIERS && cells.length > 0; i++) {
+      const index = cells[i % cells.length];
+      const spawn: GridPos = {
+        x: this.grid.getX(index), y: this.grid.getY(index), z: this.grid.getZ(index)
+      };
+      this.carriers.push(new Carrier(this.grid, this.pathfinder, spawn, i, this.buildings));
+    }
+  }
+
   private collectRequests(): void {
     const hub = this.buildings.hub;
+    if (hub === null) return;
 
     // Direct trips first: what one building makes and another consumes goes straight there.
     for (let i = 0; i < this.buildings.count; i++) {

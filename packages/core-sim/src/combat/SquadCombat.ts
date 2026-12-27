@@ -1,14 +1,14 @@
+import { BuildingManager } from "../economy/buildings/BuildingManager";
 import { VoxelGrid } from "../grid/VoxelGrid";
 import {
-  CombatEvent, DamageCause, FlagDamagedEvent, FlagDestroyedEvent, PlayerSquadDestroyedEvent,
-  SquadKnockedBackEvent
+  CombatEvent, DamageCause, PlayerSquadDestroyedEvent, SquadKnockedBackEvent,
+  TownHallDamagedEvent, TownHallDestroyedEvent
 } from "./CombatEvents";
 import {
-  findMeleeEnemy, findRangedTarget, incomingPassPermille, isAtFlag
+  findMeleeEnemy, findRangedTarget, incomingPassPermille, isAtTownHall
 } from "./CombatTargets";
 import { EnemyManager } from "./EnemyManager";
 import { EnemySquad } from "./EnemySquad";
-import { FlagStandard } from "./FlagStandard";
 import { resolveKnockback } from "./Knockback";
 import { PlayerSquad } from "./PlayerSquad";
 import { SiegeConfig } from "./SiegeConfig";
@@ -18,7 +18,7 @@ import { SquadManager } from "./SquadManager";
 import { SquadSide } from "./SiegeTypes";
 
 /**
- * Resolves automatic melee, musket fire, flag attacks and sluice-wave impacts.
+ * Resolves automatic melee, musket fire, town hall attacks and sluice-wave impacts.
  * Damage is charged in whole hit points from continuous DPS; dead squads leave
  * their managers immediately so later attackers in the same tick cannot hit them.
  */
@@ -27,7 +27,7 @@ export class SquadCombat {
     private readonly grid: VoxelGrid,
     private readonly squadManager: SquadManager,
     private readonly enemyManager: EnemyManager,
-    private readonly flag: FlagStandard,
+    private readonly buildings: BuildingManager,
     private readonly config: SiegeConfig
   ) {}
 
@@ -39,8 +39,9 @@ export class SquadCombat {
     return findRangedTarget(enemy, this.squadManager.getAll(), this.grid);
   }
 
-  public enemyAtFlag(enemy: EnemySquad): boolean {
-    return this.flag.isAlive && isAtFlag(enemy, this.flag);
+  public enemyAtTownHall(enemy: EnemySquad): boolean {
+    const townHall = this.buildings.townHall;
+    return townHall !== null && townHall.isAlive && isAtTownHall(enemy, townHall);
   }
 
   /** One 20 Hz combat tick of auto-attacks. */
@@ -76,29 +77,34 @@ export class SquadCombat {
         const pass = incomingPassPermille(target, enemy);
         const damage = enemy.chargeAttack(enemy.stats.damagePerSec, tickMs, pass);
         this.damagePlayer(target, damage, DamageCause.Musket, events);
-      } else if (this.enemyAtFlag(enemy) && enemy.stats.damagePerSec > 0) {
-        this.face(enemy, this.flag.x, this.flag.z);
+      } else if (this.enemyAtTownHall(enemy) && enemy.stats.damagePerSec > 0) {
+        const townHall = this.buildings.townHall;
+        if (townHall === null) continue;
+        const size = townHall.def.size;
+        this.face(enemy, townHall.x + (size - 1) * 0.5, townHall.z + (size - 1) * 0.5);
         const damage = enemy.chargeAttack(enemy.stats.damagePerSec, tickMs);
-        events.push(...this.damageFlag(damage));
+        events.push(...this.damageTownHall(damage));
       }
     }
     return events;
   }
 
-  /** Damages the flag and emits its health/destruction events. */
-  public damageFlag(amount: number): CombatEvent[] {
+  /** Damages the town hall and emits its health/destruction events. */
+  public damageTownHall(amount: number): CombatEvent[] {
     const events: CombatEvent[] = [];
-    const wasAlive = this.flag.isAlive;
-    const dealt = this.flag.takeDamage(amount);
+    const townHall = this.buildings.townHall;
+    if (townHall === null) return events;
+    const wasAlive = townHall.isAlive;
+    const dealt = townHall.takeDamage(amount);
     if (dealt <= 0) return events;
-    const damaged: FlagDamagedEvent = {
-      type: "FLAG_DAMAGED", x: this.flag.x, y: this.flag.y, z: this.flag.z,
-      hp: this.flag.hp, maxHp: this.flag.maxHp
+    const damaged: TownHallDamagedEvent = {
+      type: "TOWN_HALL_DAMAGED", x: townHall.x, y: townHall.y, z: townHall.z,
+      hp: townHall.hp, maxHp: townHall.maxHp
     };
     events.push(damaged);
-    if (wasAlive && !this.flag.isAlive) {
-      const destroyed: FlagDestroyedEvent = {
-        type: "FLAG_DESTROYED", x: this.flag.x, y: this.flag.y, z: this.flag.z
+    if (wasAlive && !townHall.isAlive) {
+      const destroyed: TownHallDestroyedEvent = {
+        type: "TOWN_HALL_DESTROYED", x: townHall.x, y: townHall.y, z: townHall.z
       };
       events.push(destroyed);
     }

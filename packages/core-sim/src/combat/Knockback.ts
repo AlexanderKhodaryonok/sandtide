@@ -17,14 +17,13 @@ export type KnockbackOccupancy = (x: number, y: number, z: number, moving: Squad
 function isBlocked(grid: VoxelGrid, x: number, y: number, z: number): boolean {
   if (!grid.isInBounds(x, y, z)) return true;
   const idx = grid.getIndex(x, y, z);
-  if (grid.structureMask[idx] !== 0) return true;
   if (grid.buildingId[idx] !== NO_BUILDING) return true;
   return isSolidBlock(grid.blockType[idx] as BlockType);
 }
 
 /**
  * Pushes a squad up to `cells` cells along (dx, dz). A ledge may be dropped
- * down, never climbed; solid blocks, buildings, the flag and other squads stop
+ * down, never climbed; solid blocks, buildings and other squads stop
  * the push. Stepping onto a deep-sea column is reported as a lethal landing.
  */
 export function resolveKnockback(

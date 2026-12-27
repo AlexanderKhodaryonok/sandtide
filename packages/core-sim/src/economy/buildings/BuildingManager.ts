@@ -1,4 +1,3 @@
-import economyConfig from "../../../../shared-data/economy.json";
 import { VoxelGrid } from "../../grid/VoxelGrid";
 import { RESOURCE_COUNT, ResourceType, createStartStock } from "../resources/Resources";
 import { Building } from "./Building";
@@ -7,6 +6,7 @@ import { Distillery } from "./Distillery";
 import { FalconetTurret } from "./FalconetTurret";
 import { Quarry } from "./Quarry";
 import { Sawmill } from "./Sawmill";
+import { TownHall } from "./TownHall";
 import { Warehouse } from "./Warehouse";
 
 /** Tells whether a unit (or anything else) stands in the cell. */
@@ -14,28 +14,25 @@ export type CellOccupancy = (x: number, y: number, z: number) => boolean;
 
 /**
  * The buildings standing on the island, by id, and the rules for putting up another
- * one: it needs free cells on solid ground, and the warehouse pays for it. The first
- * building is always the warehouse everything else is carried to and from.
+ * one: it needs free cells on solid ground, and the warehouse pays for it. The island
+ * starts empty; the player places the warehouse and the town hall themselves.
  */
 export class BuildingManager {
   private readonly buildings: Building[] = [];
   private readonly byId: Map<number, Building> = new Map<number, Building>();
-  private readonly hubBuilding: Warehouse;
+  private hubBuilding: Warehouse | null = null;
+  private townHallBuilding: TownHall | null = null;
 
-  constructor(private readonly grid: VoxelGrid) {
-    const start = economyConfig.startWarehouse;
-    this.hubBuilding = new Warehouse(0, start.x, start.y, start.z);
-    this.register(this.hubBuilding);
+  constructor(private readonly grid: VoxelGrid) {}
 
-    const stock = createStartStock();
-    for (let r = 0; r < stock.length; r++) {
-      this.hubBuilding.receiveGoods(r as ResourceType, stock[r]);
-    }
+  /** The warehouse every delivery starts or ends at, or null until the player builds one. */
+  public get hub(): Warehouse | null {
+    return this.hubBuilding;
   }
 
-  /** The warehouse every delivery starts or ends at. */
-  public get hub(): Warehouse {
-    return this.hubBuilding;
+  /** The town hall, siege objective, or null until the player builds one. */
+  public get townHall(): TownHall | null {
+    return this.townHallBuilding;
   }
 
   public get count(): number {
@@ -52,9 +49,9 @@ export class BuildingManager {
     return building;
   }
 
-  /** Units of the resource in the warehouse: the player's stock. */
+  /** Units of the resource in the warehouse: the player's stock, zero until one is built. */
   public getStock(resource: ResourceType): number {
-    return this.hubBuilding.getGoodsCount(resource);
+    return this.hubBuilding === null ? 0 : this.hubBuilding.getGoodsCount(resource);
   }
 
   /**
@@ -70,6 +67,8 @@ export class BuildingManager {
   ): BuildRejectReason {
     const def = getBuildingDef(type);
     const grid = this.grid;
+    if (!def.buildable) return BuildRejectReason.NotBuildable;
+    if (def.unique && this.hasType(type)) return BuildRejectReason.AlreadyBuilt;
     if (x < 0 || z < 0 || y < 1 || x + def.size > grid.width || z + def.size > grid.depth || y + 1 >= grid.height) {
       return BuildRejectReason.OutOfBounds;
     }
@@ -85,7 +84,11 @@ export class BuildingManager {
     }
 
     for (let r = 0; r < RESOURCE_COUNT; r++) {
-      if (this.hubBuilding.getGoodsCount(r as ResourceType) < def.cost[r]) return BuildRejectReason.NotEnoughResources;
+      const cost = def.cost[r];
+      if (cost === 0) continue;
+      if (this.hubBuilding === null || this.hubBuilding.getGoodsCount(r as ResourceType) < cost) {
+        return BuildRejectReason.NotEnoughResources;
+      }
     }
 
     if (isCellOccupied !== undefined) {
@@ -103,11 +106,23 @@ export class BuildingManager {
     if (this.canPlace(type, x, y, z) !== BuildRejectReason.None) return null;
 
     const def = getBuildingDef(type);
-    for (let r = 0; r < RESOURCE_COUNT; r++) {
-      this.hubBuilding.takeGoods(r as ResourceType, def.cost[r]);
+    const hub = this.hubBuilding;
+    if (hub !== null) {
+      for (let r = 0; r < RESOURCE_COUNT; r++) {
+        if (def.cost[r] > 0) hub.takeGoods(r as ResourceType, def.cost[r]);
+      }
     }
     const building = this.create(type, this.buildings.length, x, y, z);
     this.register(building);
+    if (building instanceof Warehouse) {
+      this.hubBuilding = building;
+      const stock = createStartStock();
+      for (let r = 0; r < stock.length; r++) {
+        building.receiveGoods(r as ResourceType, stock[r]);
+      }
+    } else if (building instanceof TownHall) {
+      this.townHallBuilding = building;
+    }
     return building;
   }
 
@@ -115,6 +130,13 @@ export class BuildingManager {
     for (let i = 0; i < this.buildings.length; i++) {
       this.buildings[i].step();
     }
+  }
+
+  private hasType(type: BuildingType): boolean {
+    for (let i = 0; i < this.buildings.length; i++) {
+      if (this.buildings[i].type === type) return true;
+    }
+    return false;
   }
 
   private create(type: BuildingType, id: number, x: number, y: number, z: number): Building {
@@ -129,6 +151,8 @@ export class BuildingManager {
         return new Quarry(id, x, y, z);
       case BuildingType.FalconetTurret:
         return new FalconetTurret(id, x, y, z);
+      case BuildingType.TownHall:
+        return new TownHall(id, x, y, z);
     }
   }
 

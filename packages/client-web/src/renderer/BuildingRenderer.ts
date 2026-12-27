@@ -5,6 +5,7 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 /** Body colour and height (in cells) per building type; the footprint comes from the economy config. */
 const STYLES: Record<number, { color: number; height: number }> = {
   [BuildingType.Warehouse]: { color: 0x0f766e, height: 1.5 },
+  [BuildingType.TownHall]: { color: 0xe8d5a8, height: 1.5 },
   [BuildingType.Sawmill]: { color: 0x15803d, height: 1.25 },
   [BuildingType.Distillery]: { color: 0x9333ea, height: 1.7 },
   [BuildingType.Quarry]: { color: 0x475569, height: 1.1 },
@@ -104,7 +105,7 @@ export class BuildingRenderer {
   /** Puts a block on every new building and sets the gauges to how full the buffers are now. */
   public sync(buildings: readonly Building[]): void {
     for (const building of buildings) {
-      if (building.type === BuildingType.FalconetTurret) continue;
+      if (building.type === BuildingType.FalconetTurret || building.type === BuildingType.TownHall) continue;
       let gauges = this.gauges.get(building.id);
       if (!gauges) {
         gauges = this.add(building);

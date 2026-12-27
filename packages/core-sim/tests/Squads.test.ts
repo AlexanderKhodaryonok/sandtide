@@ -16,6 +16,11 @@ import {
   SquadType
 } from "../src";
 
+function placeWarehouse(sim: SimulationEngine): void {
+  sim.executeCommand({ type: "BUILD", building: BuildingType.Warehouse, x: 34, y: 1, z: 46 });
+  sim.drainEvents();
+}
+
 function recruit(sim: SimulationEngine, type: SquadType): PlayerSquad | null {
   const before = sim.squadManager.count;
   sim.executeCommand({ type: "RECRUIT_SQUAD", squadType: type });
@@ -74,6 +79,7 @@ describe("player squad config", () => {
 describe("recruiting player squads", () => {
   it("hires both types at the warehouse, pays their cost and starts with full HP", () => {
     const sim = new SimulationEngine();
+    placeWarehouse(sim);
     const shields = recruit(sim, SquadType.Shieldbearers);
     expect(shields).not.toBeNull();
     if (shields === null) return;
@@ -104,6 +110,7 @@ describe("recruiting player squads", () => {
 
   it("refuses a third squad and leaves the stock untouched", () => {
     const sim = new SimulationEngine();
+    placeWarehouse(sim);
     recruit(sim, SquadType.Shieldbearers);
     recruit(sim, SquadType.Sappers);
     const planks = sim.buildings.getStock(ResourceType.Planks);
@@ -122,7 +129,11 @@ describe("recruiting player squads", () => {
 
   it("refuses a hire when the warehouse cannot pay", () => {
     const sim = new SimulationEngine();
-    expect(sim.buildings.hub.takeGoods(ResourceType.Rum, 10)).toBe(true);
+    placeWarehouse(sim);
+    const hub = sim.buildings.hub;
+    expect(hub).not.toBeNull();
+    if (hub === null) return;
+    expect(hub.takeGoods(ResourceType.Rum, 10)).toBe(true);
 
     sim.executeCommand({ type: "RECRUIT_SQUAD", squadType: SquadType.Shieldbearers });
     expect(sim.squadManager.count).toBe(0);
@@ -136,6 +147,7 @@ describe("recruiting player squads", () => {
 
   it("does not let a building be placed over a squad", () => {
     const sim = new SimulationEngine();
+    placeWarehouse(sim);
     const squad = recruit(sim, SquadType.Shieldbearers);
     expect(squad).not.toBeNull();
     if (squad === null) return;
@@ -167,6 +179,7 @@ describe("player squad movement", () => {
 
   it("walks a shieldbearer squad one cell in ten 50 ms combat ticks", () => {
     const sim = new SimulationEngine();
+    placeWarehouse(sim);
     const squad = recruit(sim, SquadType.Shieldbearers);
     expect(squad).not.toBeNull();
     if (squad === null) return;
@@ -191,6 +204,7 @@ describe("player squad movement", () => {
 
   it("walks a sapper squad at its own faster pace", () => {
     const sim = new SimulationEngine();
+    placeWarehouse(sim);
     const squad = recruit(sim, SquadType.Sappers);
     expect(squad).not.toBeNull();
     if (squad === null) return;
@@ -211,6 +225,7 @@ describe("player squad movement", () => {
 
   it("turns in place on an order for its own cell", () => {
     const sim = new SimulationEngine();
+    placeWarehouse(sim);
     const squad = recruit(sim, SquadType.Shieldbearers);
     expect(squad).not.toBeNull();
     if (squad === null) return;
@@ -223,6 +238,7 @@ describe("player squad movement", () => {
 
   it("refuses an unreachable cell atomically, keeping position and facing", () => {
     const sim = new SimulationEngine();
+    placeWarehouse(sim);
     const squad = recruit(sim, SquadType.Shieldbearers);
     expect(squad).not.toBeNull();
     if (squad === null) return;
@@ -264,6 +280,7 @@ describe("player squad movement", () => {
 
   it("lets Walker reject a bad order before PlayerSquad changes facing", () => {
     const sim = new SimulationEngine();
+    placeWarehouse(sim);
     const squad = recruit(sim, SquadType.Sappers);
     expect(squad).not.toBeNull();
     if (squad === null) return;
@@ -275,6 +292,7 @@ describe("player squad movement", () => {
 
   it("takes a different route when a block appears on the planned one", () => {
     const sim = new SimulationEngine();
+    placeWarehouse(sim);
     const squad = recruit(sim, SquadType.Shieldbearers);
     expect(squad).not.toBeNull();
     if (squad === null) return;

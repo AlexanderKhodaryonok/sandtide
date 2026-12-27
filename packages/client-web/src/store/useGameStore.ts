@@ -1,7 +1,7 @@
 import {
   BlockType,
   BuildingType,
-  createStartStock,
+  getBuildingDef,
   SIEGE_CONFIG,
   SiegeOutcome,
   SiegePhase,
@@ -28,8 +28,8 @@ export interface SiegeHud {
   readonly waveNumber: number;
   readonly waveCount: number;
   readonly phaseTimeLeftMs: number;
-  readonly flagHp: number;
-  readonly flagMaxHp: number;
+  readonly townHallHp: number;
+  readonly townHallMaxHp: number;
   readonly enemyCount: number;
 }
 
@@ -45,7 +45,11 @@ interface GameState {
   stock: number[];
   /** Carriers working the island. */
   carriers: number;
-  /** Siege phase, wave, timer, flag and enemy status. */
+  /** Whether the player has already placed the main warehouse. */
+  hasWarehouse: boolean;
+  /** Whether the player has already placed the town hall. */
+  hasTownHall: boolean;
+  /** Siege phase, wave, timer, town hall and enemy status. */
   siege: SiegeHud;
   sluiceTriggerCounter: number;
   /** Trigger-link mode: click a doubloon, then the sluice it should open. */
@@ -54,7 +58,7 @@ interface GameState {
   setSelectedBuilding: (b: BuildingType | null) => void;
   selectSquad: (id: number | null) => void;
   syncSquads: (squads: SquadHud[]) => void;
-  setEconomy: (stock: number[], carriers: number) => void;
+  setEconomy: (stock: number[], carriers: number, hasWarehouse: boolean, hasTownHall: boolean) => void;
   syncSiege: (siege: SiegeHud) => void;
   triggerSluices: () => void;
   setLinkMode: (on: boolean) => void;
@@ -62,14 +66,16 @@ interface GameState {
   resetGame: () => void;
 }
 
+const TOWN_HALL_MAX_HP = getBuildingDef(BuildingType.TownHall).maxHp;
+
 const INITIAL_SIEGE: SiegeHud = {
   phase: SiegePhase.Build,
   outcome: SiegeOutcome.Ongoing,
   waveNumber: 1,
   waveCount: SIEGE_CONFIG.waves.length,
   phaseTimeLeftMs: SIEGE_CONFIG.buildPhaseMs,
-  flagHp: SIEGE_CONFIG.flag.maxHp,
-  flagMaxHp: SIEGE_CONFIG.flag.maxHp,
+  townHallHp: 0,
+  townHallMaxHp: TOWN_HALL_MAX_HP,
   enemyCount: 0
 };
 
@@ -78,8 +84,10 @@ export const useGameStore = create<GameState>((set) => ({
   selectedBuilding: null,
   selectedSquadId: null,
   squads: [],
-  stock: Array.from(createStartStock()),
+  stock: [0, 0, 0],
   carriers: 0,
+  hasWarehouse: false,
+  hasTownHall: false,
   siege: INITIAL_SIEGE,
   sluiceTriggerCounter: 0,
   linkMode: false,
@@ -105,7 +113,8 @@ export const useGameStore = create<GameState>((set) => ({
           ? s.selectedSquadId
           : null
     })),
-  setEconomy: (stock, carriers) => set({ stock, carriers }),
+  setEconomy: (stock, carriers, hasWarehouse, hasTownHall) =>
+    set({ stock, carriers, hasWarehouse, hasTownHall }),
   syncSiege: (siege) => set({ siege }),
   triggerSluices: () => set((s) => ({ sluiceTriggerCounter: s.sluiceTriggerCounter + 1 })),
   setLinkMode: (linkMode) =>
@@ -120,8 +129,10 @@ export const useGameStore = create<GameState>((set) => ({
       selectedBuilding: null,
       selectedSquadId: null,
       squads: [],
-      stock: Array.from(createStartStock()),
+      stock: [0, 0, 0],
       carriers: 0,
+      hasWarehouse: false,
+      hasTownHall: false,
       siege: INITIAL_SIEGE,
       sluiceTriggerCounter: 0,
       linkMode: false

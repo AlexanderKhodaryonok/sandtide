@@ -26,7 +26,9 @@ const TOOLS: { label: string; type: BlockType; note?: string }[] = [
   { label: "Дублон", type: BlockType.Doubloon, note: `${DOUBLOON_COST} досок` }
 ];
 
-const BUILDINGS: { label: string; type: BuildingType }[] = [
+const BUILDINGS: { label: string; type: BuildingType; note?: string }[] = [
+  { label: "Склад", type: BuildingType.Warehouse, note: "главный склад" },
+  { label: "Ратуша", type: BuildingType.TownHall, note: "цель обороны" },
   { label: "Лесопилка", type: BuildingType.Sawmill },
   { label: "Винокурня", type: BuildingType.Distillery },
   { label: "Каменоломня", type: BuildingType.Quarry },
@@ -158,17 +160,28 @@ function formatTimer(ms: number): string {
   return `${minutes}:${seconds}`;
 }
 
-function SiegeBanner({ siege, onStartAssault }: { siege: SiegeHud; onStartAssault: () => void }) {
+function SiegeBanner({
+  siege, hasWarehouse, hasTownHall, onStartAssault
+}: {
+  siege: SiegeHud;
+  hasWarehouse: boolean;
+  hasTownHall: boolean;
+  onStartAssault: () => void;
+}) {
   const ended = siege.outcome !== SiegeOutcome.Ongoing;
   const isBuild = siege.phase === SiegePhase.Build;
   const headline = ended
     ? siege.outcome === SiegeOutcome.Victory
       ? "Победа! Все волны отбиты"
-      : "Поражение: штандарт пал"
-    : isBuild
-      ? `Волна ${siege.waveNumber}/${siege.waveCount} — подготовка: ${formatTimer(siege.phaseTimeLeftMs)}`
-      : `Волна ${siege.waveNumber}/${siege.waveCount}: Идет бой`;
-  const flagShare = siege.flagMaxHp > 0 ? Math.max(0, Math.min(1, siege.flagHp / siege.flagMaxHp)) : 0;
+      : "Поражение: ратуша разрушена"
+    : !hasTownHall
+      ? hasWarehouse ? "Постройте Ратушу" : "Разместите Склад и Ратушу"
+      : isBuild
+        ? `Волна ${siege.waveNumber}/${siege.waveCount} — подготовка: ${formatTimer(siege.phaseTimeLeftMs)}`
+        : `Волна ${siege.waveNumber}/${siege.waveCount}: Идет бой`;
+  const townHallShare = siege.townHallMaxHp > 0
+    ? Math.max(0, Math.min(1, siege.townHallHp / siege.townHallMaxHp))
+    : 0;
 
   return (
     <div style={{
@@ -184,20 +197,24 @@ function SiegeBanner({ siege, onStartAssault }: { siege: SiegeHud; onStartAssaul
       {!ended && isBuild && (
         <button
           onClick={onStartAssault}
+          disabled={!hasTownHall}
+          title={hasTownHall ? undefined : "Сначала постройте Ратушу"}
           style={{
-            padding: "6px 14px", borderRadius: 6, border: "none", cursor: "pointer",
-            background: "#f59e0b", color: "#0f172a", fontWeight: 800, fontSize: 13
+            padding: "6px 14px", borderRadius: 6, border: "none",
+            cursor: hasTownHall ? "pointer" : "default",
+            background: "#f59e0b", color: "#0f172a", fontWeight: 800, fontSize: 13,
+            opacity: hasTownHall ? 1 : 0.45
           }}
         >
           Начать штурм сейчас
         </button>
       )}
       <div style={{ width: "100%", display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "#cbd5e1" }}>
-        <span>Штандарт {siege.flagHp}/{siege.flagMaxHp}</span>
+        <span>Ратуша {siege.townHallHp}/{siege.townHallMaxHp}</span>
         <div style={{ flex: 1, height: 5, borderRadius: 3, background: "rgba(148, 163, 184, 0.35)", overflow: "hidden" }}>
           <div style={{
-            width: `${flagShare * 100}%`, height: "100%",
-            background: flagShare > 0.35 ? "#4ade80" : "#f87171"
+            width: `${townHallShare * 100}%`, height: "100%",
+            background: townHallShare > 0.35 ? "#4ade80" : "#f87171"
           }} />
         </div>
         {!isBuild && !ended && <span>Враги: {siege.enemyCount}</span>}
@@ -212,9 +229,9 @@ export function App() {
   // Bumped on restart: recreates the simulation and the 3D scene from scratch.
   const [runId, setRunId] = useState(0);
   const {
-    selectedBlock, selectedBuilding, selectedSquadId, squads, stock, carriers, siege, sluiceTriggerCounter,
-    linkMode, setSelectedBlock, setSelectedBuilding, selectSquad, syncSquads, setEconomy, syncSiege,
-    triggerSluices, setLinkMode, resetGame
+    selectedBlock, selectedBuilding, selectedSquadId, squads, stock, carriers, hasWarehouse, hasTownHall,
+    siege, sluiceTriggerCounter, linkMode, setSelectedBlock, setSelectedBuilding, selectSquad, syncSquads,
+    setEconomy, syncSiege, triggerSluices, setLinkMode, resetGame
   } = useGameStore();
 
   useEffect(() => {
@@ -234,7 +251,12 @@ export function App() {
     );
 
     const syncHud = (): void => {
-      setEconomy(RESOURCES.map((r) => sim.buildings.getStock(r.type)), sim.logistics.carriers.length);
+      setEconomy(
+        RESOURCES.map((r) => sim.buildings.getStock(r.type)),
+        sim.logistics.carriers.length,
+        sim.buildings.hub !== null,
+        sim.buildings.townHall !== null
+      );
       syncSquads(sim.squadManager.getAll().map((squad) => ({
         id: squad.id,
         type: squad.type,
@@ -250,8 +272,8 @@ export function App() {
         waveNumber: sim.siege.waveNumber,
         waveCount: sim.siege.waveCount,
         phaseTimeLeftMs: sim.siege.phaseTimeLeftMs,
-        flagHp: sim.flag.hp,
-        flagMaxHp: sim.flag.maxHp,
+        townHallHp: sim.townHall?.hp ?? 0,
+        townHallMaxHp: sim.townHall?.maxHp ?? getBuildingDef(BuildingType.TownHall).maxHp,
         enemyCount: sim.enemyManager.count
       });
     };
@@ -260,6 +282,8 @@ export function App() {
     let lastHud = 0;
     let rafId = 0;
     const loop = (now: number): void => {
+      // Schedule the next frame first: a single bad frame must never stop the game loop for good.
+      rafId = requestAnimationFrame(loop);
       const realDelta = now - last;
       last = now;
       sim.update(realDelta * scene.getSimulationTimeScale());
@@ -268,7 +292,6 @@ export function App() {
         syncHud();
       }
       scene.syncAndRender();
-      rafId = requestAnimationFrame(loop);
     };
     rafId = requestAnimationFrame(loop);
 
@@ -278,6 +301,16 @@ export function App() {
       simRef.current = null;
     };
   }, [runId]);
+
+  // A unique building leaves the hand as soon as its placed copy stands on the island.
+  useEffect(() => {
+    if (
+      (selectedBuilding === BuildingType.Warehouse && hasWarehouse) ||
+      (selectedBuilding === BuildingType.TownHall && hasTownHall)
+    ) {
+      setSelectedBuilding(null);
+    }
+  }, [selectedBuilding, hasWarehouse, hasTownHall, setSelectedBuilding]);
 
   // Linking belongs to the build phase: leave the mode as soon as the assault starts or the siege ends.
   const canLink = siege.phase === SiegePhase.Build && siege.outcome === SiegeOutcome.Ongoing;
@@ -359,16 +392,21 @@ export function App() {
         <div style={toolbarStyle}>
           {BUILDINGS.map((b) => {
             const cost = getBuildingDef(b.type).cost[ResourceType.Planks];
-            const affordable = (stock[ResourceType.Planks] ?? 0) >= cost;
+            const alreadyBuilt =
+              (b.type === BuildingType.Warehouse && hasWarehouse) ||
+              (b.type === BuildingType.TownHall && hasTownHall);
+            const affordable = !alreadyBuilt && (stock[ResourceType.Planks] ?? 0) >= cost;
+            const note = cost > 0 ? `${cost} досок` : b.note ?? "бесплатно";
             return (
               <button
                 key={b.type}
                 disabled={!affordable}
+                title={alreadyBuilt ? "Уже построено" : undefined}
                 onClick={() => setSelectedBuilding(selectedBuilding === b.type ? null : b.type)}
                 style={buttonStyle(selectedBuilding === b.type, !affordable)}
               >
                 <span>{b.label}</span>
-                <small style={{ fontWeight: 400, opacity: 0.8 }}>{cost} досок</small>
+                <small style={{ fontWeight: 400, opacity: 0.8 }}>{note}</small>
               </button>
             );
           })}
@@ -396,7 +434,12 @@ export function App() {
         </div>
         </div>
         <div style={bannerSlotStyle}>
-          <SiegeBanner siege={siege} onStartAssault={startAssault} />
+          <SiegeBanner
+            siege={siege}
+            hasWarehouse={hasWarehouse}
+            hasTownHall={hasTownHall}
+            onStartAssault={startAssault}
+          />
           {linkMode && (
             <div style={{
               padding: "7px 14px", borderRadius: 12, textAlign: "center",

@@ -3,6 +3,7 @@ import {
   BuildRejectReason,
   BuildingType,
   GridPos,
+  MAX_CARRIERS,
   SiegeOutcome,
   SiegePhase,
   SimulationEngine,
@@ -17,8 +18,8 @@ import { CarrierRenderer, readWalkerPosition } from "./CarrierRenderer";
 import { DualGridBuilder } from "./DualGridBuilder";
 import { EnemyRenderer } from "./EnemyRenderer";
 import { FalconetRenderer } from "./FalconetRenderer";
-import { FlagRenderer } from "./FlagRenderer";
 import { SquadAimPreview, SquadRenderer } from "./SquadRenderer";
+import { TownHallRenderer } from "./TownHallRenderer";
 import { DraftLink, TrapRenderer } from "./TrapRenderer";
 
 // The test carrier: a capsule ~0.4 cells wide standing on the floor of its cell.
@@ -63,7 +64,7 @@ export class VoxelScene {
   private readonly carrierRenderer: CarrierRenderer;
   private readonly squadRenderer: SquadRenderer;
   private readonly enemyRenderer: EnemyRenderer;
-  private readonly flagRenderer: FlagRenderer;
+  private readonly townHallRenderer: TownHallRenderer;
   private readonly cannonWarningRenderer: CannonWarningRenderer;
   private readonly trapRenderer: TrapRenderer;
   private readonly raycaster = new THREE.Raycaster();
@@ -168,10 +169,11 @@ export class VoxelScene {
     this.scene.add(this.oceanPlane, this.terrainGroup, this.waterMesh, this.unitMesh, this.goalMarker);
     this.buildingRenderer = new BuildingRenderer(this.scene);
     this.falconetRenderer = new FalconetRenderer(this.scene);
-    this.carrierRenderer = new CarrierRenderer(this.scene, sim.logistics.carriers.length);
+    // Carriers spawn only once the warehouse is placed: size the buffers for the full crew up front.
+    this.carrierRenderer = new CarrierRenderer(this.scene, MAX_CARRIERS);
     this.squadRenderer = new SquadRenderer(this.scene);
     this.enemyRenderer = new EnemyRenderer(this.scene);
-    this.flagRenderer = new FlagRenderer(this.scene);
+    this.townHallRenderer = new TownHallRenderer(this.scene);
     this.cannonWarningRenderer = new CannonWarningRenderer(this.scene);
     this.trapRenderer = new TrapRenderer(this.scene);
 
@@ -722,7 +724,7 @@ export class VoxelScene {
       this.getAimPreview()
     );
     this.enemyRenderer.sync(this.sim.enemyManager.getAll(), this.sim.combatTick, this.sim.combatTickProgress);
-    this.flagRenderer.sync(this.sim.flag);
+    this.townHallRenderer.sync(this.sim.townHall);
     this.cannonWarningRenderer.sync(this.sim.artillery.getPendingShots());
     this.trapRenderer.sync(
       this.sim.grid,

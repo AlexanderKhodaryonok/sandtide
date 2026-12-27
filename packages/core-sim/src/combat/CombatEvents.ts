@@ -72,8 +72,8 @@ export interface PlayerSquadDestroyedEvent {
   readonly cause: DamageCause;
 }
 
-export interface FlagDamagedEvent {
-  readonly type: "FLAG_DAMAGED";
+export interface TownHallDamagedEvent {
+  readonly type: "TOWN_HALL_DAMAGED";
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -81,8 +81,8 @@ export interface FlagDamagedEvent {
   readonly maxHp: number;
 }
 
-export interface FlagDestroyedEvent {
-  readonly type: "FLAG_DESTROYED";
+export interface TownHallDestroyedEvent {
+  readonly type: "TOWN_HALL_DESTROYED";
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -115,7 +115,7 @@ export interface BombExplodedEvent {
   readonly y: number;
   readonly z: number;
   readonly radius: number;
-  readonly hitFlag: boolean;
+  readonly hitTownHall: boolean;
 }
 
 export interface SquadKnockedBackEvent {
@@ -163,8 +163,8 @@ export type CombatEvent =
   | EnemySpawnedEvent
   | EnemyDestroyedEvent
   | PlayerSquadDestroyedEvent
-  | FlagDamagedEvent
-  | FlagDestroyedEvent
+  | TownHallDamagedEvent
+  | TownHallDestroyedEvent
   | FalconetFiredEvent
   | CannonImpactEvent
   | BombExplodedEvent

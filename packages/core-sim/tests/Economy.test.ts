@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import economyConfig from "../../shared-data/economy.json";
 import {
   BlockType, BuildRejectReason, BuildingType, Distillery, FalconetTurret, Quarry, RESOURCE_COUNT,
-  ResourceType, Sawmill, SimulationEngine, VoxelGrid, Warehouse, getBuildingDef
+  ResourceType, Sawmill, SimulationEngine, TownHall, VoxelGrid, Warehouse, getBuildingDef
 } from "../src";
 
-const START = economyConfig.startWarehouse;
+const START = { x: 34, y: 1, z: 46 };
 
 function steps(subject: { step(): void }, count: number): void {
   for (let i = 0; i < count; i++) subject.step();
@@ -58,6 +58,7 @@ describe("economy config", () => {
     const quarry = getBuildingDef(BuildingType.Quarry);
     const falconet = getBuildingDef(BuildingType.FalconetTurret);
     const warehouse = getBuildingDef(BuildingType.Warehouse);
+    const townHall = getBuildingDef(BuildingType.TownHall);
 
     expect(sawmill.size).toBe(2);
     expect(sawmill.cost[ResourceType.Planks]).toBe(6);
@@ -82,6 +83,14 @@ describe("economy config", () => {
     expect([falconet.cycleTicks, falconet.inputStorage, falconet.outputStorage]).toEqual([30, 5, 0]);
 
     expect([warehouse.size, warehouse.inputStorage, warehouse.outputStorage]).toEqual([2, 0, 100]);
+
+    expect(townHall.size).toBe(3);
+    expect(townHall.maxHp).toBe(300);
+    expect(townHall.buildable).toBe(true);
+    expect(townHall.unique).toBe(true);
+    expect(Array.from(townHall.inputs)).toEqual([0, 0, 0]);
+    expect(Array.from(townHall.outputs)).toEqual([0, 0, 0]);
+    expect(warehouse.unique).toBe(true);
   });
 });
 
@@ -188,12 +197,35 @@ describe("buildings", () => {
 });
 
 describe("SimulationEngine buildings", () => {
-  it("starts with the warehouse on dry land, holding the starting stock", () => {
+  it("starts as an empty island with no warehouse, town hall, stock or carriers", () => {
     const sim = new SimulationEngine();
-    const hub = sim.buildings.hub;
 
-    expect(sim.buildings.count).toBe(1);
+    expect(sim.buildings.count).toBe(0);
+    expect(sim.buildings.hub).toBeNull();
+    expect(sim.townHall).toBeNull();
+    expect(sim.logistics.carriers.length).toBe(0);
+    expect([
+      sim.buildings.getStock(ResourceType.Planks),
+      sim.buildings.getStock(ResourceType.Rum),
+      sim.buildings.getStock(ResourceType.Cannonballs)
+    ]).toEqual([0, 0, 0]);
+    // Flat island: no plateau, every land cell stands at Y = 1.
+    expect(sim.grid.isStandable(19, 1, 19)).toBe(true);
+    expect(sim.grid.isStandable(19, 2, 19)).toBe(false);
+    expect(sim.grid.blockType[sim.grid.getIndex(19, 1, 19)]).toBe(BlockType.Air);
+  });
+
+  it("lets the player place the main warehouse, granting the starting stock and carriers", () => {
+    const sim = new SimulationEngine();
+    build(sim, BuildingType.Warehouse, START.x, START.y, START.z);
+
+    expect(sim.drainEvents()).toEqual([
+      { type: "BUILDING_PLACED", building: BuildingType.Warehouse, x: START.x, y: START.y, z: START.z }
+    ]);
+    const hub = sim.buildings.hub;
     expect(hub).toBeInstanceOf(Warehouse);
+    if (hub === null) return;
+    expect(hub.id).toBe(0);
     expect([hub.x, hub.y, hub.z]).toEqual([START.x, START.y, START.z]);
     expect(buildingIdsAt(sim.grid, footprint(START.x, START.y, START.z))).toEqual([0, 0, 0, 0]);
     for (const [x, y, z] of footprint(START.x, START.y, START.z)) {
@@ -201,16 +233,42 @@ describe("SimulationEngine buildings", () => {
       expect(sim.grid.isStandable(x, y + 1, z)).toBe(false);
     }
     expect(hub.getAccessCells(sim.grid).length).toBeGreaterThan(0);
+    expect(sim.logistics.carriers.length).toBe(3);
     expect([
       sim.buildings.getStock(ResourceType.Planks),
       sim.buildings.getStock(ResourceType.Rum),
       sim.buildings.getStock(ResourceType.Cannonballs)
     ]).toEqual([25, 10, 10]);
     expect(sim.canBuild(BuildingType.Sawmill, START.x, START.y, START.z)).toBe(BuildRejectReason.Obstructed);
+    expect(rejected(sim, BuildingType.Warehouse, 37, 1, 46)).toBe(BuildRejectReason.AlreadyBuilt);
+  });
+
+  it("lets the player place the town hall as a unique 3×3 building on flat ground", () => {
+    const sim = new SimulationEngine();
+    build(sim, BuildingType.TownHall, 18, 1, 18);
+    expect(sim.drainEvents()).toEqual([
+      { type: "BUILDING_PLACED", building: BuildingType.TownHall, x: 18, y: 1, z: 18 }
+    ]);
+
+    const hall = sim.townHall;
+    expect(hall).toBeInstanceOf(TownHall);
+    if (hall === null) return;
+    expect(hall.id).toBe(0);
+    expect([hall.x, hall.y, hall.z, hall.hp, hall.maxHp]).toEqual([18, 1, 18, 300, 300]);
+    for (let dz = 0; dz < 3; dz++) {
+      for (let dx = 0; dx < 3; dx++) {
+        expect(sim.grid.buildingId[sim.grid.getIndex(18 + dx, 1, 18 + dz)]).toBe(hall.id);
+        expect(sim.grid.buildingId[sim.grid.getIndex(18 + dx, 2, 18 + dz)]).toBe(hall.id);
+        expect(sim.grid.isStandable(18 + dx, 1, 18 + dz)).toBe(false);
+      }
+    }
+    expect(rejected(sim, BuildingType.TownHall, 25, 1, 18)).toBe(BuildRejectReason.AlreadyBuilt);
   });
 
   it("puts a sawmill beside the warehouse and charges the warehouse for it", () => {
     const sim = new SimulationEngine();
+    build(sim, BuildingType.Warehouse, START.x, START.y, START.z);
+    sim.drainEvents();
     build(sim, BuildingType.Sawmill, 37, 1, 46);
 
     expect(sim.drainEvents()).toEqual([{ type: "BUILDING_PLACED", building: BuildingType.Sawmill, x: 37, y: 1, z: 46 }]);
@@ -224,21 +282,25 @@ describe("SimulationEngine buildings", () => {
 
   it("refuses what does not fit, says why, and charges nothing", () => {
     const sim = new SimulationEngine();
+    build(sim, BuildingType.Warehouse, START.x, START.y, START.z);
+    sim.drainEvents();
 
     expect(rejected(sim, BuildingType.Sawmill, 67, 1, 12)).toBe(BuildRejectReason.OutOfBounds);
     expect(rejected(sim, BuildingType.Sawmill, 10, 1, 67)).toBe(BuildRejectReason.OutOfBounds);
     expect(rejected(sim, BuildingType.Sawmill, 2, 1, 12)).toBe(BuildRejectReason.NoGround); // open sea
-    expect(rejected(sim, BuildingType.Sawmill, 15, 1, 15)).toBe(BuildRejectReason.Obstructed); // the flag plateau
-    expect(rejected(sim, BuildingType.Sawmill, 24, 2, 17)).toBe(BuildRejectReason.NoGround); // half on the plateau top
+    expect(rejected(sim, BuildingType.Sawmill, 24, 2, 17)).toBe(BuildRejectReason.NoGround); // floating above ground
     expect(rejected(sim, BuildingType.Sawmill, START.x, START.y, START.z)).toBe(BuildRejectReason.Obstructed);
     expect(rejected(sim, BuildingType.Sawmill, sim.testUnit.x, 1, sim.testUnit.z)).toBe(BuildRejectReason.UnitInWay);
     expect(rejected(sim, BuildingType.Sawmill, 32, 1, 44)).toBe(BuildRejectReason.UnitInWay); // a carrier
+    expect(rejected(sim, BuildingType.Warehouse, 37, 1, 46)).toBe(BuildRejectReason.AlreadyBuilt);
     expect(sim.buildings.count).toBe(1);
     expect(sim.buildings.getStock(ResourceType.Planks)).toBe(25);
   });
 
   it("refuses a building the warehouse cannot pay for", () => {
     const sim = new SimulationEngine();
+    build(sim, BuildingType.Warehouse, START.x, START.y, START.z);
+    sim.drainEvents();
 
     build(sim, BuildingType.Quarry, 37, 1, 46);
     build(sim, BuildingType.Distillery, 30, 1, 46);
@@ -252,6 +314,7 @@ describe("SimulationEngine buildings", () => {
 
   it("keeps blocks and water out of a building, and its ground under it", () => {
     const sim = new SimulationEngine();
+    build(sim, BuildingType.Warehouse, START.x, START.y, START.z);
     build(sim, BuildingType.Sawmill, 37, 1, 46);
     sim.drainEvents();
     const grid = sim.grid;
@@ -282,6 +345,8 @@ describe("SimulationEngine buildings", () => {
   it("does not let the ground under a building collapse when it is dug out from below", () => {
     const sim = new SimulationEngine();
     const grid = sim.grid;
+    build(sim, BuildingType.Warehouse, START.x, START.y, START.z);
+    sim.drainEvents();
     // A 2×2 platform one block above the sand, with a sawmill on top of it.
     for (const [x, z] of [[36, 49], [37, 49], [36, 50], [37, 50]]) {
       expect(grid.setBlock(x, 1, z, BlockType.WetSand)).toBe(true);

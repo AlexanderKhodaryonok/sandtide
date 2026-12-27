@@ -122,13 +122,13 @@ export class BlockEditor {
     return drained;
   }
 
-  /** A block holding a building or a fixed objective stays put. */
-  private protectsBlock(idx: number, y: number): boolean {
+  /** A block holding up a building stays put. */
+  private protectsBlock(idx: number, _y: number): boolean {
     const grid = this.grid;
     if (grid.buildingId[idx] !== NO_BUILDING) return true;
     const above = idx + grid.width * grid.depth;
     if (above >= grid.totalCells) return false;
-    return grid.buildingId[above] !== NO_BUILDING || grid.structureMask[above] !== 0;
+    return grid.buildingId[above] !== NO_BUILDING;
   }
 
   private snapshotColumn(x: number, z: number): Uint8Array {

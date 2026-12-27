@@ -37,21 +37,25 @@ export class CarrierRenderer {
   private readonly dummy = new THREE.Object3D();
   private readonly color = new THREE.Color();
   private lastTick = -1;
+  private activeCount = 0;
 
-  constructor(scene: THREE.Scene, count: number) {
+  constructor(scene: THREE.Scene, capacity: number) {
     this.bodies = new THREE.InstancedMesh(
       new THREE.CapsuleGeometry(CARRIER_RADIUS, CARRIER_BODY_HEIGHT, 6, 16),
       new THREE.MeshStandardMaterial({ color: CARRIER_COLOR, roughness: 0.5 }),
-      count
+      capacity
     );
     this.bodies.castShadow = true;
+    // No carrier exists until the warehouse is placed: draw nothing until one does.
+    this.bodies.count = 0;
     this.crates = new THREE.InstancedMesh(
       new THREE.BoxGeometry(CRATE_SIZE, CRATE_SIZE, CRATE_SIZE),
       new THREE.MeshStandardMaterial({ color: NO_COLOR, roughness: 0.6 }),
-      count
+      capacity
     );
     this.crates.castShadow = true;
-    for (let i = 0; i < count; i++) {
+    this.crates.count = 0;
+    for (let i = 0; i < capacity; i++) {
       this.frames.push({ from: new THREE.Vector3(), to: new THREE.Vector3() });
     }
     scene.add(this.bodies, this.crates);
@@ -59,9 +63,24 @@ export class CarrierRenderer {
 
   /** progress is how far the current tick has come, 0..1. */
   public sync(carriers: readonly Carrier[], tick: number, progress: number): void {
+    // Never index past the preallocated instance buffers, whatever the simulation hands over.
+    const count = Math.min(carriers.length, this.frames.length);
+    this.bodies.count = count;
+    this.crates.count = count;
+
+    // Carriers spawn between ticks: start their first frame where they stand, not at the origin.
+    if (count > this.activeCount) {
+      for (let i = this.activeCount; i < count; i++) {
+        const frame = this.frames[i];
+        readWalkerPosition(carriers[i], CARRIER_RADIUS, CARRIER_BODY_HEIGHT, frame.to);
+        frame.from.copy(frame.to);
+      }
+    }
+    this.activeCount = count;
+
     if (tick !== this.lastTick) {
       this.lastTick = tick;
-      for (let i = 0; i < carriers.length; i++) {
+      for (let i = 0; i < count; i++) {
         const frame = this.frames[i];
         frame.from.copy(frame.to);
         readWalkerPosition(carriers[i], CARRIER_RADIUS, CARRIER_BODY_HEIGHT, frame.to);
@@ -70,7 +89,7 @@ export class CarrierRenderer {
       }
     }
 
-    for (let i = 0; i < carriers.length; i++) {
+    for (let i = 0; i < count; i++) {
       const frame = this.frames[i];
       this.position.lerpVectors(frame.from, frame.to, progress);
 

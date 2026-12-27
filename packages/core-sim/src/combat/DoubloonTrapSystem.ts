@@ -75,7 +75,7 @@ export class DoubloonTrapSystem {
     const idx = grid.getIndex(x, y, z);
     if (this.getAt(x, y, z) !== null) return TrapRejectReason.Occupied;
     if (grid.blockType[idx] !== BlockType.Air) return TrapRejectReason.Occupied;
-    if (grid.buildingId[idx] !== NO_BUILDING || grid.structureMask[idx] !== 0) return TrapRejectReason.Occupied;
+    if (grid.buildingId[idx] !== NO_BUILDING) return TrapRejectReason.Occupied;
     if (!grid.hasSolidBlock(x, y - 1, z)) return TrapRejectReason.NoGround;
     if (this.isCellOccupied(x, y, z)) return TrapRejectReason.Occupied;
     if (this.buildings.getStock(ResourceType.Planks) < this.config.costPlanks) {
@@ -92,7 +92,8 @@ export class DoubloonTrapSystem {
       return [rejected];
     }
     const cost = this.config.costPlanks;
-    if (cost > 0) this.buildings.hub.takeGoods(ResourceType.Planks, cost);
+    const hub = this.buildings.hub;
+    if (cost > 0 && hub !== null) hub.takeGoods(ResourceType.Planks, cost);
     this.grid.setBlock(x, y, z, BlockType.Doubloon);
     this.traps.push(new DoubloonTrap(x, y, z, this.grid.getIndex(x, y, z)));
     const placed: DoubloonPlacedEvent = { type: "DOUBLOON_PLACED", x, y, z, costPlanks: cost };
@@ -105,7 +106,8 @@ export class DoubloonTrapSystem {
     if (trap === null) return false;
     this.traps.splice(this.traps.indexOf(trap), 1);
     const refund = Math.floor(this.config.costPlanks / 2);
-    if (refund > 0) this.buildings.hub.returnGoods(ResourceType.Planks, refund);
+    const hub = this.buildings.hub;
+    if (refund > 0 && hub !== null) hub.returnGoods(ResourceType.Planks, refund);
     return true;
   }
 

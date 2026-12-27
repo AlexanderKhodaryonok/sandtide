@@ -2,6 +2,7 @@ import gridConfig from "../../shared-data/grid.json";
 import unitsConfig from "../../shared-data/units.json";
 import { BuildRejectReason, BuildingType } from "./economy/buildings/BuildingDef";
 import { BuildingManager } from "./economy/buildings/BuildingManager";
+import { TownHall } from "./economy/buildings/TownHall";
 import { DeliveryEvent } from "./economy/logistics/DeliveryEvent";
 import { LogisticsManager } from "./economy/logistics/LogisticsManager";
 import { SquadEvent, SquadMoveRejectReason } from "./combat/SquadEvents";
@@ -12,7 +13,6 @@ import { CombatEvent } from "./combat/CombatEvents";
 import { DoubloonTrapSystem } from "./combat/DoubloonTrapSystem";
 import { EnemyAI } from "./combat/EnemyAI";
 import { EnemyManager } from "./combat/EnemyManager";
-import { FlagStandard } from "./combat/FlagStandard";
 import { SIEGE_CONFIG } from "./combat/SiegeConfig";
 import { SiegeDirector } from "./combat/SiegeDirector";
 import { SquadCombat } from "./combat/SquadCombat";
@@ -62,7 +62,6 @@ export class SimulationEngine {
   public readonly logistics: LogisticsManager;
   public readonly squadManager: SquadManager;
   public readonly testUnit: TestUnit;
-  public readonly flag: FlagStandard;
   public readonly blockEditor: BlockEditor;
   public readonly enemyManager: EnemyManager;
   public readonly doubloons: DoubloonTrapSystem;
@@ -86,13 +85,12 @@ export class SimulationEngine {
     this.water = new WaterSystem(this.grid);
     this.initOrganicIsland();
     this.pathfinder = new Pathfinder(this.grid);
+    const siege = SIEGE_CONFIG;
     this.buildings = new BuildingManager(this.grid);
     this.logistics = new LogisticsManager(this.grid, this.pathfinder, this.buildings);
     this.squadManager = new SquadManager(this.grid, this.pathfinder, this.buildings);
     this.testUnit = new TestUnit(this.grid, this.pathfinder, unitsConfig.testUnitSpawn);
 
-    const siege = SIEGE_CONFIG;
-    this.flag = new FlagStandard(siege.flag.x, siege.flag.y, siege.flag.z, siege.flag.maxHp);
     this.blockEditor = new BlockEditor(this.grid);
     this.enemyManager = new EnemyManager(
       this.grid, this.pathfinder, siege, (x, y, z) => this.isUnitInCell(x, y, z)
@@ -102,15 +100,20 @@ export class SimulationEngine {
       (x, y, z) => this.isUnitInCell(x, y, z)
     );
     this.squadCombat = new SquadCombat(
-      this.grid, this.squadManager, this.enemyManager, this.flag, siege
+      this.grid, this.squadManager, this.enemyManager, this.buildings, siege
     );
     this.enemyAI = new EnemyAI(
-      this.grid, this.pathfinder, this.enemyManager, this.squadManager, this.flag, siege,
+      this.grid, this.pathfinder, this.enemyManager, this.squadManager, this.buildings, siege,
       this.blockEditor, this.squadCombat
     );
     this.artillery = new ArtillerySystem(this.buildings, this.grid, this.enemyManager, siege);
     this.waves = new WaveSystem(this.grid, this.blockEditor, this.squadCombat, siege);
-    this.siege = new SiegeDirector(this.flag, this.enemyManager, siege);
+    this.siege = new SiegeDirector(this.buildings, this.enemyManager, siege);
+  }
+
+  /** The town hall the player has built, or null on the still-empty island. */
+  public get townHall(): TownHall | null {
+    return this.buildings.townHall;
   }
 
   private initOrganicIsland(): void {
@@ -137,15 +140,6 @@ export class SimulationEngine {
         }
       }
     }
-
-    // Raised plateau for the Pirate Flag Standard: units stand at Y = topY + 1.
-    const plateau = SIEGE_CONFIG.flag.plateau;
-    for (let dz = 0; dz < plateau.size; dz++) {
-      for (let dx = 0; dx < plateau.size; dx++) {
-        this.grid.setBlock(plateau.x + dx, plateau.topY, plateau.z + dz, plateau.block);
-      }
-    }
-    this.grid.reserveCell(SIEGE_CONFIG.flag.x, SIEGE_CONFIG.flag.y, SIEGE_CONFIG.flag.z);
   }
 
   public executeCommand(cmd: SimCommand): void {
@@ -306,11 +300,13 @@ export class SimulationEngine {
   /** Credits the wave-clear reward to the warehouse for every cleared wave. */
   private grantWaveRewards(events: readonly CombatEvent[]): void {
     const reward = SIEGE_CONFIG.waveClearReward;
+    const hub = this.buildings.hub;
+    if (hub === null) return;
     for (let i = 0; i < events.length; i++) {
       const event = events[i];
       if (event.type !== "WAVE_CLEARED") continue;
-      this.buildings.hub.returnGoods(ResourceType.Planks, reward.planks);
-      this.buildings.hub.returnGoods(ResourceType.Rum, reward.rum);
+      hub.returnGoods(ResourceType.Planks, reward.planks);
+      hub.returnGoods(ResourceType.Rum, reward.rum);
       this.events.push({
         type: "WAVE_REWARD_GRANTED",
         waveNumber: event.waveNumber,
@@ -357,6 +353,7 @@ export class SimulationEngine {
     const reason = this.canBuild(type, x, y, z);
     const building = reason === BuildRejectReason.None ? this.buildings.place(type, x, y, z) : null;
     if (building !== null) {
+      this.logistics.ensureCarriers();
       this.events.push({ type: "BUILDING_PLACED", building: type, x, y, z });
     } else {
       this.events.push({ type: "BUILD_REJECTED", building: type, x, y, z, reason });

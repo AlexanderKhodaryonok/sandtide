@@ -7,7 +7,7 @@ import { SquadFacing } from "./SquadTypes";
 
 export enum EnemyGoalKind {
   None = 0,
-  Flag = 1,
+  TownHall = 1,
   Wall = 2
 }
 

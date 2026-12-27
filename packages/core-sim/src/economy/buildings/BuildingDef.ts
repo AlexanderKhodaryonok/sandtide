@@ -6,7 +6,8 @@ export enum BuildingType {
   Sawmill = 1,
   Distillery = 2,
   Quarry = 3,
-  FalconetTurret = 4
+  FalconetTurret = 4,
+  TownHall = 5
 }
 
 /** Why a building cannot be put where the player asked for it. None when it can. */
@@ -21,7 +22,11 @@ export enum BuildRejectReason {
   /** A unit stands in the footprint. */
   UnitInWay = 4,
   /** The warehouse holds less than the building costs. */
-  NotEnoughResources = 5
+  NotEnoughResources = 5,
+  /** This building type is part of the island and cannot be put up by the player. */
+  NotBuildable = 6,
+  /** A unique building of this type already stands on the island. */
+  AlreadyBuilt = 7
 }
 
 /** A row of the "buildings" table in shared-data/economy.json. */
@@ -34,6 +39,9 @@ interface BuildingJson {
   readonly outputStorage?: number;
   readonly inputs?: AmountsJson;
   readonly outputs?: AmountsJson;
+  readonly maxHp?: number;
+  readonly buildable?: boolean;
+  readonly unique?: boolean;
 }
 
 /** The type of a building by its JSON name; throws on a name that names no type. */
@@ -72,7 +80,13 @@ export class BuildingDef {
     public readonly inputStorage: number,
     /** Units the output buffer (a warehouse's storage) holds. */
     public readonly outputStorage: number,
-    public readonly cycleTicks: number
+    public readonly cycleTicks: number,
+    /** Hit points of an attackable building; 0 for the ones that cannot be destroyed. */
+    public readonly maxHp: number,
+    /** Whether the player may put this type up with the build command. */
+    public readonly buildable: boolean,
+    /** Only one building of this type may stand on the island at a time. */
+    public readonly unique: boolean
   ) {}
 
   /** The resource the building takes in for its cycles, -1 when it takes none. */
@@ -98,12 +112,27 @@ const rows: Readonly<Record<string, BuildingJson>> = economyConfig.buildings;
 function readDef(name: string, row: BuildingJson): BuildingDef {
   const size = readCount(row.size, `size of ${name}`);
   if (size < 1) throw new Error(`Size of ${name} in shared-data/economy.json must be at least 1`);
+  const maxHp = readCount(row.maxHp ?? 0, `maxHp of ${name}`);
+  if (row.maxHp !== undefined && maxHp < 1) {
+    throw new Error(`maxHp of ${name} in shared-data/economy.json must be at least 1`);
+  }
+  const buildable = row.buildable ?? true;
+  if (typeof buildable !== "boolean") {
+    throw new Error(`Bad buildable of ${name} in shared-data/economy.json: ${String(buildable)}`);
+  }
+  const unique = row.unique ?? false;
+  if (typeof unique !== "boolean") {
+    throw new Error(`Bad unique of ${name} in shared-data/economy.json: ${String(unique)}`);
+  }
   const def = new BuildingDef(
     buildingTypeOf(name),
     size,
     readCount(row.inputStorage ?? 0, `inputStorage of ${name}`),
     readCount(row.storage ?? row.outputStorage ?? 0, `outputStorage of ${name}`),
-    readCount(row.cycleTicks ?? 0, `cycleTicks of ${name}`)
+    readCount(row.cycleTicks ?? 0, `cycleTicks of ${name}`),
+    maxHp,
+    buildable,
+    unique
   );
   copyAmounts(def.cost, row.cost ?? {});
   copyAmounts(def.inputs, row.inputs ?? {});
