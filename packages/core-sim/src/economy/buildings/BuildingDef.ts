@@ -26,7 +26,22 @@ export enum BuildRejectReason {
   /** This building type is part of the island and cannot be put up by the player. */
   NotBuildable = 6,
   /** A unique building of this type already stands on the island. */
-  AlreadyBuilt = 7
+  AlreadyBuilt = 7,
+  /** The fixed entrance, its spur or lantern has no clear walkable ground. */
+  AccessBlocked = 8
+}
+
+export enum BuildingAccessSide {
+  South = 0,
+  East = 1,
+  North = 2,
+  West = 3
+}
+
+interface AccessJson {
+  readonly side: string;
+  readonly offset?: number;
+  readonly spur?: number;
 }
 
 /** A row of the "buildings" table in shared-data/economy.json. */
@@ -42,6 +57,7 @@ interface BuildingJson {
   readonly maxHp?: number;
   readonly buildable?: boolean;
   readonly unique?: boolean;
+  readonly access?: AccessJson;
 }
 
 /** The type of a building by its JSON name; throws on a name that names no type. */
@@ -86,7 +102,13 @@ export class BuildingDef {
     /** Whether the player may put this type up with the build command. */
     public readonly buildable: boolean,
     /** Only one building of this type may stand on the island at a time. */
-    public readonly unique: boolean
+    public readonly unique: boolean,
+    /** Side of the footprint holding the fixed door. */
+    public readonly accessSide: BuildingAccessSide,
+    /** Door offset along the wall in cells, positive toward increasing axis. */
+    public readonly accessOffset: number,
+    /** Distance from the outer wall to the lantern in cells. */
+    public readonly accessSpur: number
   ) {}
 
   /** The resource the building takes in for its cycles, -1 when it takes none. */
@@ -109,6 +131,30 @@ function firstAmount(amounts: Uint8Array): number {
 
 const rows: Readonly<Record<string, BuildingJson>> = economyConfig.buildings;
 
+function readSide(value: string, name: string): BuildingAccessSide {
+  if (value === "south") return BuildingAccessSide.South;
+  if (value === "east") return BuildingAccessSide.East;
+  if (value === "north") return BuildingAccessSide.North;
+  if (value === "west") return BuildingAccessSide.West;
+  throw new Error(`Unknown access side "${value}" of ${name}`);
+}
+
+function readAccess(name: string, access: AccessJson | undefined, size: number): {
+  side: BuildingAccessSide; offset: number; spur: number;
+} {
+  if (access === undefined) throw new Error(`Missing access of ${name} in shared-data/economy.json`);
+  const side = readSide(access.side, name);
+  const offset = access.offset ?? 0;
+  const spur = access.spur ?? 0.9;
+  if (typeof offset !== "number" || !Number.isFinite(offset) || Math.abs(offset) > size / 2) {
+    throw new Error(`Bad access offset of ${name}`);
+  }
+  if (typeof spur !== "number" || !Number.isFinite(spur) || spur <= 0.4) {
+    throw new Error(`Bad access spur of ${name}`);
+  }
+  return { side, offset, spur };
+}
+
 function readDef(name: string, row: BuildingJson): BuildingDef {
   const size = readCount(row.size, `size of ${name}`);
   if (size < 1) throw new Error(`Size of ${name} in shared-data/economy.json must be at least 1`);
@@ -124,6 +170,7 @@ function readDef(name: string, row: BuildingJson): BuildingDef {
   if (typeof unique !== "boolean") {
     throw new Error(`Bad unique of ${name} in shared-data/economy.json: ${String(unique)}`);
   }
+  const access = readAccess(name, row.access, size);
   const def = new BuildingDef(
     buildingTypeOf(name),
     size,
@@ -132,7 +179,10 @@ function readDef(name: string, row: BuildingJson): BuildingDef {
     readCount(row.cycleTicks ?? 0, `cycleTicks of ${name}`),
     maxHp,
     buildable,
-    unique
+    unique,
+    access.side,
+    access.offset,
+    access.spur
   );
   copyAmounts(def.cost, row.cost ?? {});
   copyAmounts(def.inputs, row.inputs ?? {});

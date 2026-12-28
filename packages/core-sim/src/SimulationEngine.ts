@@ -22,6 +22,10 @@ import { BlockDamageCause, BlockEditor, GridBlockEvent } from "./grid/BlockEdito
 import { BlockType } from "./grid/BlockType";
 import { IslandGenerator } from "./grid/IslandGenerator";
 import { Pathfinder } from "./grid/Pathfinder";
+import { RoadGraph } from "./grid/RoadGraph";
+import { applyRoadPlan, revalidateRoads } from "./grid/RoadGraphOps";
+import { RoadPlanner } from "./grid/RoadPlanner";
+import { RoadPlan, RoadPoint } from "./grid/RoadTypes";
 import { VoxelGrid } from "./grid/VoxelGrid";
 import { SeededRandom } from "./math/SeededRandom";
 import { TestUnit } from "./units/TestUnit";
@@ -31,7 +35,8 @@ import { WaveSystem } from "./water/WaveSystem";
 
 export type SimCommand =
   | { type: "PLACE_BLOCK"; x: number; y: number; z: number; block: BlockType }
-  | { type: "SET_TRAIL"; x: number; y: number; z: number; on: boolean }
+  | { type: "BUILD_ROAD"; fromX: number; fromZ: number; toX: number; toZ: number }
+  | { type: "REMOVE_ROAD"; edgeId: number }
   | { type: "BUILD"; building: BuildingType; x: number; y: number; z: number }
   | { type: "TOGGLE_SLUICES" }
   | { type: "START_ASSAULT" }
@@ -61,6 +66,7 @@ export class SimulationEngine {
   public readonly water: WaterSystem;
   public readonly rng: SeededRandom;
   public readonly buildings: BuildingManager;
+  public readonly roads: RoadGraph;
   public readonly logistics: LogisticsManager;
   public readonly squadManager: SquadManager;
   public readonly testUnit: TestUnit;
@@ -74,6 +80,8 @@ export class SimulationEngine {
   public readonly siege: SiegeDirector;
 
   private readonly pathfinder: Pathfinder;
+  private readonly roadPlanner: RoadPlanner;
+  private lastRoadObstacleVersion = -1;
   private events: SimEvent[] = [];
   private tickCount = 0;
   private accumulatorMs = 0;
@@ -88,8 +96,10 @@ export class SimulationEngine {
     this.initOrganicIsland();
     this.pathfinder = new Pathfinder(this.grid);
     const siege = SIEGE_CONFIG;
+    this.roads = new RoadGraph();
+    this.roadPlanner = new RoadPlanner();
     this.buildings = new BuildingManager(this.grid);
-    this.logistics = new LogisticsManager(this.grid, this.pathfinder, this.buildings);
+    this.logistics = new LogisticsManager(this.buildings, this.roads);
     this.squadManager = new SquadManager(this.grid, this.pathfinder, this.buildings);
     this.testUnit = new TestUnit(this.grid, this.pathfinder, unitsConfig.testUnitSpawn);
 
@@ -122,10 +132,18 @@ export class SimulationEngine {
     IslandGenerator.generate(this.grid, this.rng);
   }
 
+  /** Plans a road without mutating the graph; used for the drag preview. */
+  public planRoad(fromX: number, fromZ: number, toX: number, toZ: number): RoadPlan {
+    const from: RoadPoint = { x: fromX, z: fromZ };
+    const to: RoadPoint = { x: toX, z: toZ };
+    return this.roadPlanner.plan(this.grid, this.roads, from, to);
+  }
+
   public executeCommand(cmd: SimCommand): void {
     if (cmd.type === "PLACE_BLOCK") {
       if (cmd.block === BlockType.Doubloon) {
         this.pushEvents(this.doubloons.place(cmd.x, cmd.y, cmd.z));
+        this.syncRoads();
         return;
       }
       // Replacing or digging out a plate removes its trigger and refunds half its cost.
@@ -137,8 +155,13 @@ export class SimulationEngine {
       if (placed && previous === BlockType.SluiceClosed && cmd.block === BlockType.SluiceOpen) {
         this.openSluiceAt(cmd.x, cmd.y, cmd.z);
       }
-    } else if (cmd.type === "SET_TRAIL") {
-      this.grid.setTrail(cmd.x, cmd.y, cmd.z, cmd.on);
+    } else if (cmd.type === "BUILD_ROAD") {
+      const plan = this.roadPlanner.plan(
+        this.grid, this.roads, { x: cmd.fromX, z: cmd.fromZ }, { x: cmd.toX, z: cmd.toZ }
+      );
+      applyRoadPlan(this.roads, plan);
+    } else if (cmd.type === "REMOVE_ROAD") {
+      this.roads.removePublicEdge(cmd.edgeId);
     } else if (cmd.type === "BUILD") {
       this.build(cmd.building, cmd.x, cmd.y, cmd.z);
     } else if (cmd.type === "TOGGLE_SLUICES") {
@@ -151,6 +174,7 @@ export class SimulationEngine {
         }
       }
       this.grid.touchTerrain();
+      this.grid.touchObstacles();
     } else if (cmd.type === "START_ASSAULT") {
       this.pushEvents(this.siege.startAssault());
     } else if (cmd.type === "MOVE_TEST_UNIT") {
@@ -164,6 +188,14 @@ export class SimulationEngine {
         this.doubloons.link(cmd.x, cmd.y, cmd.z, cmd.sluiceX, cmd.sluiceY, cmd.sluiceZ)
       );
     }
+    this.syncRoads();
+  }
+
+  /** Re-checks road corridors only after something that can block them changed. */
+  private syncRoads(): void {
+    if (this.grid.obstacleVersion === this.lastRoadObstacleVersion) return;
+    this.lastRoadObstacleVersion = this.grid.obstacleVersion;
+    revalidateRoads(this.roads, this.grid);
   }
 
   private openSluiceAt(x: number, y: number, z: number): void {
@@ -237,9 +269,11 @@ export class SimulationEngine {
       this.water.step();
       this.pushEvents(this.waves.step());
       this.flushBlockEvents();
+      this.syncRoads();
     }
     this.stepEconomy();
     this.stepTestUnit();
+    this.syncRoads();
   }
 
   private stepCombat(): void {
@@ -265,6 +299,7 @@ export class SimulationEngine {
       this.stepDoubloons();
     }
     this.flushBlockEvents();
+    this.syncRoads();
   }
 
   /** Ticks the doubloon fuses and cooldowns; a fired plate opens its linked sluice into a wave. */
@@ -313,7 +348,8 @@ export class SimulationEngine {
   private isUnitInCell(x: number, y: number, z: number): boolean {
     if (this.walkerInCell(this.testUnit, x, y, z)) return true;
     for (let i = 0; i < this.logistics.carriers.length; i++) {
-      if (this.walkerInCell(this.logistics.carriers[i], x, y, z)) return true;
+      const carrier = this.logistics.carriers[i];
+      if (carrier.cellX === x && carrier.cellZ === z) return true;
     }
     const squads = this.squadManager.getAll();
     for (let i = 0; i < squads.length; i++) {
@@ -337,6 +373,8 @@ export class SimulationEngine {
     const reason = this.canBuild(type, x, y, z);
     const building = reason === BuildRejectReason.None ? this.buildings.place(type, x, y, z) : null;
     if (building !== null) {
+      this.roads.attachBuilding(building.id, building.getDoorPoint(), building.getLanternPoint());
+      this.syncRoads();
       this.logistics.ensureCarriers();
       this.events.push({ type: "BUILDING_PLACED", building: type, x, y, z });
     } else {

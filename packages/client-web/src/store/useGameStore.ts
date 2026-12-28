@@ -53,12 +53,12 @@ interface GameState {
   sluiceTriggerCounter: number;
   /** Trigger-link mode: click a doubloon, then the sluice it should open. */
   linkMode: boolean;
-  /** Trail brush in hand: LMB paints a sand trail, RMB erases it. */
-  trailTool: boolean;
+  /** Road tool in hand: LMB drags a vector road, RMB removes the nearest public edge. */
+  roadTool: boolean;
   setSelectedBlock: (b: BlockType) => void;
   setSelectedBuilding: (b: BuildingType | null) => void;
   selectSquad: (id: number | null) => void;
-  setTrailTool: (on: boolean) => void;
+  setRoadTool: (on: boolean) => void;
   syncSquads: (squads: SquadHud[]) => void;
   setEconomy: (stock: number[], carriers: number, hasWarehouse: boolean, hasTownHall: boolean) => void;
   syncSiege: (siege: SiegeHud) => void;
@@ -92,31 +92,31 @@ export const useGameStore = create<GameState>((set) => ({
   siege: INITIAL_SIEGE,
   sluiceTriggerCounter: 0,
   linkMode: false,
-  trailTool: false,
+  roadTool: false,
   setSelectedBlock: (selectedBlock) =>
     set({
-      selectedBlock, selectedBuilding: null, selectedSquadId: null, linkMode: false, trailTool: false
+      selectedBlock, selectedBuilding: null, selectedSquadId: null, linkMode: false, roadTool: false
     }),
   setSelectedBuilding: (selectedBuilding) =>
     set((s) => ({
       selectedBuilding,
-      trailTool: false,
+      roadTool: false,
       linkMode: selectedBuilding !== null ? false : s.linkMode,
       selectedSquadId: selectedBuilding !== null ? null : s.selectedSquadId
     })),
   selectSquad: (selectedSquadId) =>
     set((s) => ({
       selectedSquadId,
-      trailTool: selectedSquadId !== null ? false : s.trailTool,
+      roadTool: selectedSquadId !== null ? false : s.roadTool,
       selectedBuilding: selectedSquadId !== null ? null : s.selectedBuilding,
       linkMode: selectedSquadId !== null ? false : s.linkMode
     })),
-  setTrailTool: (trailTool) =>
+  setRoadTool: (roadTool) =>
     set((s) => ({
-      trailTool,
-      selectedBuilding: trailTool ? null : s.selectedBuilding,
-      selectedSquadId: trailTool ? null : s.selectedSquadId,
-      linkMode: trailTool ? false : s.linkMode
+      roadTool,
+      selectedBuilding: roadTool ? null : s.selectedBuilding,
+      selectedSquadId: roadTool ? null : s.selectedSquadId,
+      linkMode: roadTool ? false : s.linkMode
     })),
   syncSquads: (squads) =>
     set((s) => ({
@@ -133,7 +133,7 @@ export const useGameStore = create<GameState>((set) => ({
   setLinkMode: (linkMode) =>
     set((s) => ({
       linkMode,
-      trailTool: linkMode ? false : s.trailTool,
+      roadTool: linkMode ? false : s.roadTool,
       selectedBuilding: linkMode ? null : s.selectedBuilding,
       selectedSquadId: linkMode ? null : s.selectedSquadId
     })),
@@ -150,6 +150,6 @@ export const useGameStore = create<GameState>((set) => ({
       siege: INITIAL_SIEGE,
       sluiceTriggerCounter: 0,
       linkMode: false,
-      trailTool: false
+      roadTool: false
     })
 }));

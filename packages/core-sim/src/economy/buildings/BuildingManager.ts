@@ -3,6 +3,7 @@ import { PropType } from "../../grid/PropType";
 import { VoxelGrid } from "../../grid/VoxelGrid";
 import { RESOURCE_COUNT, ResourceType, createStartStock } from "../resources/Resources";
 import { Building } from "./Building";
+import { isAccessClear } from "./BuildingAccess";
 import { BuildRejectReason, BuildingType, getBuildingDef } from "./BuildingDef";
 import { Distillery } from "./Distillery";
 import { FalconetTurret } from "./FalconetTurret";
@@ -87,6 +88,8 @@ export class BuildingManager {
         if (!grid.isCellVacant(cx, y, cz) || !grid.isCellVacant(cx, y + 1, cz)) return BuildRejectReason.Obstructed;
       }
     }
+
+    if (!isAccessClear(grid, def, x, y, z)) return BuildRejectReason.AccessBlocked;
 
     for (let r = 0; r < RESOURCE_COUNT; r++) {
       const cost = def.cost[r];
@@ -175,10 +178,10 @@ export class BuildingManager {
             this.grid.clearProp(cx, cy, cz);
           }
           this.grid.buildingId[this.grid.getIndex(cx, cy, cz)] = building.id;
-          this.grid.clearTrailAt(cx, cy, cz);
         }
       }
     }
+    this.grid.touchObstacles();
     this.buildings.push(building);
     this.byId.set(building.id, building);
   }

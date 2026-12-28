@@ -128,7 +128,7 @@ export class WaterSystem {
 
     waterLevel.set(this.nextWater);
     this.updateHighestWaterY();
-    if (this.grid.trailCount > 0) this.grid.clearSubmergedTrails();
+    this.grid.touchObstacles();
     this.processErosion();
   }
 

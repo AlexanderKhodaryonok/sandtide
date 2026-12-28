@@ -10,16 +10,6 @@ export interface GridPos {
   readonly z: number;
 }
 
-/** How a route treats sand trails. Normal walkers ignore them; carriers use RequireTrail. */
-export enum PathMode {
-  /** Any walkable cell costs the same as before trails existed. */
-  Any = 0,
-  /** Trails are cheaper, but the search may cut across sand when that is shorter. */
-  PreferTrail = 1,
-  /** Only cells carrying a usable trail are entered (the starting cell is exempt). */
-  RequireTrail = 2
-}
-
 // Neighbours are always tried in this order: 4 horizontal directions, each on the
 // same level, then one level up (climb), then one level down (descend).
 const DIR_X: readonly number[] = [1, -1, 0, 0];
@@ -44,9 +34,7 @@ export class Pathfinder {
 
   constructor(private readonly grid: VoxelGrid) {
     const cfg = pathfindingConfig;
-    this.minStepCost = Math.min(
-      cfg.walkStepCost, cfg.climbStepCost, cfg.trailWalkStepCost, cfg.trailClimbStepCost
-    );
+    this.minStepCost = Math.min(cfg.walkStepCost, cfg.climbStepCost);
     this.gScore = new Int32Array(grid.totalCells);
     this.cameFrom = new Int32Array(grid.totalCells);
     this.gStamp = new Uint16Array(grid.totalCells);
@@ -55,15 +43,12 @@ export class Pathfinder {
   }
 
   /** Cell indices from start to goal inclusive, or null when there is no route. */
-  public findPath(start: GridPos, goal: GridPos, mode: PathMode = PathMode.Any): Int32Array | null {
+  public findPath(start: GridPos, goal: GridPos): Int32Array | null {
     if (!this.grid.isStandable(start.x, start.y, start.z)) return null;
     if (!this.grid.isStandable(goal.x, goal.y, goal.z)) return null;
     if (this.grid.hasBlockingProp(start.x, start.y, start.z)) return null;
     if (this.grid.hasBlockingProp(goal.x, goal.y, goal.z)) return null;
-
-    if (mode === PathMode.RequireTrail) return this.search(start, goal, true, true);
-    if (mode === PathMode.PreferTrail) return this.search(start, goal, false, true);
-    return this.search(start, goal, false, false);
+    return this.search(start, goal);
   }
 
   /**
@@ -93,9 +78,7 @@ export class Pathfinder {
     return -1;
   }
 
-  private search(
-    start: GridPos, goal: GridPos, trailOnly: boolean, useTrailCost: boolean
-  ): Int32Array | null {
+  private search(start: GridPos, goal: GridPos): Int32Array | null {
     this.searchGeneration++;
     if (this.searchGeneration > 0xffff) {
       this.searchGeneration = 1;
@@ -118,14 +101,12 @@ export class Pathfinder {
       if (this.closedStamp[current] === generation) continue;
       if (current === goalIdx) return this.reconstruct(goalIdx);
       this.closedStamp[current] = generation;
-      this.expand(current, goal, trailOnly, useTrailCost, generation);
+      this.expand(current, goal, generation);
     }
     return null;
   }
 
-  private expand(
-    current: number, goal: GridPos, trailOnly: boolean, useTrailCost: boolean, generation: number
-  ): void {
+  private expand(current: number, goal: GridPos, generation: number): void {
     const grid = this.grid;
     const x = grid.getX(current);
     const y = grid.getY(current);
@@ -149,15 +130,8 @@ export class Pathfinder {
         const nIdx = grid.getIndex(nx, ny, nz);
         // Trees and boulders occupy the cell they stand in: walkers must route around them.
         if (isBlockingProp(grid.propType[nIdx] as PropType)) continue;
-        const onTrail = grid.isTrailIndex(nIdx);
-        if (trailOnly && !onTrail) continue;
 
-        let stepCost: number;
-        if (useTrailCost && onTrail) {
-          stepCost = dy === 0 ? cfg.trailWalkStepCost : cfg.trailClimbStepCost;
-        } else {
-          stepCost = dy === 0 ? cfg.walkStepCost : cfg.climbStepCost;
-        }
+        const stepCost = dy === 0 ? cfg.walkStepCost : cfg.climbStepCost;
         const gNew = g + stepCost;
         if (this.gStamp[nIdx] === generation && gNew >= this.gScore[nIdx]) continue;
 

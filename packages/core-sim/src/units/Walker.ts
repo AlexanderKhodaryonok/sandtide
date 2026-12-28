@@ -1,6 +1,6 @@
 import unitsConfig from "../../../shared-data/units.json";
 import { BlockType } from "../grid/BlockType";
-import { GridPos, Pathfinder, PathMode } from "../grid/Pathfinder";
+import { GridPos, Pathfinder } from "../grid/Pathfinder";
 import { VoxelGrid } from "../grid/VoxelGrid";
 
 const MS_PER_SECOND = 1000;
@@ -58,7 +58,6 @@ export class Walker {
   private pathIndex: number = 0;
   private readonly walkMsPerCell: number;
   private readonly climbMsPerCell: number;
-  private readonly pathMode: PathMode;
   private readonly spawnX: number;
   private readonly spawnY: number;
   private readonly spawnZ: number;
@@ -67,15 +66,12 @@ export class Walker {
     protected readonly grid: VoxelGrid,
     protected readonly pathfinder: Pathfinder,
     spawn: GridPos,
-    speed?: WalkerSpeed,
-    pathMode: PathMode = PathMode.Any
+    speed?: WalkerSpeed
   ) {
     this.walkMsPerCell = speed?.walkMsPerCell ??
       Math.round(MS_PER_SECOND / unitsConfig.carrier.walkSpeedCellsPerSec);
     this.climbMsPerCell = speed?.climbMsPerCell ??
       Math.round(MS_PER_SECOND / unitsConfig.carrier.climbSpeedCellsPerSec);
-    this.pathMode = pathMode;
-
     this.spawnX = spawn.x;
     this.spawnY = spawn.y;
     this.spawnZ = spawn.z;
@@ -103,13 +99,13 @@ export class Walker {
    * Orders the unit to the goal. A unit caught in the middle of a step finishes that
    * step first, so its new route starts at the cell it is entering.
    */
-  public moveTo(x: number, y: number, z: number, mode?: PathMode): MoveStatus {
+  public moveTo(x: number, y: number, z: number): MoveStatus {
     const stepping = this.isMoving;
     const fromX = stepping ? this.nextX : this.x;
     const fromY = stepping ? this.nextY : this.y;
     const fromZ = stepping ? this.nextZ : this.z;
     const path = this.pathfinder.findPath(
-      { x: fromX, y: fromY, z: fromZ }, { x, y, z }, mode ?? this.pathMode
+      { x: fromX, y: fromY, z: fromZ }, { x, y, z }
     );
     if (path === null) return MoveStatus.Rejected;
 
@@ -154,13 +150,6 @@ export class Walker {
     }
     if (path === null) return MoveStatus.None;
 
-    if (this.pathMode === PathMode.RequireTrail && !this.trailRouteIntact(path)) {
-      // A trail cell on the way was erased: stop where the unit stands and look for
-      // another trail route; when none exists it waits here until the trail returns.
-      this.stop();
-      return this.reroute();
-    }
-
     if (!this.grid.canStep(this.x, this.y, this.z, this.nextX, this.nextY, this.nextZ)) {
       // The step became impossible while it was being made: a block appeared in front of
       // the unit or the ground shifted under it. Stand still and look for another way.
@@ -194,20 +183,11 @@ export class Walker {
     return MoveStatus.None;
   }
 
-  /** Whether every cell left on the route (including the one being entered) still has a usable trail. */
-  private trailRouteIntact(path: Int32Array): boolean {
-    for (let i = this.pathIndex; i < path.length; i++) {
-      if (!this.grid.isTrailIndex(path[i])) return false;
-    }
-    return true;
-  }
-
   /** Looks for a new route from the cell the unit is in. Without one the unit stops. */
   private reroute(): MoveStatus {
     const path = this.pathfinder.findPath(
       { x: this.x, y: this.y, z: this.z },
-      { x: this.goalX, y: this.goalY, z: this.goalZ },
-      this.pathMode
+      { x: this.goalX, y: this.goalY, z: this.goalZ }
     );
     if (path === null) {
       this.stop();

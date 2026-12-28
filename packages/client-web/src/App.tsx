@@ -223,8 +223,8 @@ export function App() {
   const [runId, setRunId] = useState(0);
   const {
     selectedBlock, selectedBuilding, selectedSquadId, squads, stock, carriers, hasWarehouse, hasTownHall,
-    siege, sluiceTriggerCounter, linkMode, trailTool, setSelectedBlock, setSelectedBuilding, selectSquad,
-    setTrailTool, syncSquads, setEconomy, syncSiege, triggerSluices, setLinkMode, resetGame
+    siege, sluiceTriggerCounter, linkMode, roadTool, setSelectedBlock, setSelectedBuilding, selectSquad,
+    setRoadTool, syncSquads, setEconomy, syncSiege, triggerSluices, setLinkMode, resetGame
   } = useGameStore();
 
   useEffect(() => {
@@ -241,7 +241,7 @@ export function App() {
       (id) => useGameStore.getState().selectSquad(id),
       () => useGameStore.getState().linkMode,
       (on) => useGameStore.getState().setLinkMode(on),
-      () => useGameStore.getState().trailTool
+      () => useGameStore.getState().roadTool
     );
 
     const syncHud = (): void => {
@@ -347,7 +347,7 @@ export function App() {
                 ? `Нажимной дублон: ${DOUBLOON_COST} досок. Враг на плите открывает связанный шлюз.`
                 : undefined}
               style={buttonStyle(
-                !commandMode && selectedBuilding === null && !linkMode && !trailTool && selectedBlock === t.type
+                !commandMode && selectedBuilding === null && !linkMode && !roadTool && selectedBlock === t.type
               )}
             >
               <span>{t.label}</span>
@@ -357,12 +357,12 @@ export function App() {
             </button>
           ))}
           <button
-            onClick={() => setTrailTool(!trailTool)}
-            title="Песчаная тропа: ЛКМ — рисовать, ПКМ — стирать. Носильщики ходят только по тропам; без тропы здание недоступно."
-            style={buttonStyle(!commandMode && selectedBuilding === null && !linkMode && trailTool)}
+            onClick={() => setRoadTool(!roadTool)}
+            title="Дорога: ЛКМ — протянуть от точки до точки, ПКМ — убрать ближайшее ребро. Дорога сама огибает препятствия и соединяется с фонарями зданий."
+            style={buttonStyle(!commandMode && selectedBuilding === null && !linkMode && roadTool)}
           >
-            <span>Тропа</span>
-            <small style={{ fontWeight: 400, opacity: 0.82 }}>только по тропам</small>
+            <span>Дорога</span>
+            <small style={{ fontWeight: 400, opacity: 0.82 }}>огибает препятствия</small>
           </button>
           <button
             onClick={() => setLinkMode(!linkMode)}
@@ -482,7 +482,7 @@ export function App() {
       }}>
         <div>Камера: WASD / стрелки или ПКМ-драг — панорамирование | Q / E или СКМ-драг — вращение | колесо — зум | Backspace — сбросить угол</div>
         <div>ЛКМ — поставить блок / здание | ПКМ (клик) — убрать блок / отложить здание | Shift+ЛКМ или СКМ (клик) — отправить носильщика</div>
-        <div>Тропа: ЛКМ — рисовать по песку, ПКМ — стирать (протяжкой). Носильщики ходят только по тропам.</div>
+        <div>Дорога: ЛКМ — протянуть между точками, ПКМ — убрать ближайший участок. Трасса сама огибает препятствия и соединяется с фонарями зданий.</div>
         <div>Отряд: 1/2 или клик — выбрать | ЛКМ по клетке — идти | зажать ЛКМ и потянуть — разворот | Space — замедление 20% | Esc — снять выбор</div>
         <div>Дублон ({DOUBLOON_COST} досок) — клик по плите или «Связка», затем клик по шлюзу. Враг на плите открывает шлюз через 0.5 с, перезарядка 15 с.</div>
         <div>Красное кольцо — пути нет или строить нельзя</div>

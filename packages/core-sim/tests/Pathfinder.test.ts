@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BlockType, Pathfinder, PathMode, PropType, VoxelGrid, type GridPos } from "../src";
+import { BlockType, Pathfinder, PropType, VoxelGrid, type GridPos } from "../src";
 
 function flatGrid(): VoxelGrid {
   const grid = new VoxelGrid();
@@ -74,26 +74,6 @@ describe("Pathfinder A*", () => {
     expect(new Pathfinder(tall).findPath({ x: 5, y: 1, z: 4 }, { x: 6, y: 3, z: 4 })).toBeNull();
   });
 
-  it("routes strictly on connected trails and refuses a cut trail", () => {
-    const grid = flatGrid();
-    const pathfinder = new Pathfinder(grid);
-    const start: GridPos = { x: 1, y: 1, z: 1 };
-    const goal: GridPos = { x: 6, y: 1, z: 1 };
-
-    for (let z = 1; z <= 3; z++) raiseTrail(grid, 1, z);
-    for (let x = 2; x <= 6; x++) raiseTrail(grid, x, 3);
-    raiseTrail(grid, 6, 2);
-    raiseTrail(grid, 6, 1);
-
-    const trailPath = pathfinder.findPath(start, goal, PathMode.RequireTrail);
-    expect(trailPath).not.toBeNull();
-    for (const idx of trailPath as Int32Array) expect(grid.isTrailIndex(idx)).toBe(true);
-    expect(pathfinder.findPath(start, goal)?.length).toBe(6);
-
-    expect(grid.setTrail(4, 1, 3, false)).toBe(true);
-    expect(pathfinder.findPath(start, goal, PathMode.RequireTrail)).toBeNull();
-  });
-
   it("routes around forest trees and boulders and reopens cleared cells", () => {
     const grid = flatGrid();
     const pathfinder = new Pathfinder(grid);
@@ -138,6 +118,3 @@ describe("Pathfinder A*", () => {
   });
 });
 
-function raiseTrail(grid: VoxelGrid, x: number, z: number): void {
-  expect(grid.setTrail(x, 1, z, true)).toBe(true);
-}

@@ -21,8 +21,6 @@ export class VoxelGrid {
   public readonly seaMask: Uint8Array;
   /** Id of the building that occupies the cell (the cell a unit would stand in), NO_BUILDING elsewhere. */
   public readonly buildingId: Int16Array;
-  /** 1 where a sand trail is drawn in that standable cell, 0 elsewhere. */
-  public readonly trailMask: Uint8Array;
   /** Surface prop in the cell (PropType): 0 none, 1 palm, 2 forest tree, 3 boulder, 4 ore vein, 5 stone deposit. */
   public readonly propType: Uint8Array;
   /** Remaining hit points of the prop standing in the cell, 0 without a prop. */
@@ -31,15 +29,9 @@ export class VoxelGrid {
   private propChanges: number = 0;
   /** Bumped whenever any cell's block type changes, for renderers that rebuild cached meshes. */
   private terrainChanges: number = 0;
-  /** Bumped whenever the trail mask changes, for renderers that rebuild cached meshes. */
-  private trailChanges: number = 0;
-  /** Indices carrying a trail, so water only checks real trails. */
-  private readonly trailCells: Set<number> = new Set<number>();
+  /** Bumped whenever blocks, props, buildings or water may have changed road obstacles. */
+  private obstacleChanges: number = 0;
   private drySandCountValue: number = 0;
-
-  public get trailCount(): number {
-    return this.trailCells.size;
-  }
 
   public get drySandCount(): number {
     return this.drySandCountValue;
@@ -53,13 +45,17 @@ export class VoxelGrid {
     this.erosionProgress = new Uint8Array(this.totalCells);
     this.seaMask = new Uint8Array(this.width * this.depth);
     this.buildingId = new Int16Array(this.totalCells).fill(NO_BUILDING);
-    this.trailMask = new Uint8Array(this.totalCells);
     this.propType = new Uint8Array(this.totalCells);
     this.propHp = new Uint8Array(this.totalCells);
   }
 
-  public get trailVersion(): number {
-    return this.trailChanges;
+  public get obstacleVersion(): number {
+    return this.obstacleChanges;
+  }
+
+  /** Lets systems that edit walkability or water directly notify road validation. */
+  public touchObstacles(): void {
+    this.obstacleChanges++;
   }
 
   public get propVersion(): number {
@@ -155,6 +151,7 @@ export class VoxelGrid {
     if (isSolidBlock(type)) {
       this.waterLevel[idx] = 0;
     }
+    this.obstacleChanges++;
 
     const key = String(type) as keyof typeof materialsConfig;
     this.blockHp[idx] = materialsConfig[key]?.maxHp ?? 0;
@@ -162,7 +159,6 @@ export class VoxelGrid {
     if (type === BlockType.Air) {
       this.applyColumnGravity(x, y + 1, z);
     }
-    this.sanitizeTrailColumn(x, z);
     this.sanitizePropColumn(x, z);
     return true;
   }
@@ -188,7 +184,7 @@ export class VoxelGrid {
         collapsedCount++;
       }
     }
-    this.sanitizeTrailColumn(x, z);
+    if (collapsedCount > 0) this.obstacleChanges++;
     this.sanitizePropColumn(x, z);
     return collapsedCount;
   }
@@ -270,6 +266,7 @@ export class VoxelGrid {
     this.propType[idx] = type;
     this.propHp[idx] = Math.max(1, Math.min(255, Math.floor(hp)));
     this.propChanges++;
+    this.obstacleChanges++;
     return true;
   }
 
@@ -298,6 +295,7 @@ export class VoxelGrid {
     this.propType[idx] = PropType.None;
     this.propHp[idx] = 0;
     this.propChanges++;
+    this.obstacleChanges++;
     return true;
   }
 
@@ -319,75 +317,6 @@ export class VoxelGrid {
         isSolidBlock(support) &&
         specialSupport;
       if (!supported) this.clearPropIndex(idx);
-    }
-  }
-
-  /** Whether the cell carries a usable trail: marked, and not covered by water. */
-  public isTrailIndex(index: number): boolean {
-    return this.trailMask[index] === 1 && this.waterLevel[index] === 0;
-  }
-
-  /** Whether a usable trail lies in the cell at (x, y, z). */
-  public hasTrailAt(x: number, y: number, z: number): boolean {
-    if (!this.isInBounds(x, y, z)) return false;
-    return this.isTrailIndex(this.getIndex(x, y, z));
-  }
-
-  /** A trail can be drawn in a free, unflooded cell on sand, grove soil or a driftwood plank. */
-  public canPlaceTrail(x: number, y: number, z: number): boolean {
-    if (!this.isStandable(x, y, z)) return false;
-    const idx = this.getIndex(x, y, z);
-    if (this.blockType[idx] !== BlockType.Air || this.waterLevel[idx] !== 0) return false;
-    const support = this.blockType[this.getIndex(x, y - 1, z)] as BlockType;
-    return support === BlockType.DrySand || support === BlockType.WetSand ||
-      support === BlockType.GrassSoil || support === BlockType.DriftwoodPlank ||
-      support === BlockType.SlopeRock;
-  }
-
-  /** Draws or erases a trail. Returns true when the trail state actually changed. */
-  public setTrail(x: number, y: number, z: number, on: boolean): boolean {
-    if (!this.isInBounds(x, y, z)) return false;
-    const idx = this.getIndex(x, y, z);
-    if (on) {
-      if (!this.canPlaceTrail(x, y, z) || this.trailMask[idx] === 1) return false;
-      this.trailMask[idx] = 1;
-      this.trailCells.add(idx);
-    } else {
-      if (this.trailMask[idx] === 0) return false;
-      this.trailMask[idx] = 0;
-      this.trailCells.delete(idx);
-    }
-    this.trailChanges++;
-    return true;
-  }
-
-  /** Erases a trail in the cell, if there is one. */
-  public clearTrailAt(x: number, y: number, z: number): boolean { return this.setTrail(x, y, z, false); }
-
-  /** Washes away trails in cells that have just been flooded. */
-  public clearSubmergedTrails(): void {
-    if (this.trailCells.size === 0) return;
-    const flooded: number[] = [];
-    for (const idx of this.trailCells) {
-      if (this.waterLevel[idx] !== 0) flooded.push(idx);
-    }
-    for (let i = 0; i < flooded.length; i++) {
-      const idx = flooded[i];
-      this.trailMask[idx] = 0;
-      this.trailCells.delete(idx);
-      this.trailChanges++;
-    }
-  }
-
-  /** Drops trail flags made invalid by a terrain change in the column. */
-  private sanitizeTrailColumn(x: number, z: number): void {
-    for (let y = 0; y < this.height; y++) {
-      const idx = this.getIndex(x, y, z);
-      if (this.trailMask[idx] === 0) continue;
-      if (this.canPlaceTrail(x, y, z)) continue;
-      this.trailMask[idx] = 0;
-      this.trailCells.delete(idx);
-      this.trailChanges++;
     }
   }
 

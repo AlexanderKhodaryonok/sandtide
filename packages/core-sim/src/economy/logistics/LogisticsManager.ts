@@ -1,6 +1,5 @@
 import unitsConfig from "../../../../shared-data/units.json";
-import { GridPos, Pathfinder } from "../../grid/Pathfinder";
-import { VoxelGrid } from "../../grid/VoxelGrid";
+import { RoadGraph } from "../../grid/RoadGraph";
 import { Building } from "../buildings/Building";
 import { BuildingManager } from "../buildings/BuildingManager";
 import { RESOURCE_COUNT, ResourceType } from "../resources/Resources";
@@ -12,12 +11,9 @@ import { DeliveryRequest } from "./DeliveryRequest";
 export const MAX_CARRIERS: number = unitsConfig.carrier.count;
 
 /**
- * The island's transport: the queue of delivery requests and the carriers that see to
- * them. Every tick the buildings' needs go into the queue, idle carriers take the requests
- * they can reach (oldest first), and every carrier on the road moves on. Goods go straight
- * from the building that makes them to one that needs them; what is left (or cannot be
- * taken) goes to the warehouse, and the warehouse supplies what local producers cannot.
- * One carrier load per request.
+ * The island's transport: delivery requests are dispatched to carriers that walk
+ * only on the RoadGraph. Each building sells access through one fixed door and
+ * its own spur to a lantern; production/logistics flow is unchanged.
  */
 export class LogisticsManager {
   public readonly carriers: Carrier[] = [];
@@ -27,19 +23,16 @@ export class LogisticsManager {
   private readonly tripAmount: number = unitsConfig.carrier.capacity;
 
   constructor(
-    private readonly grid: VoxelGrid,
-    private readonly pathfinder: Pathfinder,
-    private readonly buildings: BuildingManager
+    private readonly buildings: BuildingManager,
+    private readonly roads: RoadGraph
   ) {
     this.ensureCarriers();
   }
 
-  /** Requests waiting for a carrier. */
   public get queueLength(): number {
     return this.queue.length;
   }
 
-  /** Advances the transport by one tick. The list holds this tick's deliveries; it is reused next tick. */
   public step(tickMs: number): readonly DeliveryEvent[] {
     this.deliveries.length = 0;
     this.ensureCarriers();
@@ -53,24 +46,17 @@ export class LogisticsManager {
     return this.deliveries;
   }
 
-  /**
-   * Queues requests in priority order: first straight from a producer to a consumer that
-   * has room, then from the warehouse to cover what consumers still lack, and last from
-   * producers to the warehouse for the leftovers. The reservation in request() keeps the
-   * three passes from promising the same goods or room twice.
-   */
-  /** Spawns the carrier crew at the warehouse the first time one stands on the island. */
+  /** Spawns the carrier crew at the warehouse door once its entrance spur exists. */
   public ensureCarriers(): void {
     if (this.carriers.length > 0) return;
     const hub = this.buildings.hub;
     if (hub === null) return;
-    const cells = hub.getAccessCells(this.grid);
-    for (let i = 0; i < MAX_CARRIERS && cells.length > 0; i++) {
-      const index = cells[i % cells.length];
-      const spawn: GridPos = {
-        x: this.grid.getX(index), y: this.grid.getY(index), z: this.grid.getZ(index)
-      };
-      this.carriers.push(new Carrier(this.grid, this.pathfinder, spawn, i, this.buildings));
+    const access = this.roads.getAccess(hub.id);
+    if (access === null) return;
+    for (let i = 0; i < MAX_CARRIERS; i++) {
+      this.carriers.push(new Carrier(
+        this.roads, this.buildings, access.doorNodeId, access.door, i
+      ));
     }
   }
 
@@ -78,7 +64,6 @@ export class LogisticsManager {
     const hub = this.buildings.hub;
     if (hub === null) return;
 
-    // Direct trips first: what one building makes and another consumes goes straight there.
     for (let i = 0; i < this.buildings.count; i++) {
       const from = this.buildings.get(i);
       if (from === hub) continue;
@@ -94,7 +79,6 @@ export class LogisticsManager {
       }
     }
 
-    // What consumers still lack comes from the warehouse.
     for (let i = 0; i < this.buildings.count; i++) {
       const building = this.buildings.get(i);
       if (building === hub) continue;
@@ -106,7 +90,6 @@ export class LogisticsManager {
       }
     }
 
-    // What is left of a building's output goes to the warehouse.
     for (let i = 0; i < this.buildings.count; i++) {
       const building = this.buildings.get(i);
       if (building === hub) continue;
@@ -118,14 +101,8 @@ export class LogisticsManager {
     }
   }
 
-  /**
-   * Queues trips for as many loads as are needed, the target has room for, and the
-   * source has unreserved, less those already underway.
-   */
   private request(from: Building, to: Building, resource: ResourceType, needed: number): void {
     const amount = this.tripAmount;
-    // Room in the target and goods in the source are shared between resources, so each
-    // load reserves both: room until it is delivered, goods until they are picked up.
     const targetRoom = to.getReceiveRoom() - this.countToward(to.id) * amount;
     const sourceGoods = from.getGoodsCount(resource) - this.countFrom(from.id, resource) * amount;
     const available = Math.min(needed, targetRoom, sourceGoods);
@@ -134,7 +111,6 @@ export class LogisticsManager {
     }
   }
 
-  /** Queued requests and carrier jobs that bring goods to the building, whatever the resource. */
   private countToward(buildingId: number): number {
     let count = 0;
     for (let i = 0; i < this.queue.length; i++) {
@@ -146,7 +122,6 @@ export class LogisticsManager {
     return count;
   }
 
-  /** Queued requests and carriers still on their way to take the resource from the building. */
   private countFrom(buildingId: number, resource: ResourceType): number {
     let count = 0;
     for (let i = 0; i < this.queue.length; i++) {
@@ -159,7 +134,6 @@ export class LogisticsManager {
     return count;
   }
 
-  /** Hands queued requests to idle carriers, oldest first; the rest wait for the next tick. */
   private dispatch(): void {
     for (let i = 0; i < this.queue.length; ) {
       const request = this.queue[i];

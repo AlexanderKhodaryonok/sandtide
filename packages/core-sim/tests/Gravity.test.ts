@@ -44,7 +44,7 @@ describe("gravity collapse", () => {
     }
     const buildings = new BuildingManager(grid);
     expect(buildings.place(BuildingType.Warehouse, 4, 1, 4)).not.toBeNull();
-    for (const [x, z] of [[8, 8], [9, 8], [8, 9], [9, 9]]) {
+    for (const [x, z] of [[8, 8], [9, 8], [8, 9], [9, 9], [8, 10], [9, 10]]) {
       expect(grid.setBlock(x, 1, z, BlockType.WetSand)).toBe(true);
     }
     const sawmill = buildings.place(BuildingType.Sawmill, 8, 2, 8);

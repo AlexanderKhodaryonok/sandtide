@@ -21,8 +21,7 @@ import {
   CHUNK_SIZE,
   markChunkForCell,
   parseChunkKey,
-  TERRAIN_CHUNK_MARGIN,
-  TRAIL_CHUNK_MARGIN
+  TERRAIN_CHUNK_MARGIN
 } from "./ChunkGrid";
 import { DualGridBuilder } from "./DualGridBuilder";
 import { EnemyRenderer } from "./EnemyRenderer";
@@ -30,12 +29,14 @@ import { FalconetRenderer } from "./FalconetRenderer";
 import { GridChangeTracker } from "./GridChangeTracker";
 import { MountainMesher } from "./MountainMesher";
 import { PropRenderer } from "./PropRenderer";
-import { SandTerrainBuilder } from "./SandTerrainBuilder";
+import { SandTerrainBuilder, WATER_SURFACE_Y } from "./SandTerrainBuilder";
 import { SquadAimPreview, SquadRenderer } from "./SquadRenderer";
 import type { SurfaceProbe } from "./SurfaceProbe";
 import { TownHallRenderer } from "./TownHallRenderer";
-import { TrailRenderer } from "./TrailRenderer";
+import { LanternRenderer } from "./LanternRenderer";
+import { RoadRibbonMesher } from "./RoadRibbonMesher";
 import { DraftLink, TrapRenderer } from "./TrapRenderer";
+import { buildWaterGeometry } from "./WaterMesher";
 
 // The test carrier: a capsule ~0.4 cells wide standing on the floor of its cell.
 const UNIT_RADIUS = 0.2;
@@ -49,6 +50,8 @@ const CAMERA_DRAG_THRESHOLD_PX = CLICK_SLOP_PX;
 const FACE_NUDGE = 0.1;
 // Lifts the goal marker off the top of a block so the two do not z-fight.
 const MARKER_LIFT = 0.03;
+// Road drag endpoints quantize to the planner's half-cell subgrid (5 deci-cells).
+const ROAD_POINTER_STEP_DECI = 5;
 // Tactical slow-mo while Space or the order button is held (UX_UI_SPEC 1.1 / 1.3).
 const TACTICAL_TIME_SCALE = 0.2;
 // A drag shorter than this on the ground plane does not turn the squad.
@@ -65,10 +68,15 @@ const CAMERA_KEY_PAN_RATE = 1.1;
 const CAMERA_KEY_ROTATE_RATE = Math.PI * 0.5;
 // Longest frame step a stalled tab may apply to keyboard motion, in seconds.
 const CAMERA_MAX_FRAME_DT = 0.1;
-// Closest zoom in world cells, independent of island size so blocks can fill the view;
+// Closest zoom keeps the orbit target beyond the near plane (and outside nearby geometry);
 // the far limit is a fraction of the island span so the whole island stays readable.
-const CAMERA_MIN_DISTANCE = 0.6;
+const CAMERA_MIN_DISTANCE = 2.0;
 const CAMERA_MAX_DISTANCE_SPAN = 2.5;
+// Fixed clip planes: a larger near plane gives the depth buffer usable precision, while the
+// logarithmic depth buffer handles the far distance needed by the large island.
+const CAMERA_NEAR = 1.5;
+const CAMERA_FAR_MIN = 1200;
+const CAMERA_FAR_SPAN = 3;
 // Fixed vertical FOV; horizontal FOV depends on the viewport aspect and drives island framing.
 const CAMERA_FOV_DEGREES = 42;
 // Slight margin around the island footprint so its coastline never sits on the frame edge.
@@ -96,7 +104,6 @@ const CAMERA_COLLISION_JUMP_MIN = 2;
 // Zooming out into a slope tilts the boom steeper at this angular rate (rad/s) until it clears.
 const CAMERA_COLLISION_LIFT_RATE = 2;
 const CAMERA_COLLISION_LIFT_SAMPLES = 4;
-const CAMERA_SEA_FLOOR_Y = 0.36;
 // Polar limits keep the view off the exact zenith (no gimbal lock when orbiting)
 // and above the horizon enough that the camera cannot slip under mountain ridges.
 const CAMERA_MIN_POLAR_ANGLE = Math.PI * 0.12;
@@ -131,11 +138,11 @@ interface OrderAim {
   facing: SquadFacing | null;
 }
 
-interface TrailStroke {
+interface RoadStroke {
   readonly pointerId: number;
-  readonly on: boolean;
+  readonly startX: number;
+  readonly startZ: number;
   lastX: number;
-  lastY: number;
   lastZ: number;
 }
 
@@ -153,7 +160,11 @@ interface CameraDragGate {
   readonly altKey: boolean;
 }
 
+const WATER_TEXTURE_SIZE = 256;
+
+/** Tileable value noise: lattice coordinates wrap, so the texture repeats without seams. */
 function waterNoise(x: number, y: number, cell: number, seed: number): number {
+  const period = WATER_TEXTURE_SIZE / cell;
   const gx = x / cell;
   const gy = y / cell;
   const ix = Math.floor(gx);
@@ -162,8 +173,10 @@ function waterNoise(x: number, y: number, cell: number, seed: number): number {
   const fy = gy - iy;
   const ux = fx * fx * (3 - 2 * fx);
   const uy = fy * fy * (3 - 2 * fy);
+  const wrap = (v: number): number => ((v % period) + period) % period;
   const h = (ax: number, ay: number): number => {
-    let v = Math.imul(ax, 374761393) ^ Math.imul(ay, 668265263) ^ Math.imul(seed, 2246822519);
+    let v = Math.imul(wrap(ax), 374761393) ^ Math.imul(wrap(ay), 668265263) ^
+      Math.imul(seed, 2246822519);
     v = Math.imul(v ^ (v >>> 13), 1274126177);
     return ((v ^ (v >>> 16)) >>> 0) / 4294967295;
   };
@@ -175,13 +188,13 @@ function waterNoise(x: number, y: number, cell: number, seed: number): number {
 }
 
 function makeWaterNormalTexture(): THREE.CanvasTexture {
-  const SIZE = 256;
+  const SIZE = WATER_TEXTURE_SIZE;
   const height = new Float32Array(SIZE * SIZE);
   for (let y = 0; y < SIZE; y++) {
     for (let x = 0; x < SIZE; x++) {
-      const n1 = waterNoise(x, y, 32, 7) + waterNoise(x + 128, y + 128, 32, 7);
-      const n2 = waterNoise(x, y, 16, 19) + waterNoise(x + 128, y + 128, 16, 19);
-      height[y * SIZE + x] = n1 * 0.3 + n2 * 0.2;
+      const n1 = waterNoise(x, y, 32, 7);
+      const n2 = waterNoise(x, y, 16, 19);
+      height[y * SIZE + x] = n1 * 0.6 + n2 * 0.4;
     }
   }
   const canvas = document.createElement("canvas");
@@ -219,19 +232,16 @@ export class VoxelScene {
   private readonly hitTargets: THREE.Object3D[] = [];
   private readonly gridBuilder = new DualGridBuilder();
   private readonly waterMaterial: THREE.MeshStandardMaterial;
-  private readonly waterGeometry: THREE.BoxGeometry;
-  private waterMesh: THREE.InstancedMesh;
-  private waterCapacity = 0;
-  private waterRendered = 0;
-  private readonly oceanPlane: THREE.Mesh;
-  private readonly seaSurface: THREE.Mesh;
+  private readonly waterMesh: THREE.Mesh;
+  private waterBuildTick = -1;
+  private waterBuildTerrainVersion = -1;
+  private readonly waterPlane: THREE.Mesh;
   private readonly waterNormal: THREE.CanvasTexture;
   private readonly sandBuilder: SandTerrainBuilder;
   private readonly mountainBuilder = new MountainMesher();
   private readonly changeTracker: GridChangeTracker;
   private readonly dirtyTerrain = new Set<string>();
   private readonly dirtyProps = new Set<string>();
-  private readonly dirtyTrails = new Set<string>();
   private readonly changedTerrainCells: { x: number; z: number }[] = [];
   private initialized = false;
   private readonly unitMesh: THREE.Mesh;
@@ -244,7 +254,10 @@ export class VoxelScene {
   private readonly townHallRenderer: TownHallRenderer;
   private readonly cannonWarningRenderer: CannonWarningRenderer;
   private readonly trapRenderer: TrapRenderer;
-  private readonly trailRenderer: TrailRenderer;
+  private readonly roadMesher: RoadRibbonMesher;
+  private readonly lanternRenderer: LanternRenderer;
+  private lastRoadVersion = -1;
+  private lastLanternVersion = -1;
   private readonly propRenderer: PropRenderer;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
@@ -297,7 +310,7 @@ export class VoxelScene {
   private movePress: { button: number; x: number; y: number } | null = null;
   private clickPress: { pointerId: number; button: number; x: number; y: number } | null = null;
   private pendingCameraDrag: CameraDragGate | null = null;
-  private trailStroke: TrailStroke | null = null;
+  private roadStroke: RoadStroke | null = null;
   /** Where the pointer last was over the canvas, in client pixels; null while it is off the canvas. */
   private ghostAt: { x: number; y: number } | null = null;
   private orderAim: OrderAim | null = null;
@@ -316,7 +329,7 @@ export class VoxelScene {
     private readonly selectSquad: (id: number | null) => void,
     private readonly getLinkMode: () => boolean,
     private readonly setLinkMode: (on: boolean) => void,
-    private readonly getTrailTool: () => boolean
+    private readonly getRoadTool: () => boolean
   ) {
     const { width, depth } = sim.grid;
     const centerX = width * 0.5 - 0.5;
@@ -333,7 +346,12 @@ export class VoxelScene {
     const extents = this.measureIslandExtents();
     this.cameraFitHalfX = extents.halfX;
     this.cameraFitHalfZ = extents.halfZ;
-    this.camera = new THREE.PerspectiveCamera(CAMERA_FOV_DEGREES, aspect, 0.1, span * 12);
+    this.camera = new THREE.PerspectiveCamera(
+      CAMERA_FOV_DEGREES,
+      aspect,
+      CAMERA_NEAR,
+      Math.max(CAMERA_FAR_MIN, span * CAMERA_FAR_SPAN)
+    );
     this.cameraHomeDirection
       .set(span * 0.02, span * 0.82 - CAMERA_TARGET_Y, span * 0.88)
       .normalize();
@@ -341,7 +359,10 @@ export class VoxelScene {
     const fitDistance = Math.max(CAMERA_MIN_DISTANCE, this.computeFitDistance(aspect));
     this.camera.position.copy(target).addScaledVector(this.cameraHomeDirection, fitDistance);
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      logarithmicDepthBuffer: true
+    });
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     this.renderer.setSize(w, h);
     this.renderer.setPixelRatio(pixelRatio);
@@ -361,40 +382,37 @@ export class VoxelScene {
 
     this.setupLights();
 
-    const oceanSize = span * 7.5;
-    const oceanGeo = new THREE.PlaneGeometry(oceanSize, oceanSize);
-    oceanGeo.rotateX(-Math.PI / 2);
-    const oceanMat = new THREE.MeshStandardMaterial({
-      color: 0x0d7285,
-      roughness: 0.3,
-      metalness: 0.1
-    });
-    this.oceanPlane = new THREE.Mesh(oceanGeo, oceanMat);
-    this.oceanPlane.position.set(centerX, -0.75, centerZ);
-    this.oceanPlane.receiveShadow = true;
-
-    const seaGeo = new THREE.PlaneGeometry(oceanSize, oceanSize);
+    const seaSize = span * 7.5;
+    const seaGeo = new THREE.PlaneGeometry(seaSize, seaSize);
     seaGeo.rotateX(-Math.PI / 2);
-
-    this.waterGeometry = new THREE.BoxGeometry(1.02, 1, 1.02);
-    this.waterMaterial = new THREE.MeshStandardMaterial({
-      color: 0x55cdd4,
-      transparent: true,
-      opacity: 0.56,
-      roughness: 0.16
-    });
-    this.waterMesh = this.createWaterMesh(1024);
     this.waterNormal = makeWaterNormalTexture();
     const waterRepeat = Math.max(1, Math.round(span * (140 / 68)));
     this.waterNormal.repeat.set(waterRepeat, waterRepeat);
-    const seaMaterial = this.waterMaterial.clone();
-    seaMaterial.color.setHex(0x66d6dc);
-    seaMaterial.opacity = 0.5;
-    seaMaterial.roughness = 0.12;
-    seaMaterial.normalMap = this.waterNormal;
-    seaMaterial.normalScale = new THREE.Vector2(0.5, 0.5);
-    this.seaSurface = new THREE.Mesh(seaGeo, seaMaterial);
-    this.seaSurface.position.set(centerX, 0.36, centerZ);
+    // One opaque sea plane replaces the old translucent plane plus its dark underlay;
+    // an opaque depth-writing surface sorts cleanly against the sand shoreline.
+    const seaMaterial = new THREE.MeshStandardMaterial({
+      color: 0x2b94a6,
+      roughness: 0.14,
+      metalness: 0.1,
+      normalMap: this.waterNormal,
+      normalScale: new THREE.Vector2(0.5, 0.5),
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1
+    });
+    this.waterPlane = new THREE.Mesh(seaGeo, seaMaterial);
+    this.waterPlane.position.set(centerX, WATER_SURFACE_Y, centerZ);
+    this.waterPlane.receiveShadow = true;
+
+    this.waterMaterial = new THREE.MeshStandardMaterial({
+      color: 0x55cdd4,
+      roughness: 0.16,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1
+    });
+    this.waterMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.waterMaterial);
+    this.waterMesh.visible = false;
     this.sandBuilder = new SandTerrainBuilder(this.sim.grid);
     this.changeTracker = new GridChangeTracker(this.sim.grid);
 
@@ -419,7 +437,7 @@ export class VoxelScene {
     this.goalMarker.visible = false;
 
     this.scene.add(
-      this.oceanPlane, this.seaSurface, this.terrainGroup, this.sandBuilder.group,
+      this.waterPlane, this.terrainGroup, this.sandBuilder.group,
       this.mountainBuilder.group, this.waterMesh, this.unitMesh, this.goalMarker
     );
     this.buildingRenderer = new BuildingRenderer(this.scene);
@@ -431,7 +449,8 @@ export class VoxelScene {
     this.townHallRenderer = new TownHallRenderer(this.scene);
     this.cannonWarningRenderer = new CannonWarningRenderer(this.scene);
     this.trapRenderer = new TrapRenderer(this.scene);
-    this.trailRenderer = new TrailRenderer(this.scene);
+    this.roadMesher = new RoadRibbonMesher(this.scene);
+    this.lanternRenderer = new LanternRenderer(this.scene);
     this.propRenderer = new PropRenderer(this.scene);
 
     window.addEventListener("resize", this.onResize);
@@ -516,11 +535,14 @@ export class VoxelScene {
     return Math.max(required, 0) * CAMERA_FIT_PADDING;
   }
 
-  /** Base far zoom limit, widened on narrow viewports when fitting the island needs more room. */
+  /** Base far zoom limit, capped so the whole island stays inside the far clip plane. */
   private computeCameraMaxDistance(aspect: number): number {
-    const { width, depth } = this.sim.grid;
+    const { width, depth, height } = this.sim.grid;
     const base = Math.max(width, depth) * CAMERA_MAX_DISTANCE_SPAN;
-    return Math.max(base, this.computeFitDistance(aspect));
+    const fit = this.computeFitDistance(aspect);
+    const islandReach = Math.hypot(this.cameraFitHalfX, this.cameraFitHalfZ) + height;
+    const farCap = Math.max(CAMERA_MIN_DISTANCE, this.camera.far - islandReach);
+    return Math.max(fit, Math.min(base, farCap));
   }
 
   /** Builds OrbitControls with the app's camera limits and button mapping (initial and reset). */
@@ -549,27 +571,24 @@ export class VoxelScene {
     return controls;
   }
 
-  private createWaterMesh(capacity: number): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(this.waterGeometry, this.waterMaterial, capacity);
-    mesh.count = 0;
-    this.waterCapacity = capacity;
-    return mesh;
-  }
-
-  private growWaterMesh(needed: number): void {
-    let capacity = Math.max(1024, this.waterCapacity);
-    while (capacity < needed) capacity *= 2;
-    const previous = this.waterMesh;
-    const next = this.createWaterMesh(capacity);
-    if (this.waterRendered > 0) {
-      next.instanceMatrix.array.set(
-        previous.instanceMatrix.array.subarray(0, this.waterRendered * 16)
-      );
-    }
-    this.scene.remove(previous);
+  /** Rebuilds the merged raised-water mesh when the simulation or terrain changed. */
+  private rebuildWaterMesh(): void {
+    const grid = this.sim.grid;
+    const geometry = buildWaterGeometry(grid, {
+      highestY: this.sim.water.highestWaterY,
+      minSurfaceY: WATER_SURFACE_Y,
+      isVisible: (x, y, z, topY) => {
+        if (y <= this.columnTopSolid[z * grid.width + x]) return false;
+        return !(
+          this.sampleRenderedSurface(x, z, this.waterProbe) &&
+          this.waterProbe.height + 0.02 >= topY
+        );
+      }
+    });
+    const previous = this.waterMesh.geometry;
+    this.waterMesh.geometry = geometry;
     previous.dispose();
-    this.waterMesh = next;
-    this.scene.add(next);
+    this.waterMesh.visible = geometry.getAttribute("position").count > 0;
   }
 
   private setupLights(): void {
@@ -636,10 +655,10 @@ export class VoxelScene {
     // MMB is the move-test-unit order in every mode and rotate/pan in OrbitControls.
     if (e.button === 1) return true;
     if (e.button !== 2) return false;
-    // RMB is a click in link mode and outside squad/trail modes; in those it is a pure camera drag.
+    // RMB is a click in link mode and outside squad/road modes; in those it is a pure camera drag.
     if (this.getLinkMode()) return true;
     if (this.getSelectedSquadId() !== null) return false;
-    return !this.getTrailTool();
+    return !this.getRoadTool();
   }
 
   private onCameraGateMove = (e: PointerEvent): void => {
@@ -749,7 +768,7 @@ export class VoxelScene {
       return;
     }
 
-    if (this.getTrailTool()) {
+    if (this.getRoadTool()) {
       if (e.button === 0) {
         const hitSquad = this.pickSquad(e.clientX, e.clientY);
         if (hitSquad !== null) {
@@ -757,7 +776,7 @@ export class VoxelScene {
           return;
         }
       }
-      this.beginTrailStroke(e);
+      this.beginRoadStroke(e);
       return;
     }
 
@@ -782,7 +801,7 @@ export class VoxelScene {
       }
     }
 
-    if (this.getTrailTool()) return;
+    if (this.getRoadTool()) return;
 
     if (e.button === 2 && this.getSelectedBuilding() !== null) {
       // With a building in hand the right click puts it away instead of digging.
@@ -831,19 +850,10 @@ export class VoxelScene {
     });
   }
 
-  /** Marks a brush trail cell immediately instead of diffing the whole trail mask next frame. */
-  private trackLocalTrailChange(x: number, y: number, z: number): void {
-    if (!this.initialized) return;
-    const grid = this.sim.grid;
-    this.changeTracker.syncTrailCell(grid, x, y, z, (cx, cz) => {
-      markChunkForCell(this.dirtyTrails, cx, cz, grid.width, grid.depth, TRAIL_CHUNK_MARGIN);
-    });
-  }
-
   private onPointerUp = (e: PointerEvent): void => {
     if (e.pointerType === "touch") return;
-    if (this.trailStroke !== null && e.pointerId === this.trailStroke.pointerId) {
-      this.endTrailStroke();
+    if (this.roadStroke !== null && e.pointerId === this.roadStroke.pointerId) {
+      this.endRoadStroke(true);
       return;
     }
     const press = this.movePress;
@@ -878,8 +888,8 @@ export class VoxelScene {
     this.clearCameraDragGate(true);
     this.movePress = null;
     this.clickPress = null;
-    if (this.trailStroke !== null && e.pointerId === this.trailStroke.pointerId) {
-      this.endTrailStroke();
+    if (this.roadStroke !== null && e.pointerId === this.roadStroke.pointerId) {
+      this.endRoadStroke(false);
     }
     this.cancelAim();
   };
@@ -887,7 +897,7 @@ export class VoxelScene {
   private onPointerMove = (e: PointerEvent): void => {
     if (!e.isTrusted || e.pointerType === "touch") return;
     this.ghostAt = { x: e.clientX, y: e.clientY };
-    if (this.trailStroke !== null) this.continueTrailStroke(e);
+    if (this.roadStroke !== null) this.continueRoadStroke(e);
     if (this.orderAim !== null) this.updateAimFromPointer(e.clientX, e.clientY);
   };
 
@@ -999,7 +1009,7 @@ export class VoxelScene {
     this.clearCameraDragGate(true);
     this.movePress = null;
     this.clickPress = null;
-    if (this.trailStroke !== null) this.endTrailStroke();
+    if (this.roadStroke !== null) this.endRoadStroke(false);
     this.cancelAim();
     if (this.getLinkMode()) this.cancelLinking();
     this.resetOrbitControls();
@@ -1037,69 +1047,83 @@ export class VoxelScene {
     this.activeCanvasPointers.clear();
   }
 
-  /** LMB paints a trail on the clicked surface cell, RMB erases it; dragging continues the stroke. */
-  private beginTrailStroke(e: PointerEvent): void {
+  /** LMB drag lays a vector road; RMB removes the nearest public edge under the cursor. */
+  private beginRoadStroke(e: PointerEvent): void {
     if (e.button !== 0 && e.button !== 2) return;
     const hit = this.pickTerrain(e.clientX, e.clientY);
-    if (hit === null || !hit.face) return;
-    const target = this.frontCell(this.terrainCell(hit), hit.face.normal);
-    const on = e.button === 0;
-    this.sim.executeCommand({ type: "SET_TRAIL", x: target.x, y: target.y, z: target.z, on });
-    this.trackLocalTrailChange(target.x, target.y, target.z);
-    this.trailStroke = {
-      pointerId: e.pointerId, on,
-      lastX: target.x, lastY: target.y, lastZ: target.z
+    if (hit === null) return;
+    const wx = Math.round(hit.point.x * 10);
+    const wz = Math.round(hit.point.z * 10);
+    if (e.button === 2) {
+      this.removeRoadAt(wx, wz);
+      e.preventDefault();
+      return;
+    }
+    const qx = Math.round(wx / ROAD_POINTER_STEP_DECI) * ROAD_POINTER_STEP_DECI;
+    const qz = Math.round(wz / ROAD_POINTER_STEP_DECI) * ROAD_POINTER_STEP_DECI;
+    this.roadStroke = {
+      pointerId: e.pointerId, startX: qx, startZ: qz, lastX: qx, lastZ: qz
     };
-    // OrbitControls already captured this pointer on pointerdown and releases it on pointerup.
     this.ghostAt = { x: e.clientX, y: e.clientY };
     e.preventDefault();
   }
 
-  private continueTrailStroke(e: PointerEvent): void {
-    const stroke = this.trailStroke;
+  private continueRoadStroke(e: PointerEvent): void {
+    const stroke = this.roadStroke;
     if (stroke === null || e.pointerId !== stroke.pointerId) return;
     const hit = this.pickTerrain(e.clientX, e.clientY);
-    if (hit === null || !hit.face) return;
-    const target = this.frontCell(this.terrainCell(hit), hit.face.normal);
-    if (target.x === stroke.lastX && target.y === stroke.lastY && target.z === stroke.lastZ) return;
-
-    // Fill the cells between two pointer samples with a 4-connected Bresenham line:
-    // fast diagonal drags become an even staircase trail instead of leaving gaps or
-    // dragging all cells on one axis first.
-    const fromY = stroke.lastY;
-    if (fromY === target.y) {
-      let x = stroke.lastX;
-      let z = stroke.lastZ;
-      const dx = Math.abs(target.x - x);
-      const dz = Math.abs(target.z - z);
-      const sx = Math.sign(target.x - x);
-      const sz = Math.sign(target.z - z);
-      let err = dx - dz;
-      while (x !== target.x || z !== target.z) {
-        const e2 = err * 2;
-        if (e2 > -dz) {
-          err -= dz;
-          x += sx;
-        } else {
-          err += dx;
-          z += sz;
-        }
-        this.sim.executeCommand({ type: "SET_TRAIL", x, y: fromY, z, on: stroke.on });
-        this.trackLocalTrailChange(x, fromY, z);
-      }
-    } else {
-      this.sim.executeCommand({
-        type: "SET_TRAIL", x: target.x, y: target.y, z: target.z, on: stroke.on
-      });
-      this.trackLocalTrailChange(target.x, target.y, target.z);
-    }
-    stroke.lastX = target.x;
-    stroke.lastY = target.y;
-    stroke.lastZ = target.z;
+    if (hit === null) return;
+    const wx = Math.round(hit.point.x * 10);
+    const wz = Math.round(hit.point.z * 10);
+    const qx = Math.round(wx / ROAD_POINTER_STEP_DECI) * ROAD_POINTER_STEP_DECI;
+    const qz = Math.round(wz / ROAD_POINTER_STEP_DECI) * ROAD_POINTER_STEP_DECI;
+    if (qx === stroke.lastX && qz === stroke.lastZ) return;
+    stroke.lastX = qx;
+    stroke.lastZ = qz;
+    const plan = this.sim.planRoad(stroke.startX, stroke.startZ, qx, qz);
+    this.roadMesher.setPreview(plan, this.sim.grid, (x, z) => this.getSurfaceHeightAt(x, z));
   }
 
-  private endTrailStroke(): void {
-    this.trailStroke = null;
+  private removeRoadAt(wx: number, wz: number): void {
+    let bestId = -1;
+    let bestD2 = 36;
+    const roads = this.sim.roads;
+    const edges = roads.getEdges();
+    for (let i = 0; i < edges.length; i++) {
+      const edge = edges[i];
+      if (edge.ownerBuildingId !== -1) continue;
+      for (let k = 0; k + 1 < edge.waypoints.length; k++) {
+        const a = edge.waypoints[k];
+        const b = edge.waypoints[k + 1];
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const len2 = dx * dx + dz * dz;
+        let t = len2 > 0 ? ((wx - a.x) * dx + (wz - a.z) * dz) / len2 : 0;
+        t = Math.max(0, Math.min(1, t));
+        const ex = wx - (a.x + dx * t);
+        const ez = wz - (a.z + dz * t);
+        const d2 = ex * ex + ez * ez;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          bestId = edge.id;
+        }
+      }
+    }
+    if (bestId >= 0) this.sim.executeCommand({ type: "REMOVE_ROAD", edgeId: bestId });
+  }
+
+  private endRoadStroke(commit: boolean): void {
+    const stroke = this.roadStroke;
+    if (stroke === null) return;
+    if (commit && (stroke.lastX !== stroke.startX || stroke.lastZ !== stroke.startZ)) {
+      this.sim.executeCommand({
+        type: "BUILD_ROAD",
+        fromX: stroke.startX, fromZ: stroke.startZ,
+        toX: stroke.lastX, toZ: stroke.lastZ
+      });
+    }
+    this.roadMesher.setPreview(null, this.sim.grid, (x, z) => this.getSurfaceHeightAt(x, z));
+    this.roadStroke = null;
   }
 
   /** Tactical time scale for the next simulation update: 20% while aiming or holding Space. */
@@ -1507,7 +1531,7 @@ export class VoxelScene {
 
   /** True when a world point is inside the rendered terrain, a solid block, a prop or a building. */
   private isCameraPointBlocked(x: number, y: number, z: number): boolean {
-    if (y < CAMERA_SEA_FLOOR_Y) return true;
+    if (y < WATER_SURFACE_Y) return true;
     const grid = this.sim.grid;
     const gx = Math.round(x);
     const gy = Math.round(y);
@@ -1676,12 +1700,12 @@ export class VoxelScene {
 
   /**
    * The camera works in every mode (UX_UI_SPEC 1.1). Rotation stays on everywhere; RMB
-   * panning stays on except in the trail tool, where RMB erases trails and the keyboard
+   * panning stays on except in the road tool, where RMB removes roads and the keyboard
    * plus MMB still steer the camera.
    */
   private syncCameraMode(): void {
     this.controls.enableRotate = true;
-    this.controls.enablePan = !this.getTrailTool();
+    this.controls.enablePan = !this.getRoadTool();
   }
 
   /**
@@ -1914,10 +1938,6 @@ export class VoxelScene {
     this.changeTracker.syncProps((x, z) => {
       markChunkForCell(this.dirtyProps, x, z, grid.width, grid.depth, 1);
     });
-    this.changeTracker.syncTrails((x, z) => {
-      markChunkForCell(this.dirtyTrails, x, z, grid.width, grid.depth, TRAIL_CHUNK_MARGIN);
-    });
-
     if (!this.initialized) {
       this.initialized = true;
       this.sandBuilder.rebuildAll(grid);
@@ -1929,15 +1949,17 @@ export class VoxelScene {
       this.propRenderer.rebuildAll(
         grid, sampleSurface, this.mountainBuilder.vegetationCeiling
       );
-      this.trailRenderer.rebuildAll(grid, this.sandBuilder, this.mountainBuilder);
+      this.roadMesher.rebuild(this.sim.roads, grid, (x, z) => this.getSurfaceHeightAt(x, z));
+      this.lanternRenderer.sync(this.sim.roads, (x, z) => this.getSurfaceHeightAt(x, z), grid.terrainVersion);
+      this.lastRoadVersion = this.sim.roads.version;
+      this.lastLanternVersion = this.sim.roads.version;
       this.refreshHitTargets();
       this.dirtyTerrain.clear();
       this.dirtyProps.clear();
-      this.dirtyTrails.clear();
     } else {
       const terrainChanged = this.dirtyTerrain.size > 0;
       const propsChanged = this.dirtyProps.size > 0;
-      const trailsChanged = this.dirtyTrails.size > 0;
+      const roadsChanged = this.sim.roads.version !== this.lastRoadVersion;
       if (terrainChanged) {
         this.sandBuilder.rebuildDirty(grid, this.dirtyTerrain);
         this.mountainBuilder.rebuildDirty(grid, this.changedTerrainCells);
@@ -1954,59 +1976,29 @@ export class VoxelScene {
           grid, propDirty, sampleSurface, this.mountainBuilder.vegetationCeiling
         );
       }
-      if (terrainChanged || trailsChanged) {
-        const trailDirty = new Set<string>();
-        for (const key of this.dirtyTerrain) trailDirty.add(key);
-        for (const key of this.dirtyTrails) trailDirty.add(key);
-        this.trailRenderer.rebuildDirty(
-          grid, trailDirty, this.sandBuilder, this.mountainBuilder
-        );
+      if (roadsChanged || terrainChanged) {
+        this.roadMesher.rebuild(this.sim.roads, grid, (x, z) => this.getSurfaceHeightAt(x, z));
+        this.lastRoadVersion = this.sim.roads.version;
+      }
+      if (roadsChanged || terrainChanged || this.sim.roads.version !== this.lastLanternVersion) {
+        this.lanternRenderer.sync(this.sim.roads, (x, z) => this.getSurfaceHeightAt(x, z), grid.terrainVersion);
+        this.lastLanternVersion = this.sim.roads.version;
       }
       if (terrainChanged || propsChanged) this.refreshHitTargets();
       this.dirtyTerrain.clear();
       this.dirtyProps.clear();
-      this.dirtyTrails.clear();
     }
     this.changedTerrainCells.length = 0;
 
-    const { width, depth, waterLevel, seaMask } = this.sim.grid;
-    let wCount = 0;
-    const highestWaterY = this.sim.water.highestWaterY;
-
-    for (let y = 0; y <= highestWaterY; y++) {
-      for (let z = 0; z < depth; z++) {
-        for (let x = 0; x < width; x++) {
-          if (y === 0 && seaMask[this.sim.grid.getFlatIndex(x, z)] === 1) continue;
-          const idx = this.sim.grid.getIndex(x, y, z);
-          const w = waterLevel[idx];
-          if (w > 0) {
-            const flat = this.sim.grid.getFlatIndex(x, z);
-            if (y <= this.columnTopSolid[flat]) continue;
-            const h = (w / 4) * 0.86;
-            const waterTop = y - 0.5 + h;
-            if (
-              this.sampleRenderedSurface(x, z, this.waterProbe) &&
-              this.waterProbe.height + 0.02 >= waterTop
-            ) {
-              continue;
-            }
-            if (wCount >= this.waterCapacity) {
-              this.waterRendered = wCount;
-              this.growWaterMesh(wCount + 1);
-            }
-            this.dummy.position.set(x, y - 0.5 + h * 0.5, z);
-            this.dummy.scale.set(1, h, 1);
-            this.dummy.updateMatrix();
-            this.waterMesh.setMatrixAt(wCount, this.dummy.matrix);
-            wCount++;
-          }
-        }
-      }
+    const waterGrid = this.sim.grid;
+    if (
+      this.sim.tick !== this.waterBuildTick ||
+      waterGrid.terrainVersion !== this.waterBuildTerrainVersion
+    ) {
+      this.waterBuildTick = this.sim.tick;
+      this.waterBuildTerrainVersion = waterGrid.terrainVersion;
+      this.rebuildWaterMesh();
     }
-
-    this.waterRendered = wCount;
-    this.waterMesh.count = wCount;
-    this.waterMesh.instanceMatrix.needsUpdate = true;
 
     const timeTicks = this.sim.tick + this.sim.tickProgress;
     this.waterNormal.offset.set(timeTicks * 0.0021, timeTicks * 0.0013);
@@ -2014,7 +2006,10 @@ export class VoxelScene {
     this.falconetRenderer.sync(this.sim.buildings.getAll());
     this.updateGhost();
     this.syncUnit(events);
-    this.carrierRenderer.sync(this.sim.logistics.carriers, this.sim.tick, this.sim.tickProgress);
+    this.carrierRenderer.sync(
+      this.sim.logistics.carriers, this.sim.tickProgress,
+      (x, z) => this.getSurfaceHeightAt(x, z)
+    );
     this.squadRenderer.sync(
       this.sim.squadManager.getAll(),
       this.getSelectedSquadId(),
@@ -2138,7 +2133,7 @@ export class VoxelScene {
     this.clearCameraDragGate(true);
     this.movePress = null;
     this.clickPress = null;
-    if (this.trailStroke !== null) this.endTrailStroke();
+    if (this.roadStroke !== null) this.endRoadStroke(false);
     this.cancelAim();
     this.linkAnchor = null;
     if (this.getLinkMode()) this.setLinkMode(false);
@@ -2147,7 +2142,8 @@ export class VoxelScene {
       this.audioCtx = null;
     }
     this.trapRenderer.dispose();
-    this.trailRenderer.dispose();
+    this.roadMesher.dispose();
+    this.lanternRenderer.dispose();
     this.propRenderer.dispose();
     this.gridBuilder.dispose();
     this.sandBuilder.dispose();

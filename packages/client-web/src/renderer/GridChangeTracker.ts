@@ -3,7 +3,7 @@ import { VoxelGrid } from "@sandtide/core-sim";
 export type ChangedCellCallback = (x: number, z: number) => void;
 
 /**
- * Detects the cells whose block, prop or trail data changed since the previous
+ * Detects the cells whose block or prop data changed since the previous
  * sync. core-sim does not emit events for every mutation (water erosion, gravity,
  * player placement), so the renderer keeps a compact byte snapshot and diffs it
  * word-wise whenever the corresponding grid version is bumped.
@@ -11,16 +11,12 @@ export type ChangedCellCallback = (x: number, z: number) => void;
 export class GridChangeTracker {
   private readonly blockSnapshot: Uint8Array;
   private readonly propSnapshot: Uint8Array;
-  private readonly trailSnapshot: Uint8Array;
   private readonly blockWords: BigUint64Array | null;
   private readonly blockSnapshotWords: BigUint64Array | null;
   private readonly propWords: BigUint64Array | null;
   private readonly propSnapshotWords: BigUint64Array | null;
-  private readonly trailWords: BigUint64Array | null;
-  private readonly trailSnapshotWords: BigUint64Array | null;
   private lastTerrainVersion: number;
   private lastPropVersion: number;
-  private lastTrailVersion: number;
   private readonly width: number;
   private readonly plane: number;
 
@@ -30,10 +26,8 @@ export class GridChangeTracker {
     this.plane = grid.width * grid.depth;
     this.blockSnapshot = new Uint8Array(total);
     this.propSnapshot = new Uint8Array(total);
-    this.trailSnapshot = new Uint8Array(total);
     this.blockSnapshot.set(grid.blockType);
     this.propSnapshot.set(grid.propType);
-    this.trailSnapshot.set(grid.trailMask);
     const words = total >>> 3;
     const aligned = (view: Uint8Array): boolean =>
       (view.byteOffset & 7) === 0 && (view.byteLength & 7) === 0 && words > 0;
@@ -45,13 +39,8 @@ export class GridChangeTracker {
       ? new BigUint64Array(grid.propType.buffer, grid.propType.byteOffset, words) : null;
     this.propSnapshotWords = aligned(this.propSnapshot)
       ? new BigUint64Array(this.propSnapshot.buffer, this.propSnapshot.byteOffset, words) : null;
-    this.trailWords = aligned(grid.trailMask)
-      ? new BigUint64Array(grid.trailMask.buffer, grid.trailMask.byteOffset, words) : null;
-    this.trailSnapshotWords = aligned(this.trailSnapshot)
-      ? new BigUint64Array(this.trailSnapshot.buffer, this.trailSnapshot.byteOffset, words) : null;
     this.lastTerrainVersion = grid.terrainVersion;
     this.lastPropVersion = grid.propVersion;
-    this.lastTrailVersion = grid.trailVersion;
   }
 
   public syncTerrain(onChange: ChangedCellCallback): boolean {
@@ -92,29 +81,6 @@ export class GridChangeTracker {
       this.grid.propType, this.propSnapshot,
       this.propWords, this.propSnapshotWords, onChange
     );
-  }
-
-  public syncTrails(onChange: ChangedCellCallback): boolean {
-    if (this.grid.trailVersion === this.lastTrailVersion) return false;
-    this.lastTrailVersion = this.grid.trailVersion;
-    return this.diff(
-      this.grid.trailMask, this.trailSnapshot,
-      this.trailWords, this.trailSnapshotWords, onChange
-    );
-  }
-
-  /** Fast path for a single SET_TRAIL cell during a brush stroke. */
-  public syncTrailCell(
-    grid: VoxelGrid, x: number, y: number, z: number, onChange: ChangedCellCallback
-  ): boolean {
-    this.lastTrailVersion = grid.trailVersion;
-    if (!grid.isInBounds(x, y, z)) return false;
-    const idx = grid.getIndex(x, y, z);
-    const current = grid.trailMask[idx];
-    if (this.trailSnapshot[idx] === current) return false;
-    this.trailSnapshot[idx] = current;
-    onChange(x, z);
-    return true;
   }
 
   /** Diffs current against snapshot, reports changed cell x/z, then updates the snapshot. */

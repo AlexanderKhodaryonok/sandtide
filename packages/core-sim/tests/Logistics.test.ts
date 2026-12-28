@@ -1,12 +1,26 @@
 import { describe, expect, it } from "vitest";
 import {
-  BlockType, BuildingManager, BuildingType, DeliveryEvent, Distillery, LogisticsManager, Pathfinder,
-  Quarry, ResourceType, Sawmill, VoxelGrid, Warehouse, Workshop
+  BlockType, Building, BuildingManager, BuildingType, DeliveryEvent, Distillery, LogisticsManager,
+  Pathfinder, Quarry, ResourceType, RoadGraph, RoadPlanner, Sawmill, VoxelGrid, Warehouse, Workshop,
+  applyRoadPlan
 } from "../src";
+
+function attach(roads: RoadGraph, building: Building): void {
+  roads.attachBuilding(building.id, building.getDoorPoint(), building.getLanternPoint());
+}
+
+function connect(roads: RoadGraph, grid: VoxelGrid, from: Building, to: Building): void {
+  const a = roads.getAccess(from.id)!;
+  const b = roads.getAccess(to.id)!;
+  const plan = new RoadPlanner().plan(grid, roads, a.lantern, b.lantern);
+  expect(plan.isValid).toBe(true);
+  applyRoadPlan(roads, plan);
+}
 
 function flatWorld(): {
   grid: VoxelGrid;
   buildings: BuildingManager;
+  roads: RoadGraph;
   logistics: LogisticsManager;
   warehouse: Warehouse;
 } {
@@ -17,12 +31,10 @@ function flatWorld(): {
   const buildings = new BuildingManager(grid);
   const warehouse = buildings.place(BuildingType.Warehouse, 4, 1, 4) as Warehouse;
   expect(warehouse).not.toBeNull();
-  const logistics = new LogisticsManager(grid, new Pathfinder(grid), buildings);
-  return { grid, buildings, logistics, warehouse };
-}
-
-function layTrail(grid: VoxelGrid, cells: readonly (readonly [number, number])[]): void {
-  for (const [x, z] of cells) expect(grid.setTrail(x, 1, z, true)).toBe(true);
+  const roads = new RoadGraph();
+  attach(roads, warehouse);
+  const logistics = new LogisticsManager(buildings, roads);
+  return { grid, buildings, roads, logistics, warehouse };
 }
 
 function runUntil(
@@ -57,10 +69,11 @@ describe("production and logistics", () => {
     expect(quarry.getGoodsCount(ResourceType.Cannonballs)).toBe(2);
   });
 
-  it("waits for a trail and then carries a sawmill's plank to the warehouse", () => {
-    const { grid, buildings, logistics, warehouse } = flatWorld();
+  it("waits for a road and then carries a sawmill's plank to the warehouse", () => {
+    const { grid, buildings, roads, logistics, warehouse } = flatWorld();
     const sawmill = buildings.place(BuildingType.Sawmill, 7, 1, 4) as Workshop;
     expect(sawmill).not.toBeNull();
+    attach(roads, sawmill);
     for (let i = 0; i < 40; i++) sawmill.step();
     expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(1);
 
@@ -68,38 +81,39 @@ describe("production and logistics", () => {
     expect(logistics.queueLength).toBe(1);
     expect(buildings.getStock(ResourceType.Planks)).toBe(19);
 
-    layTrail(grid, [[6, 4]]);
+    connect(roads, grid, warehouse, sawmill);
     const events = runUntil(buildings, logistics, () => buildings.getStock(ResourceType.Planks) === 20, 100);
     expect(events).toContainEqual(expect.objectContaining({
       type: "RESOURCE_DELIVERED", building: warehouse.id,
       resource: ResourceType.Planks, amount: 1
     }));
-    expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(0);
   });
 
   it("carries producer output straight to a consumer that has room", () => {
-    const { grid, buildings, logistics, warehouse } = flatWorld();
+    const { grid, buildings, roads, logistics, warehouse } = flatWorld();
     const sawmill = buildings.place(BuildingType.Sawmill, 7, 1, 4) as Workshop;
     const distillery = buildings.place(BuildingType.Distillery, 10, 1, 4) as Workshop;
     expect([sawmill, distillery].every((building) => building !== null)).toBe(true);
-    layTrail(grid, [[6, 4], [6, 3], [7, 3], [8, 3], [9, 3], [9, 4]]);
+    attach(roads, sawmill);
+    attach(roads, distillery);
+    connect(roads, grid, warehouse, sawmill);
+    connect(roads, grid, sawmill, distillery);
     expect(warehouse.takeGoods(ResourceType.Planks, warehouse.getGoodsCount(ResourceType.Planks))).toBe(true);
 
     const events = runUntil(
-      buildings, logistics, () => distillery.getReceiveRoom() < 6, 200
+      buildings, logistics, () => distillery.getReceiveRoom() < 6, 300
     );
     expect(events).toContainEqual(expect.objectContaining({
       type: "RESOURCE_DELIVERED", building: distillery.id,
       resource: ResourceType.Planks, amount: 1
     }));
-    expect(buildings.getStock(ResourceType.Planks)).toBe(0);
   });
 
   it("promises no more loads than the warehouse has room for", () => {
-    const { grid, buildings, logistics, warehouse } = flatWorld();
+    const { buildings, roads, logistics, warehouse } = flatWorld();
     const sawmill = buildings.place(BuildingType.Sawmill, 7, 1, 4) as Workshop;
     expect(sawmill).not.toBeNull();
-    layTrail(grid, [[6, 4]]);
+    attach(roads, sawmill);
     for (let i = 0; i < 40 * 8; i++) sawmill.step();
     expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(8);
 

@@ -8,7 +8,6 @@ export const CHUNK_SIZE = 32;
  * heightfield blur/normal halo, so mark a band of neighbouring chunks as well.
  */
 export const TERRAIN_CHUNK_MARGIN = 12;
-export const TRAIL_CHUNK_MARGIN = 2;
 
 export function chunkKey(cx: number, cz: number): string {
   return `${cx},${cz}`;

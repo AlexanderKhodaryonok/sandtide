@@ -24,7 +24,13 @@ const SHOULDER_RADIUS = 0.34; // cells
 const SHOULDER_POWER = 2.0;
 const HEIGHT_MIN = -0.8;
 const PAD_CELLS = 2;
-const WATER_TOP_Y = 0.36; // matches the visual sea surface in VoxelScene
+// Shared by the sea plane, camera floor and shoreline wetness so they stay aligned.
+export const WATER_SURFACE_Y = 0.36;
+// Height of a flat beach cell with one Y=0 block, and target depth of the underwater bed.
+const SHORE_TOP_Y = 0.5;
+const SHORE_BED_Y = WATER_SURFACE_Y - 0.56;
+// Compresses the blur-flattened coastal band around the waterline into a clear bank.
+const SHORE_STEEPEN = 8;
 const UV_SCALE = 0.42;
 
 const BLUR_RADIUS = 4;
@@ -606,19 +612,42 @@ export class SandTerrainBuilder {
     }
 
     const field = new Float32Array(outW * outH);
+    const steepenShore = (h: number): number => {
+      if (h <= SHORE_BED_Y || h >= SHORE_TOP_Y) return h;
+      if (h < WATER_SURFACE_Y) {
+        const range = WATER_SURFACE_Y - SHORE_BED_Y;
+        const v = (WATER_SURFACE_Y - h) / range;
+        const warped = (v * SHORE_STEEPEN) / (1 + (SHORE_STEEPEN - 1) * v);
+        return WATER_SURFACE_Y - warped * range;
+      }
+      const range = SHORE_TOP_Y - WATER_SURFACE_Y;
+      const v = (h - WATER_SURFACE_Y) / range;
+      const warped = (v * SHORE_STEEPEN) / (1 + (SHORE_STEEPEN - 1) * v);
+      return WATER_SURFACE_Y + warped * range;
+    };
     for (let j = 0; j < outH; j++) {
       const rawRow = (outJ0 + j - rawJ0) * rw;
+      const sampleJ = outJ0 + j;
+      const cz = Math.min(D - 1, Math.floor(sampleJ / N));
       for (let i = 0; i < outW; i++) {
         const rawIdx = rawRow + (outI0 + i - rawI0);
         const o = Forig[rawIdx];
+        let h: number;
         if (o < -5) {
-          field[j * outW + i] = F[rawIdx];
-          continue;
+          h = F[rawIdx];
+        } else {
+          let t = (o - 0.55) / 0.55;
+          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          const w = 1 - 0.92 * (t * t * (3 - 2 * t));
+          h = o * (1 - w) + F[rawIdx] * w;
         }
-        let t = (o - 0.55) / 0.55;
-        t = t < 0 ? 0 : t > 1 ? 1 : t;
-        const w = 1 - 0.92 * (t * t * (3 - 2 * t));
-        field[j * outW + i] = o * (1 - w) + F[rawIdx] * w;
+        h = steepenShore(h);
+        const sampleI = outI0 + i;
+        const cx = Math.min(W - 1, Math.floor(sampleI / N));
+        if (topPad[(cx + 2) + (cz + 2) * padW] <= 0 && h > SHORE_BED_Y) {
+          h = SHORE_BED_Y;
+        }
+        field[j * outW + i] = h;
       }
     }
     for (let j = 0; j < outH; j++) {
@@ -748,8 +777,8 @@ export class SandTerrainBuilder {
         uvs[vi * 2 + 1] = wz * UV_SCALE;
 
         let w = Math.max(0, Math.min(1, wetAt(wx, wz)));
-        if (h < WATER_TOP_Y + 0.03) {
-          const sub = Math.max(0, Math.min(1, (WATER_TOP_Y + 0.03 - h) / 0.1));
+        if (h < WATER_SURFACE_Y + 0.03) {
+          const sub = Math.max(0, Math.min(1, (WATER_SURFACE_Y + 0.03 - h) / 0.1));
           w = Math.max(w, sub);
         }
         wetness[vi] = w;
@@ -762,7 +791,7 @@ export class SandTerrainBuilder {
           0.62 * valueNoise(wx * 0.19, wz * 0.19, 11) +
           0.38 * valueNoise(wx * 0.45, wz * 0.45, 23);
         const variation = 0.93 + n * 0.13;
-        const damp = Math.max(0, Math.min(1, (WATER_TOP_Y + 0.12 - h) / 0.24));
+        const damp = Math.max(0, Math.min(1, (WATER_SURFACE_Y + 0.12 - h) / 0.24));
         const factor = ao * slope * variation * (1 - damp * 0.14);
         tmpColor.setRGB(
           sampleField(this.colR, wx, wz),

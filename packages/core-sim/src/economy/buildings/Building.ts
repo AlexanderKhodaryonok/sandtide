@@ -1,5 +1,6 @@
-import { VoxelGrid } from "../../grid/VoxelGrid";
+import { RoadPoint } from "../../grid/RoadTypes";
 import { RESOURCE_COUNT, ResourceType } from "../resources/Resources";
+import { computeBuildingAccess } from "./BuildingAccess";
 import { BuildingDef, BuildingType, getBuildingDef } from "./BuildingDef";
 
 /**
@@ -47,29 +48,14 @@ export abstract class Building {
     return total / this.def.outputStorage;
   }
 
-  /** Whether a unit standing in the cell is at the building: right beside the footprint, on its level. */
-  public isAccessCell(x: number, y: number, z: number): boolean {
-    if (y !== this.y) return false;
-    const dx = x - this.x;
-    const dz = z - this.z;
-    const size = this.def.size;
-    if (dx < -1 || dx > size || dz < -1 || dz > size) return false;
-    return dx < 0 || dx >= size || dz < 0 || dz >= size;
+  /** Fixed door position of this building in deci-cells. */
+  public getDoorPoint(): RoadPoint {
+    return computeBuildingAccess(this.def, this.x, this.z).door;
   }
 
-  /** The cells beside the footprint that a unit can stand in, as cell indices in row-major order. */
-  public getAccessCells(grid: VoxelGrid): Int32Array {
-    const size = this.def.size;
-    const cells: number[] = [];
-    for (let dz = -1; dz <= size; dz++) {
-      for (let dx = -1; dx <= size; dx++) {
-        if (dx >= 0 && dx < size && dz >= 0 && dz < size) continue;
-        const cx = this.x + dx;
-        const cz = this.z + dz;
-        if (grid.isStandable(cx, this.y, cz)) cells.push(grid.getIndex(cx, this.y, cz));
-      }
-    }
-    return Int32Array.from(cells);
+  /** Fixed lantern position outside the building in deci-cells. */
+  public getLanternPoint(): RoadPoint {
+    return computeBuildingAccess(this.def, this.x, this.z).lantern;
   }
 
   /** Advances the building by one tick. */
