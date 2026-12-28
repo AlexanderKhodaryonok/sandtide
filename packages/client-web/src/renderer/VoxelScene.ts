@@ -54,7 +54,8 @@ const TACTICAL_TIME_SCALE = 0.2;
 // A drag shorter than this on the ground plane does not turn the squad.
 const AIM_DRAG_MIN = 0.08;
 const AIM_DRAG_MIN_SQ = AIM_DRAG_MIN * AIM_DRAG_MIN;
-// Keyboard camera controls (UX_UI_SPEC 1.1): WASD/arrows pan on XZ, Q/E orbit the target.
+// Keyboard camera controls (UX_UI_SPEC 1.1): WASD/arrows pan on XZ, Q/E orbit the target,
+// Backspace resets the view angle.
 const CAMERA_PAN_KEYS = new Set([
   "KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"
 ]);
@@ -80,10 +81,21 @@ const CAMERA_DAMPING_REFERENCE_FPS = 60;
 // One wheel step moves a target boom distance; the camera eases toward it exponentially.
 const CAMERA_ZOOM_SMOOTHING_RATE = 14;
 const CAMERA_ZOOM_SETTLE_DISTANCE = 0.001;
+// Cursor zoom pivots about the ground point under the pointer, but pulls that pivot no farther
+// than this fraction of the boom distance from the target so a horizon hit cannot sling the
+// target across the island.
+const CAMERA_ZOOM_ANCHOR_MAX_RADIUS = 0.5;
 // Camera collision keeps this gap to terrain and objects, sampling along the boom.
 const CAMERA_COLLISION_MARGIN = 0.35;
 const CAMERA_COLLISION_STEP = 0.4;
 const CAMERA_COLLISION_EXIT_SEARCH = 96;
+// A collision that would shrink the boom by more than this (or below minDistance) is rolled
+// back to the last clear view instead of teleporting the camera toward the target.
+const CAMERA_COLLISION_JUMP_FRACTION = 0.5;
+const CAMERA_COLLISION_JUMP_MIN = 2;
+// Zooming out into a slope tilts the boom steeper at this angular rate (rad/s) until it clears.
+const CAMERA_COLLISION_LIFT_RATE = 2;
+const CAMERA_COLLISION_LIFT_SAMPLES = 4;
 const CAMERA_SEA_FLOOR_Y = 0.36;
 // Polar limits keep the view off the exact zenith (no gimbal lock when orbiting)
 // and above the horizon enough that the camera cannot slip under mountain ridges.
@@ -94,7 +106,8 @@ const CAMERA_TARGET_MARGIN = 2;
 // Lowest orbit target height (over the sea); on land it rides the rendered surface plus a lift.
 const CAMERA_TARGET_Y = 1;
 const CAMERA_TARGET_SURFACE_OFFSET = 0.5;
-// Eases the target down when the ground drops away; rising ground lifts it immediately.
+// Eases the target vertically as the terrain under it changes, so crossing a terraced slope
+// does not snap the whole view up or down.
 const CAMERA_TARGET_HEIGHT_SMOOTHING_RATE = 10;
 // Conservative heights of rendered building bodies, used as camera collision boxes.
 function cameraBuildingHeight(type: BuildingType): number {
@@ -241,9 +254,17 @@ export class VoxelScene {
   private readonly dragPoint = new THREE.Vector3();
   private readonly draftPoint = new THREE.Vector3();
   private readonly heldCameraKeys = new Set<string>();
-  private readonly touchPointers = new Set<number>();
   private readonly activeCanvasPointers = new Set<number>();
   private zoomTargetDistance = 0;
+  /** Screen point (NDC) of the last wheel zoom; null while zooming about the target. */
+  private readonly zoomCursorNdc = new THREE.Vector2();
+  private zoomAtCursor = false;
+  private zoomOutRequested = false;
+  private readonly zoomAnchor = new THREE.Vector3();
+  private readonly zoomRayDir = new THREE.Vector3();
+  private readonly zoomCheckTarget = new THREE.Vector3();
+  private readonly lastSafeCamera = new THREE.Vector3();
+  private readonly lastSafeTarget = new THREE.Vector3();
   private lastCameraTime = performance.now();
   private readonly cameraOffset = new THREE.Vector3();
   private readonly cameraForward = new THREE.Vector3();
@@ -253,6 +274,7 @@ export class VoxelScene {
   private readonly cameraHomeDirection = new THREE.Vector3();
   private readonly cameraAxis = new THREE.Vector3(0, 1, 0);
   private readonly cameraDir = new THREE.Vector3();
+  private readonly cameraLiftDir = new THREE.Vector3();
   private readonly cameraFitRight = new THREE.Vector3();
   private readonly cameraFitUp = new THREE.Vector3();
   private readonly cameraProbe: SurfaceProbe = { height: 0, normalY: 1, rock: false };
@@ -334,6 +356,8 @@ export class VoxelScene {
 
     this.controls = this.createCameraControls(target);
     this.zoomTargetDistance = this.camera.position.distanceTo(this.controls.target);
+    this.lastSafeCamera.copy(this.camera.position);
+    this.lastSafeTarget.copy(this.controls.target);
 
     this.setupLights();
 
@@ -511,12 +535,16 @@ export class VoxelScene {
     controls.zoomSpeed = CAMERA_ZOOM_SPEED;
     // Pan along the ground plane so the target never drifts vertically.
     controls.screenSpacePanning = false;
-    // LMB is reserved for building/selection, RMB pans, MMB rotates the camera (UX_UI_SPEC 1.1).
+    // LMB is reserved for building/selection; RMB click removes/deselects and RMB drag pans;
+    // MMB click sends a carrier and MMB drag rotates the camera (UX_UI_SPEC 1.1/1.2).
     controls.mouseButtons = {
       LEFT: null,
       MIDDLE: THREE.MOUSE.ROTATE,
       RIGHT: THREE.MOUSE.PAN
     };
+    // Controls are PC-only (mouse + keyboard per UX_UI_SPEC 1.1): disable OrbitControls'
+    // default touch gestures so a touch cannot fight the mouse mapping or game clicks.
+    controls.touches = { ONE: null, TWO: null };
     controls.update();
     return controls;
   }
@@ -576,7 +604,7 @@ export class VoxelScene {
    * click with a few pixels of jitter never nudges the camera or skews its terrain pick.
    */
   private onPointerDownCapture = (e: PointerEvent): void => {
-    if (!e.isTrusted) return;
+    if (!e.isTrusted || e.pointerType === "touch") return;
     if (!this.shouldGateCameraDrag(e)) return;
     this.pendingCameraDrag = {
       pointerId: e.pointerId,
@@ -605,8 +633,6 @@ export class VoxelScene {
   /** Mouse presses OrbitControls would turn into a camera drag while they also carry a click action. */
   private shouldGateCameraDrag(e: PointerEvent): boolean {
     if (this.pendingCameraDrag !== null || !this.controls.enabled) return false;
-    // Touch has its own multi-finger gestures; this gate covers the mouse click/drag conflict.
-    if (e.pointerType === "touch") return false;
     // MMB is the move-test-unit order in every mode and rotate/pan in OrbitControls.
     if (e.button === 1) return true;
     if (e.button !== 2) return false;
@@ -700,7 +726,7 @@ export class VoxelScene {
   }
 
   private onPointerDown = (e: PointerEvent): void => {
-    if (!e.isTrusted) return;
+    if (!e.isTrusted || e.pointerType === "touch") return;
     this.syncCameraMode();
     this.clickPress = null;
     if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
@@ -815,6 +841,7 @@ export class VoxelScene {
   }
 
   private onPointerUp = (e: PointerEvent): void => {
+    if (e.pointerType === "touch") return;
     if (this.trailStroke !== null && e.pointerId === this.trailStroke.pointerId) {
       this.endTrailStroke();
       return;
@@ -847,6 +874,7 @@ export class VoxelScene {
   };
 
   private onPointerCancel = (e: PointerEvent): void => {
+    if (e.pointerType === "touch") return;
     this.clearCameraDragGate(true);
     this.movePress = null;
     this.clickPress = null;
@@ -857,34 +885,30 @@ export class VoxelScene {
   };
 
   private onPointerMove = (e: PointerEvent): void => {
-    if (!e.isTrusted) return;
+    if (!e.isTrusted || e.pointerType === "touch") return;
     this.ghostAt = { x: e.clientX, y: e.clientY };
     if (this.trailStroke !== null) this.continueTrailStroke(e);
     if (this.orderAim !== null) this.updateAimFromPointer(e.clientX, e.clientY);
   };
 
-  private onPointerLeave = (): void => {
+  private onPointerLeave = (e: PointerEvent): void => {
+    if (e.pointerType === "touch") return;
     this.ghostAt = null;
   };
 
-  /**
-   * Tracks active canvas pointers so capture can be released on focus loss, and fingers so
-   * touch pinch handled by OrbitControls is not smoothed against by updateZoom().
-   */
+  /** Tracks active canvas pointers so capture can be released on focus loss. */
   private onWindowPointer = (e: PointerEvent): void => {
     if (e.type === "pointerdown") {
       if (e.target !== this.renderer.domElement) return;
       this.activeCanvasPointers.add(e.pointerId);
-      if (e.pointerType === "touch") this.touchPointers.add(e.pointerId);
     } else {
       this.activeCanvasPointers.delete(e.pointerId);
-      this.touchPointers.delete(e.pointerId);
     }
   };
 
   /**
    * Intercepts the wheel before OrbitControls so zoom eases toward a target boom distance
-   * instead of jumping a whole notch in one update(). Touch pinch stays with OrbitControls.
+   * instead of jumping a whole notch in one update(). Touch gestures are disabled (PC-only).
    */
   private onWheel = (e: WheelEvent): void => {
     if (e.target !== this.renderer.domElement) return;
@@ -904,6 +928,15 @@ export class VoxelScene {
       ? this.zoomTargetDistance * scale
       : this.zoomTargetDistance / scale;
     this.zoomTargetDistance = this.clampZoomDistance(next);
+    this.zoomOutRequested = deltaY > 0;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      this.zoomCursorNdc.set(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1
+      );
+      this.zoomAtCursor = true;
+    }
   };
 
   private clampZoomDistance(distance: number): number {
@@ -983,12 +1016,13 @@ export class VoxelScene {
    */
   private resetOrbitControls(): void {
     this.releasePointerCaptures();
-    this.touchPointers.clear();
     const target = this.controls.target;
     this.controls.dispose();
     this.controls = this.createCameraControls(target);
     this.syncCameraMode();
     this.zoomTargetDistance = this.camera.position.distanceTo(this.controls.target);
+    this.zoomAtCursor = false;
+    this.zoomOutRequested = false;
   }
 
   private releasePointerCaptures(): void {
@@ -1316,6 +1350,79 @@ export class VoxelScene {
     return dt;
   }
 
+  /**
+   * Scales the camera boom about the ground point under the wheel cursor so that point stays
+   * on its screen pixel while zooming (orientation and target height stay unchanged). The
+   * pivot is pulled within CAMERA_ZOOM_ANCHOR_MAX_RADIUS of the target so a far or horizon
+   * hit cannot move the target across the island in one step. Returns false when the cursor
+   * ray misses the ground plane, letting the caller zoom centred.
+   */
+  private zoomAboutCursor(scale: number, distance: number): boolean {
+    if (!this.zoomAtCursor) return false;
+    this.camera.updateMatrixWorld();
+    this.zoomAnchor.set(this.zoomCursorNdc.x, this.zoomCursorNdc.y, 0.5).unproject(this.camera);
+    this.zoomRayDir.subVectors(this.zoomAnchor, this.camera.position);
+    const rayLength = this.zoomRayDir.length();
+    if (rayLength < 1e-6) return false;
+    this.zoomRayDir.multiplyScalar(1 / rayLength);
+    const target = this.controls.target;
+    if (this.zoomRayDir.y >= 0) return false;
+    const hitDistance = (target.y - this.camera.position.y) / this.zoomRayDir.y;
+    if (!Number.isFinite(hitDistance) || hitDistance <= 0 || hitDistance > 1e12) return false;
+    this.zoomAnchor.copy(this.camera.position).addScaledVector(this.zoomRayDir, hitDistance);
+    if (
+      !Number.isFinite(this.zoomAnchor.x) ||
+      !Number.isFinite(this.zoomAnchor.z)
+    ) {
+      return false;
+    }
+    this.zoomAnchor.y = target.y;
+    const offsetX = this.zoomAnchor.x - target.x;
+    const offsetZ = this.zoomAnchor.z - target.z;
+    const offsetSq = offsetX * offsetX + offsetZ * offsetZ;
+    const maxRadius = distance * CAMERA_ZOOM_ANCHOR_MAX_RADIUS;
+    if (offsetSq > maxRadius * maxRadius) {
+      const pull = maxRadius / Math.sqrt(offsetSq);
+      this.zoomAnchor.x = target.x + offsetX * pull;
+      this.zoomAnchor.z = target.z + offsetZ * pull;
+    }
+    const nextDistance = distance * scale;
+    const rawTargetX = this.zoomAnchor.x + (target.x - this.zoomAnchor.x) * scale;
+    const rawTargetZ = this.zoomAnchor.z + (target.z - this.zoomAnchor.z) * scale;
+    const { width, depth } = this.sim.grid;
+    const nextTargetX = Math.min(Math.max(rawTargetX, -CAMERA_TARGET_MARGIN), width - 1 + CAMERA_TARGET_MARGIN);
+    const nextTargetZ = Math.min(Math.max(rawTargetZ, -CAMERA_TARGET_MARGIN), depth - 1 + CAMERA_TARGET_MARGIN);
+    let nextTargetY = CAMERA_TARGET_Y;
+    let hasSurface = false;
+    let surfaceY = 0;
+    if (this.sampleRenderedSurface(nextTargetX, nextTargetZ, this.cameraProbe)) {
+      hasSurface = true;
+      surfaceY = this.cameraProbe.height;
+      nextTargetY = Math.max(nextTargetY, surfaceY + CAMERA_TARGET_SURFACE_OFFSET);
+    }
+    // The target eases vertically, so check the boom at the lowest height it will pass while
+    // rising; a ridge that blocks only midway would otherwise snap the camera later.
+    let checkY = nextTargetY;
+    if (nextTargetY > target.y) {
+      checkY = Math.max(target.y, hasSurface ? surfaceY + 1e-3 : target.y);
+    }
+    this.zoomCheckTarget.set(nextTargetX, checkY, nextTargetZ);
+    this.zoomRayDir.subVectors(this.camera.position, target);
+    const boomLength = this.zoomRayDir.length();
+    if (boomLength < 1e-6) return false;
+    this.zoomRayDir.multiplyScalar(1 / boomLength);
+    if (
+      this.isCameraPointBlocked(nextTargetX, nextTargetY, nextTargetZ) ||
+      this.safeBoomDistance(this.zoomCheckTarget, this.zoomRayDir, nextDistance) < nextDistance - 1e-3
+    ) {
+      // The new target would leave the boom blocked (e.g. sliding onto a ridge); stay centred.
+      return false;
+    }
+    this.camera.position.sub(this.zoomAnchor).multiplyScalar(scale).add(this.zoomAnchor);
+    target.sub(this.zoomAnchor).multiplyScalar(scale).add(this.zoomAnchor);
+    return true;
+  }
+
   /** Exponential ease of the camera boom toward zoomTargetDistance, independent of frame rate. */
   private updateZoom(dt: number): void {
     const target = this.controls.target;
@@ -1323,26 +1430,28 @@ export class VoxelScene {
     const distance = offset.length();
     if (distance < 1e-4) return;
 
-    // While fingers are down OrbitControls handles pinch directly: follow it, don't fight it.
-    if (this.touchPointers.size > 0) {
-      this.zoomTargetDistance = this.clampZoomDistance(distance);
-      return;
-    }
-
     const goal = this.clampZoomDistance(this.zoomTargetDistance);
     this.zoomTargetDistance = goal;
     const remaining = goal - distance;
     if (Math.abs(remaining) <= CAMERA_ZOOM_SETTLE_DISTANCE) {
       if (remaining !== 0) {
-        offset.multiplyScalar(goal / distance);
-        this.camera.position.copy(target).add(offset);
+        const scale = goal / distance;
+        if (!this.zoomAboutCursor(scale, distance)) {
+          offset.multiplyScalar(scale);
+          this.camera.position.copy(target).add(offset);
+        }
       }
+      this.zoomAtCursor = false;
+      this.zoomOutRequested = false;
       return;
     }
 
     const alpha = 1 - Math.exp(-CAMERA_ZOOM_SMOOTHING_RATE * dt);
-    offset.multiplyScalar((distance + remaining * alpha) / distance);
-    this.camera.position.copy(target).add(offset);
+    const scale = (distance + remaining * alpha) / distance;
+    if (!this.zoomAboutCursor(scale, distance)) {
+      offset.multiplyScalar(scale);
+      this.camera.position.copy(target).add(offset);
+    }
   }
 
   /**
@@ -1364,11 +1473,10 @@ export class VoxelScene {
     if (this.sampleRenderedSurface(clampedX, clampedZ, this.cameraProbe)) {
       desiredY = Math.max(desiredY, this.cameraProbe.height + CAMERA_TARGET_SURFACE_OFFSET);
     }
-    const descentAlpha = dt > 0
+    const heightAlpha = dt > 0
       ? 1 - Math.exp(-CAMERA_TARGET_HEIGHT_SMOOTHING_RATE * dt)
       : 1;
-    const easedY = target.y + (desiredY - target.y) * descentAlpha;
-    const clampedY = Math.max(desiredY, easedY);
+    const clampedY = target.y + (desiredY - target.y) * heightAlpha;
     const dx = clampedX - target.x;
     const dy = clampedY - target.y;
     const dz = clampedZ - target.z;
@@ -1388,6 +1496,10 @@ export class VoxelScene {
     if (distance < 1e-4) return;
     this.camera.position.copy(target).addScaledVector(this.cameraHomeDirection, distance);
     this.zoomTargetDistance = distance;
+    this.zoomAtCursor = false;
+    this.zoomOutRequested = false;
+    this.lastSafeCamera.copy(this.camera.position);
+    this.lastSafeTarget.copy(target);
     this.controls.enableDamping = false;
     this.controls.update();
     this.controls.enableDamping = true;
@@ -1452,6 +1564,25 @@ export class VoxelScene {
     return (lo + hi) * 0.5;
   }
 
+  /** Distance to the first obstruction along a boom from a clear target, capped at maxDistance. */
+  private safeBoomDistance(
+    target: THREE.Vector3, dir: THREE.Vector3, maxDistance: number
+  ): number {
+    let prevT = 0;
+    for (let t = CAMERA_COLLISION_STEP; ; t += CAMERA_COLLISION_STEP) {
+      const sampleT = Math.min(t, maxDistance);
+      const px = target.x + dir.x * sampleT;
+      const py = target.y + dir.y * sampleT;
+      const pz = target.z + dir.z * sampleT;
+      if (this.isCameraPointBlocked(px, py, pz)) {
+        const hit = this.findCameraTransition(target, dir, prevT, sampleT, false);
+        return Math.max(0.05, hit - CAMERA_COLLISION_MARGIN);
+      }
+      if (sampleT >= maxDistance) return maxDistance;
+      prevT = sampleT;
+    }
+  }
+
   /**
    * Keeps the camera out of terrain and objects after OrbitControls moves it. With a clear
    * target the camera stops before the first obstruction on the boom; if the camera itself
@@ -1466,24 +1597,18 @@ export class VoxelScene {
     dir.multiplyScalar(1 / dist);
 
     if (!this.isCameraPointBlocked(target.x, target.y, target.z)) {
-      let prevT = 0;
-      for (let t = CAMERA_COLLISION_STEP; ; t += CAMERA_COLLISION_STEP) {
-        const sampleT = Math.min(t, dist);
-        const px = target.x + dir.x * sampleT;
-        const py = target.y + dir.y * sampleT;
-        const pz = target.z + dir.z * sampleT;
-        if (this.isCameraPointBlocked(px, py, pz)) {
-          const hit = this.findCameraTransition(target, dir, prevT, sampleT, false);
-          const safe = Math.max(0.05, hit - CAMERA_COLLISION_MARGIN);
-          if (safe < dist) {
-            camera.copy(target).addScaledVector(dir, safe);
-            return true;
-          }
+      const safe = this.safeBoomDistance(target, dir, dist);
+      if (safe < dist) {
+        if (!this.isCameraPointBlocked(camera.x, camera.y, camera.z)) {
+          // The camera itself is in open air; only something close to the target (a ridge the
+          // target slid onto) crosses the sight line. Collapsing the whole boom onto the
+          // target would teleport the view, so keep the clear camera position.
           return false;
         }
-        if (sampleT >= dist) return false;
-        prevT = sampleT;
+        camera.copy(target).addScaledVector(dir, safe);
+        return true;
       }
+      return false;
     }
 
     if (!this.isCameraPointBlocked(camera.x, camera.y, camera.z)) return false;
@@ -1501,6 +1626,52 @@ export class VoxelScene {
       prevT = t;
     }
     return false;
+  }
+
+  /**
+   * When zooming out drives the boom into a slope, tilt it steeper (towards top-down) about the
+   * target so the camera climbs over the obstruction instead of freezing against it. Limited
+   * to CAMERA_COLLISION_LIFT_RATE and reports success only if it found a clear point farther
+   * out than currentDistance.
+   */
+  private liftCameraForZoomOut(
+    currentDistance: number, maxDistance: number, dt: number
+  ): boolean {
+    if (dt <= 0 || maxDistance <= currentDistance + 1e-4) return false;
+    const target = this.controls.target;
+    if (this.isCameraPointBlocked(target.x, target.y, target.z)) return false;
+    const dir = this.cameraDir.subVectors(this.camera.position, target);
+    const dist = dir.length();
+    if (dist < 1e-4) return false;
+    dir.multiplyScalar(1 / dist);
+    const phi = Math.acos(Math.max(-1, Math.min(1, dir.y)));
+    const horizontal = Math.hypot(dir.x, dir.z);
+    if (horizontal < 1e-6 || phi <= CAMERA_MIN_POLAR_ANGLE + 1e-4) return false;
+    const hx = dir.x / horizontal;
+    const hz = dir.z / horizontal;
+    const maxStep = CAMERA_COLLISION_LIFT_RATE * dt;
+    let bestPhi = phi;
+    let bestSafe = currentDistance;
+    for (let i = 1; i <= CAMERA_COLLISION_LIFT_SAMPLES; i++) {
+      const candidatePhi = Math.max(
+        CAMERA_MIN_POLAR_ANGLE,
+        phi - maxStep * (i / CAMERA_COLLISION_LIFT_SAMPLES)
+      );
+      if (candidatePhi >= phi - 1e-4) break;
+      const sinPhi = Math.sin(candidatePhi);
+      this.cameraLiftDir.set(hx * sinPhi, Math.cos(candidatePhi), hz * sinPhi);
+      const safe = this.safeBoomDistance(target, this.cameraLiftDir, maxDistance);
+      if (safe > bestSafe + 1e-4) {
+        bestSafe = safe;
+        bestPhi = candidatePhi;
+      }
+    }
+    if (bestPhi >= phi - 1e-4) return false;
+    const sinPhi = Math.sin(bestPhi);
+    this.cameraLiftDir.set(hx * sinPhi, Math.cos(bestPhi), hz * sinPhi);
+    this.camera.position.copy(target).addScaledVector(this.cameraLiftDir, bestSafe);
+    this.camera.lookAt(target);
+    return true;
   }
 
   /**
@@ -1696,10 +1867,34 @@ export class VoxelScene {
     const cameraDt = this.updateCamera();
     this.controls.update();
     this.clampCameraTarget(cameraDt);
+    const attemptedDistance = this.camera.position.distanceTo(this.controls.target);
     if (this.resolveCameraCollision()) {
-      // A wall stopped the boom: adopt the reached distance so zoom does not keep pushing into it.
-      this.zoomTargetDistance = this.camera.position.distanceTo(this.controls.target);
+      const reached = this.camera.position.distanceTo(this.controls.target);
+      const previousDistance = this.lastSafeCamera.distanceTo(this.lastSafeTarget);
+      const collapsed = reached < this.controls.minDistance - 1e-4 ||
+        reached < previousDistance * CAMERA_COLLISION_JUMP_FRACTION &&
+        previousDistance - reached > CAMERA_COLLISION_JUMP_MIN;
+      const climbed = !collapsed &&
+        this.zoomOutRequested &&
+        this.zoomTargetDistance > reached + 1e-4 &&
+        this.liftCameraForZoomOut(reached, attemptedDistance, cameraDt);
+      if (collapsed) {
+        // The boom was cut through a ridge/tree: keep the previous clear view instead of
+        // snapping the camera onto the target, and stop pushing in that direction.
+        this.camera.position.copy(this.lastSafeCamera);
+        this.controls.target.copy(this.lastSafeTarget);
+        this.camera.lookAt(this.controls.target);
+        this.zoomTargetDistance = previousDistance;
+        this.zoomAtCursor = false;
+        this.zoomOutRequested = false;
+      } else if (!climbed) {
+        // A wall stopped the boom: adopt the reached distance so zoom does not keep pushing into it.
+        this.zoomTargetDistance = reached;
+        if (this.zoomOutRequested) this.zoomOutRequested = false;
+      }
     }
+    this.lastSafeCamera.copy(this.camera.position);
+    this.lastSafeTarget.copy(this.controls.target);
 
     const grid = this.sim.grid;
     const terrainMargin = this.initialized ? this.sandBuilder.haloMargin : TERRAIN_CHUNK_MARGIN;
@@ -1895,6 +2090,8 @@ export class VoxelScene {
   /** Rescales the camera boom and zoom target so the island keeps its relative framing. */
   private scaleCameraDistance(ratio: number): void {
     if (!Number.isFinite(ratio) || ratio <= 0) return;
+    this.zoomAtCursor = false;
+    this.zoomOutRequested = false;
     this.zoomTargetDistance = this.clampZoomDistance(this.zoomTargetDistance * ratio);
     const target = this.controls.target;
     const offset = this.cameraOffset.subVectors(this.camera.position, target);
@@ -1903,6 +2100,8 @@ export class VoxelScene {
     const next = this.clampZoomDistance(distance * ratio);
     offset.multiplyScalar(next / distance);
     this.camera.position.copy(target).add(offset);
+    this.lastSafeCamera.copy(this.camera.position);
+    this.lastSafeTarget.copy(target);
   }
 
   private onResize = (): void => {
@@ -1936,7 +2135,6 @@ export class VoxelScene {
   public dispose(): void {
     this.spaceHeld = false;
     this.heldCameraKeys.clear();
-    this.touchPointers.clear();
     this.clearCameraDragGate(true);
     this.movePress = null;
     this.clickPress = null;
