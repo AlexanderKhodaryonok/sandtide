@@ -169,8 +169,18 @@ function createStoneDepositGeometry(): THREE.BufferGeometry {
 }
 
 interface PropChunk {
-  visuals: THREE.InstancedMesh[];
+  palms: PreparedProp[];
+  forests: PreparedProp[];
+  boulders: PreparedProp[];
+  stones: PreparedProp[];
   pick: THREE.InstancedMesh | null;
+}
+
+interface PropBatch {
+  mesh: THREE.InstancedMesh;
+  readonly geometry: THREE.BufferGeometry;
+  readonly material: THREE.Material;
+  capacity: number;
 }
 
 /** Draws palm trees, forest trees, boulders and stone deposits from the prop layer. */
@@ -203,11 +213,24 @@ export class PropRenderer {
   private readonly pickGeometry = new THREE.BoxGeometry(1, 1, 1);
   private readonly pickMaterial = new THREE.MeshBasicMaterial();
   private readonly dummy = new THREE.Object3D();
+  private readonly tint = new THREE.Color();
+  private readonly palmTrunkBatch: PropBatch;
+  private readonly palmCrownBatch: PropBatch;
+  private readonly forestTrunkBatch: PropBatch;
+  private readonly forestCanopyBatch: PropBatch;
+  private readonly boulderBatch: PropBatch;
+  private readonly stoneDepositBatch: PropBatch;
   private chunks: (PropChunk | null)[] = [];
   private chunkCols = 0;
   private chunkRows = 0;
 
   constructor(private readonly scene: THREE.Scene) {
+    this.palmTrunkBatch = this.createBatch(this.trunkGeometry, this.trunkMaterial);
+    this.palmCrownBatch = this.createBatch(this.crownGeometry, this.crownMaterial);
+    this.forestTrunkBatch = this.createBatch(this.forestTrunkGeometry, this.forestTrunkMaterial);
+    this.forestCanopyBatch = this.createBatch(this.forestCanopyGeometry, this.forestCanopyMaterial);
+    this.boulderBatch = this.createBatch(this.boulderGeometry, this.boulderMaterial);
+    this.stoneDepositBatch = this.createBatch(this.stoneDepositGeometry, this.stoneDepositMaterial);
     this.scene.add(this.group);
   }
 
@@ -223,6 +246,7 @@ export class PropRenderer {
         this.rebuildChunk(grid, cx, cz, sample, rockGreenCeiling);
       }
     }
+    this.syncVisuals();
   }
 
   public rebuildDirty(
@@ -231,11 +255,14 @@ export class PropRenderer {
     sample: SurfaceSampler,
     rockGreenCeiling: number
   ): void {
+    let changed = false;
     for (const key of dirty) {
       const [cx, cz] = parseChunkKey(key);
       if (cx < 0 || cz < 0 || cx >= this.chunkCols || cz >= this.chunkRows) continue;
       this.rebuildChunk(grid, cx, cz, sample, rockGreenCeiling);
+      changed = true;
     }
+    if (changed) this.syncVisuals();
   }
 
   /** All per-chunk invisible exact prop picking boxes. */
@@ -319,57 +346,6 @@ export class PropRenderer {
       }
     }
 
-    const visuals: THREE.InstancedMesh[] = [];
-    if (palms.length > 0) {
-      const trunks = new THREE.InstancedMesh(this.trunkGeometry, this.trunkMaterial, palms.length);
-      const crowns = new THREE.InstancedMesh(this.crownGeometry, this.crownMaterial, palms.length);
-      for (let i = 0; i < palms.length; i++) {
-        this.writeInstanceMatrix(palms[i], i, trunks, crowns);
-      }
-      this.finishMesh(trunks, visuals);
-      this.finishMesh(crowns, visuals);
-    }
-
-    if (forests.length > 0) {
-      const trunks = new THREE.InstancedMesh(
-        this.forestTrunkGeometry, this.forestTrunkMaterial, forests.length
-      );
-      const canopies = new THREE.InstancedMesh(
-        this.forestCanopyGeometry, this.forestCanopyMaterial, forests.length
-      );
-      for (let i = 0; i < forests.length; i++) {
-        this.writeInstanceMatrix(forests[i], i, trunks, canopies);
-      }
-      this.finishMesh(trunks, visuals);
-      this.finishMesh(canopies, visuals);
-    }
-
-    if (boulders.length > 0) {
-      const rocks = new THREE.InstancedMesh(
-        this.boulderGeometry, this.boulderMaterial, boulders.length
-      );
-      for (let i = 0; i < boulders.length; i++) {
-        this.writeInstanceMatrix(boulders[i], i, rocks, null);
-      }
-      this.finishMesh(rocks, visuals);
-    }
-
-    if (stones.length > 0) {
-      const outcrops = new THREE.InstancedMesh(
-        this.stoneDepositGeometry, this.stoneDepositMaterial, stones.length
-      );
-      const tint = new THREE.Color();
-      for (let i = 0; i < stones.length; i++) {
-        this.writeInstanceMatrix(stones[i], i, outcrops, null);
-        const cell = stones[i].cell;
-        const shade = 0.78 + cellHash(cell.x, cell.z, 911) * 0.34;
-        tint.setRGB(shade, shade * 0.97, shade * 0.92);
-        outcrops.setColorAt(i, tint);
-      }
-      if (outcrops.instanceColor !== null) outcrops.instanceColor.needsUpdate = true;
-      this.finishMesh(outcrops, visuals);
-    }
-
     // Stone deposits are non-blocking markers: they stay out of the prop pick boxes.
     const total = palms.length + forests.length + boulders.length;
     let pick: THREE.InstancedMesh | null = null;
@@ -384,7 +360,103 @@ export class PropRenderer {
       pick.computeBoundingSphere();
       this.group.add(pick);
     }
-    this.chunks[cz * this.chunkCols + cx] = { visuals, pick };
+    this.chunks[cz * this.chunkCols + cx] = { palms, forests, boulders, stones, pick };
+  }
+
+  private createBatch(geometry: THREE.BufferGeometry, material: THREE.Material): PropBatch {
+    const mesh = new THREE.InstancedMesh(geometry, material, 0);
+    mesh.count = 0;
+    mesh.visible = false;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
+    return { mesh, geometry, material, capacity: 0 };
+  }
+
+  private ensureCapacity(batch: PropBatch, needed: number): void {
+    if (needed <= batch.capacity) return;
+    const previous = batch.mesh;
+    const mesh = new THREE.InstancedMesh(batch.geometry, batch.material, needed);
+    mesh.count = 0;
+    mesh.visible = false;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    this.group.remove(previous);
+    previous.dispose();
+    this.group.add(mesh);
+    batch.mesh = mesh;
+    batch.capacity = needed;
+  }
+
+  /** Rebuilds all global instance buffers from per-chunk prop lists. */
+  private syncVisuals(): void {
+    let palmTotal = 0;
+    let forestTotal = 0;
+    let boulderTotal = 0;
+    let stoneTotal = 0;
+    for (let i = 0; i < this.chunks.length; i++) {
+      const chunk = this.chunks[i];
+      if (chunk === undefined || chunk === null) continue;
+      palmTotal += chunk.palms.length;
+      forestTotal += chunk.forests.length;
+      boulderTotal += chunk.boulders.length;
+      stoneTotal += chunk.stones.length;
+    }
+    this.ensureCapacity(this.palmTrunkBatch, palmTotal);
+    this.ensureCapacity(this.palmCrownBatch, palmTotal);
+    this.ensureCapacity(this.forestTrunkBatch, forestTotal);
+    this.ensureCapacity(this.forestCanopyBatch, forestTotal);
+    this.ensureCapacity(this.boulderBatch, boulderTotal);
+    this.ensureCapacity(this.stoneDepositBatch, stoneTotal);
+
+    let palm = 0;
+    let forest = 0;
+    let boulder = 0;
+    let stone = 0;
+    for (let i = 0; i < this.chunks.length; i++) {
+      const chunk = this.chunks[i];
+      if (chunk === undefined || chunk === null) continue;
+      for (let j = 0; j < chunk.palms.length; j++) {
+        this.writeInstanceMatrix(
+          chunk.palms[j], palm, this.palmTrunkBatch.mesh, this.palmCrownBatch.mesh
+        );
+        palm++;
+      }
+      for (let j = 0; j < chunk.forests.length; j++) {
+        this.writeInstanceMatrix(
+          chunk.forests[j], forest, this.forestTrunkBatch.mesh, this.forestCanopyBatch.mesh
+        );
+        forest++;
+      }
+      for (let j = 0; j < chunk.boulders.length; j++) {
+        this.writeInstanceMatrix(chunk.boulders[j], boulder, this.boulderBatch.mesh, null);
+        boulder++;
+      }
+      for (let j = 0; j < chunk.stones.length; j++) {
+        const prop = chunk.stones[j];
+        this.writeInstanceMatrix(prop, stone, this.stoneDepositBatch.mesh, null);
+        const shade = 0.78 + cellHash(prop.cell.x, prop.cell.z, 911) * 0.34;
+        this.tint.setRGB(shade, shade * 0.97, shade * 0.92);
+        this.stoneDepositBatch.mesh.setColorAt(stone, this.tint);
+        stone++;
+      }
+    }
+    this.finishBatch(this.palmTrunkBatch, palm);
+    this.finishBatch(this.palmCrownBatch, palm);
+    this.finishBatch(this.forestTrunkBatch, forest);
+    this.finishBatch(this.forestCanopyBatch, forest);
+    this.finishBatch(this.boulderBatch, boulder);
+    this.finishBatch(this.stoneDepositBatch, stone, true);
+  }
+
+  private finishBatch(batch: PropBatch, count: number, hasColor = false): void {
+    const mesh = batch.mesh;
+    mesh.count = count;
+    mesh.visible = count > 0;
+    if (count === 0) return;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (hasColor && mesh.instanceColor !== null) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
   }
 
   private writeInstanceMatrix(
@@ -411,23 +483,10 @@ export class PropRenderer {
     pick.setMatrixAt(index, this.dummy.matrix);
   }
 
-  private finishMesh(mesh: THREE.InstancedMesh, visuals: THREE.InstancedMesh[]): void {
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.computeBoundingSphere();
-    this.group.add(mesh);
-    visuals.push(mesh);
-  }
-
   private clearChunk(cx: number, cz: number): void {
     const index = cz * this.chunkCols + cx;
     const chunk = this.chunks[index];
     if (chunk === undefined || chunk === null) return;
-    for (let i = 0; i < chunk.visuals.length; i++) {
-      this.group.remove(chunk.visuals[i]);
-      chunk.visuals[i].dispose();
-    }
     if (chunk.pick !== null) {
       this.group.remove(chunk.pick);
       chunk.pick.dispose();
@@ -448,6 +507,14 @@ export class PropRenderer {
 
   public dispose(): void {
     this.clearAllChunks();
+    const batches = [
+      this.palmTrunkBatch, this.palmCrownBatch, this.forestTrunkBatch,
+      this.forestCanopyBatch, this.boulderBatch, this.stoneDepositBatch
+    ];
+    for (let i = 0; i < batches.length; i++) {
+      this.group.remove(batches[i].mesh);
+      batches[i].mesh.dispose();
+    }
     this.scene.remove(this.group);
     this.trunkGeometry.dispose();
     this.crownGeometry.dispose();
