@@ -167,6 +167,7 @@ export class VoxelScene {
   private readonly waterProbe: SurfaceProbe = { height: 0, normalY: 1, rock: false };
   private lastUnitTick = -1;
   private movePress: { button: number; x: number; y: number } | null = null;
+  private clickPress: { pointerId: number; button: number; x: number; y: number } | null = null;
   private trailStroke: TrailStroke | null = null;
   /** Where the pointer last was over the canvas, in client pixels; null while it is off the canvas. */
   private ghostAt: { x: number; y: number } | null = null;
@@ -215,6 +216,12 @@ export class VoxelScene {
     this.controls.target.set(centerX, 1, centerZ);
     this.controls.enableDamping = true;
     this.controls.maxPolarAngle = Math.PI * 0.45;
+    // LMB is reserved for building/selection; camera rotation lives on RMB and MMB (UX_UI_SPEC 1.1).
+    this.controls.mouseButtons = {
+      LEFT: null,
+      MIDDLE: THREE.MOUSE.ROTATE,
+      RIGHT: THREE.MOUSE.ROTATE
+    };
     this.controls.update();
 
     this.setupLights();
@@ -353,6 +360,7 @@ export class VoxelScene {
 
   private onPointerDown = (e: PointerEvent): void => {
     this.syncCameraMode();
+    this.clickPress = null;
     if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
       // The order goes out on release (onPointerUp), so dragging with these buttons still moves the camera.
       e.preventDefault();
@@ -361,7 +369,9 @@ export class VoxelScene {
     }
 
     if (this.getLinkMode()) {
-      this.onLinkPointerDown(e);
+      if (e.button === 0 || e.button === 2) {
+        this.clickPress = { pointerId: e.pointerId, button: e.button, x: e.clientX, y: e.clientY };
+      }
       return;
     }
 
@@ -371,6 +381,31 @@ export class VoxelScene {
       return;
     }
 
+    if (this.getTrailTool()) {
+      if (e.button === 0) {
+        const hitSquad = this.pickSquad(e.clientX, e.clientY);
+        if (hitSquad !== null) {
+          this.selectSquad(hitSquad);
+          return;
+        }
+      }
+      this.beginTrailStroke(e);
+      return;
+    }
+
+    if (e.button !== 0 && e.button !== 2) return;
+    // Place/remove actions wait for release: a drag past the slop threshold is a camera move.
+    this.clickPress = { pointerId: e.pointerId, button: e.button, x: e.clientX, y: e.clientY };
+  };
+
+  private handleClick(e: PointerEvent): void {
+    if (this.getLinkMode()) {
+      this.onLinkPointerDown(e);
+      return;
+    }
+
+    if (this.getSelectedSquadId() !== null) return;
+
     if (e.button === 0) {
       const hitSquad = this.pickSquad(e.clientX, e.clientY);
       if (hitSquad !== null) {
@@ -379,10 +414,7 @@ export class VoxelScene {
       }
     }
 
-    if (this.getTrailTool()) {
-      this.beginTrailStroke(e);
-      return;
-    }
+    if (this.getTrailTool()) return;
 
     if (e.button === 2 && this.getSelectedBuilding() !== null) {
       // With a building in hand the right click puts it away instead of digging.
@@ -416,7 +448,7 @@ export class VoxelScene {
         this.sim.executeCommand({ type: "PLACE_BLOCK", ...target, block: this.getSelectedBlock() });
       }
     }
-  };
+  }
 
   private onPointerUp = (e: PointerEvent): void => {
     if (this.trailStroke !== null && e.pointerId === this.trailStroke.pointerId) {
@@ -427,9 +459,8 @@ export class VoxelScene {
     this.movePress = null;
     if (press !== null) {
       if (e.button !== press.button) return;
-      const dx = e.clientX - press.x;
-      const dy = e.clientY - press.y;
-      if (dx * dx + dy * dy > CLICK_SLOP_PX * CLICK_SLOP_PX) return;
+      const dist = Math.hypot(e.clientX - press.x, e.clientY - press.y);
+      if (dist > CLICK_SLOP_PX) return;
 
       const goal = this.pickMoveGoal(e);
       if (goal !== null) {
@@ -438,11 +469,22 @@ export class VoxelScene {
       return;
     }
 
+    const click = this.clickPress;
+    if (click !== null && e.pointerId === click.pointerId && e.button === click.button) {
+      this.clickPress = null;
+      const dist = Math.hypot(e.clientX - click.x, e.clientY - click.y);
+      if (dist > CLICK_SLOP_PX) return;
+      this.syncCameraMode();
+      this.handleClick(e);
+      return;
+    }
+
     if (this.orderAim !== null && e.button === 0) this.finishOrderAim(e);
   };
 
   private onPointerCancel = (e: PointerEvent): void => {
     this.movePress = null;
+    this.clickPress = null;
     if (this.trailStroke !== null && e.pointerId === this.trailStroke.pointerId) {
       this.endTrailStroke(e.pointerId);
     }
@@ -493,6 +535,7 @@ export class VoxelScene {
   private onWindowBlur = (): void => {
     this.spaceHeld = false;
     this.movePress = null;
+    this.clickPress = null;
     if (this.trailStroke !== null) this.endTrailStroke(this.trailStroke.pointerId);
     this.cancelAim();
     if (this.getLinkMode()) this.cancelLinking();
@@ -774,8 +817,8 @@ export class VoxelScene {
   }
 
   /**
-   * Turn off OrbitControls' left-drag rotation while a squad is selected or a trigger
-   * link is being made, and camera dragging while the trail brush is in hand.
+   * Turn off OrbitControls rotation while a squad is selected or a trigger link is being
+   * made, and camera dragging while the trail brush is in hand.
    */
   private syncCameraMode(): void {
     const trailTool = this.getTrailTool();
@@ -1089,6 +1132,7 @@ export class VoxelScene {
   public dispose(): void {
     this.spaceHeld = false;
     this.movePress = null;
+    this.clickPress = null;
     if (this.trailStroke !== null) this.endTrailStroke(this.trailStroke.pointerId);
     this.cancelAim();
     this.linkAnchor = null;
