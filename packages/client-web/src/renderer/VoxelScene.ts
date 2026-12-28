@@ -14,6 +14,11 @@ import {
 import type { SimEvent } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import {
+  AdaptiveResolution,
+  MAX_BASE_PIXEL_RATIO,
+  type QualityChange
+} from "./AdaptiveResolution";
 import { BlobShadowBatch } from "./BlobShadows";
 import { BuildingRenderer } from "./BuildingRenderer";
 import { CannonWarningRenderer } from "./CannonWarningRenderer";
@@ -27,6 +32,7 @@ import {
 import { DualGridBuilder } from "./DualGridBuilder";
 import { EnemyRenderer } from "./EnemyRenderer";
 import { FalconetRenderer } from "./FalconetRenderer";
+import { GpuFrameTimer } from "./GpuFrameTimer";
 import { GridChangeTracker } from "./GridChangeTracker";
 import { MountainMesher } from "./MountainMesher";
 import { PropRenderer } from "./PropRenderer";
@@ -74,11 +80,20 @@ const CAMERA_MAX_FRAME_DT = 0.1;
 // the far limit is a fraction of the island span so the whole island stays readable.
 const CAMERA_MIN_DISTANCE = 2.0;
 const CAMERA_MAX_DISTANCE_SPAN = 2.5;
-// Fixed clip planes: a larger near plane gives the depth buffer usable precision, while the
-// logarithmic depth buffer handles the far distance needed by the large island.
+// Fixed clip planes: the near plane keeps the 24-bit depth buffer precise enough for the
+// island's default far distance (far/near ratio stays well under 2000).
 const CAMERA_NEAR = 1.5;
 const CAMERA_FAR_MIN = 1200;
 const CAMERA_FAR_SPAN = 3;
+// Short grace period after returning from a hidden tab before adaptive quality judges frames.
+const RESUME_GRACE_MS = 500;
+// Local dev diagnostics only: quality step changes are logged and exposed on the canvas dataset.
+const LOCAL_DIAGNOSTICS =
+  typeof window !== "undefined" && (
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1" ||
+    window.location.hostname === "::1"
+  );
 // Fixed vertical FOV; horizontal FOV depends on the viewport aspect and drives island framing.
 const CAMERA_FOV_DEGREES = 42;
 // Slight margin around the island footprint so its coastline never sits on the frame edge.
@@ -298,10 +313,15 @@ export class VoxelScene {
   private readonly cameraFitHalfX: number;
   private readonly cameraFitHalfZ: number;
   private readonly resizeObserver: ResizeObserver;
+  private readonly adaptiveResolution = new AdaptiveResolution();
+  private readonly gpuTimer: GpuFrameTimer;
+  private lastGpuFrameMs: number | null = null;
   private pixelRatioQuery: MediaQueryList | null = null;
   private pixelRatioQueryDpr = 0;
   private viewportWidth = 0;
   private viewportHeight = 0;
+  private basePixelRatio = 1;
+  /** Effective backing-store pixel ratio: base DPR times adaptive quality scale. */
   private viewportPixelRatio = 0;
 
   private readonly columnTopSolid: Int16Array;
@@ -363,15 +383,17 @@ export class VoxelScene {
     this.camera.position.copy(target).addScaledVector(this.cameraHomeDirection, fitDistance);
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      logarithmicDepthBuffer: true
+      antialias: true
     });
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    this.basePixelRatio = Math.min(window.devicePixelRatio || 1, MAX_BASE_PIXEL_RATIO);
+    const pixelRatio = this.basePixelRatio;
     this.renderer.setSize(w, h);
     this.renderer.setPixelRatio(pixelRatio);
     this.viewportWidth = w;
     this.viewportHeight = h;
     this.viewportPixelRatio = pixelRatio;
+    this.gpuTimer = new GpuFrameTimer(this.renderer);
+    this.writeRenderQualityDiagnostics();
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
@@ -1026,7 +1048,13 @@ export class VoxelScene {
   };
 
   private onVisibilityChange = (): void => {
-    if (document.visibilityState === "hidden") this.onWindowBlur();
+    const now = performance.now();
+    if (document.visibilityState === "hidden") {
+      this.onWindowBlur();
+      this.adaptiveResolution.resetSampling(now);
+    } else {
+      this.adaptiveResolution.resetSampling(now, RESUME_GRACE_MS);
+    }
   };
 
   /**
@@ -2048,7 +2076,47 @@ export class VoxelScene {
       // Mountains are shadow casters: a LOD swap changes what the cached shadow map holds.
       this.invalidateShadows();
     }
+    this.gpuTimer.begin();
     this.renderer.render(this.scene, this.camera);
+    this.lastGpuFrameMs = this.gpuTimer.end();
+  }
+
+  /**
+   * Feeds frame timing into the adaptive resolution controller. Called by the game loop after
+   * syncAndRender(): deltaMs is the rAF interval, workMs the CPU time spent in the loop.
+   */
+  public recordFrame(now: number, deltaMs: number, workMs: number): void {
+    const change = this.adaptiveResolution.recordFrame(
+      now,
+      deltaMs,
+      workMs,
+      this.lastGpuFrameMs
+    );
+    if (change !== null) this.applyQualityScale(change);
+  }
+
+  private applyQualityScale(change: QualityChange): void {
+    const nextPixelRatio = this.basePixelRatio * change.scale;
+    if (nextPixelRatio === this.viewportPixelRatio) return;
+    this.viewportPixelRatio = nextPixelRatio;
+    // setPixelRatio resizes the backing store via setSize(width, height, false), keeping the
+    // CSS size, camera aspect and pointer mapping untouched.
+    this.renderer.setPixelRatio(nextPixelRatio);
+    this.writeRenderQualityDiagnostics();
+    if (LOCAL_DIAGNOSTICS) {
+      console.info(
+        `[render-quality] ${change.previousScale.toFixed(2)} -> ${change.scale.toFixed(2)} ` +
+        `(${change.reason}; load ${change.avgLoadMs.toFixed(1)} ms, ` +
+        `frame ${change.avgDeltaMs.toFixed(1)} ms, ` +
+        `effective DPR ${nextPixelRatio.toFixed(2)})`
+      );
+    }
+  }
+
+  private writeRenderQualityDiagnostics(): void {
+    const dataset = this.renderer.domElement.dataset;
+    dataset.renderScale = this.adaptiveResolution.scale.toFixed(2);
+    dataset.renderPixelRatio = this.viewportPixelRatio.toFixed(3);
   }
 
   /** Plays sim events into the scene and puts the capsule where the sim is between its last two ticks. */
@@ -2132,18 +2200,26 @@ export class VoxelScene {
   private onResize = (): void => {
     const width = Math.max(1, this.container.clientWidth || window.innerWidth);
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    const basePixelRatio = Math.min(window.devicePixelRatio || 1, MAX_BASE_PIXEL_RATIO);
+    const displayChanged = basePixelRatio !== this.basePixelRatio;
+    this.basePixelRatio = basePixelRatio;
+    const pixelRatio = basePixelRatio * this.adaptiveResolution.scale;
     this.refreshPixelRatioWatcher();
+    const sizeChanged = width !== this.viewportWidth || height !== this.viewportHeight;
+    const pixelRatioChanged = pixelRatio !== this.viewportPixelRatio;
     if (
-      width !== this.viewportWidth ||
-      height !== this.viewportHeight ||
-      pixelRatio !== this.viewportPixelRatio
+      sizeChanged ||
+      pixelRatioChanged
     ) {
       this.viewportWidth = width;
       this.viewportHeight = height;
       this.viewportPixelRatio = pixelRatio;
       this.renderer.setPixelRatio(pixelRatio);
       this.renderer.setSize(width, height);
+      this.writeRenderQualityDiagnostics();
+    }
+    if (sizeChanged || displayChanged) {
+      this.adaptiveResolution.resetSampling(performance.now());
     }
     const aspect = width / height;
     if (Math.abs(aspect - this.camera.aspect) < 1e-6) return;
@@ -2206,6 +2282,7 @@ export class VoxelScene {
     this.releasePointerCaptures();
     // Unhooks OrbitControls' document-level keydown listener and canvas pointer/wheel listeners.
     this.controls.dispose();
+    this.gpuTimer.dispose();
     this.renderer.domElement.remove();
     this.renderer.dispose();
   }

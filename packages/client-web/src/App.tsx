@@ -277,6 +277,7 @@ export function App() {
     const loop = (now: number): void => {
       // Schedule the next frame first: a single bad frame must never stop the game loop for good.
       rafId = requestAnimationFrame(loop);
+      const frameStart = performance.now();
       const realDelta = now - last;
       last = now;
       sim.update(realDelta * scene.getSimulationTimeScale());
@@ -285,6 +286,7 @@ export function App() {
         syncHud();
       }
       scene.syncAndRender();
+      scene.recordFrame(now, realDelta, performance.now() - frameStart);
     };
     rafId = requestAnimationFrame(loop);
 
