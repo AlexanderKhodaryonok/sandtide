@@ -1,5 +1,11 @@
 import { BlockType, isSolidBlock, VoxelGrid } from "@sandtide/core-sim";
 import * as THREE from "three";
+import {
+  CHUNK_SIZE,
+  chunkColumns,
+  chunkRows,
+  parseChunkKey
+} from "./ChunkGrid";
 
 const COLORS: Record<number, number> = {
   [BlockType.DriftwoodPlank]: 0x92400e,
@@ -16,6 +22,11 @@ interface TileBucket {
   color: number;
   flat: boolean;
   items: { x: number; y: number; z: number }[];
+}
+
+interface DualChunk {
+  visuals: THREE.InstancedMesh[];
+  pick: THREE.InstancedMesh | null;
 }
 
 function createRoundedTileGeometry(
@@ -71,6 +82,14 @@ export class DualGridBuilder {
   private readonly pickGeometry = new THREE.BoxGeometry(1, 1, 1);
   private readonly pickMaterial = new THREE.MeshBasicMaterial();
   private doubloonGeometry: THREE.BufferGeometry | null = null;
+  private readonly dummy = new THREE.Object3D();
+
+  private targetGroup: THREE.Group | null = null;
+  private gridW = 0;
+  private gridD = 0;
+  private chunkCols = 0;
+  private chunkRows = 0;
+  private chunks: (DualChunk | null)[] = [];
 
   private getDoubloonGeometry(): THREE.BufferGeometry {
     if (this.doubloonGeometry === null) {
@@ -111,23 +130,57 @@ export class DualGridBuilder {
     return mat;
   }
 
-  public rebuildMesh(grid: VoxelGrid, targetGroup: THREE.Group, hitTargets: THREE.Object3D[]): void {
-    for (const child of targetGroup.children) {
-      if ((child as THREE.InstancedMesh).isInstancedMesh) {
-        (child as THREE.InstancedMesh).dispose();
+  public rebuildAll(grid: VoxelGrid, targetGroup: THREE.Group): void {
+    this.targetGroup = targetGroup;
+    this.gridW = grid.width;
+    this.gridD = grid.depth;
+    this.chunkCols = chunkColumns(grid.width);
+    this.chunkRows = chunkRows(grid.depth);
+    this.chunks = new Array(this.chunkCols * this.chunkRows).fill(null);
+    for (let cz = 0; cz < this.chunkRows; cz++) {
+      for (let cx = 0; cx < this.chunkCols; cx++) {
+        this.rebuildChunk(grid, cx, cz);
       }
     }
-    while (targetGroup.children.length > 0) {
-      targetGroup.remove(targetGroup.children[0]);
-    }
-    hitTargets.length = 0;
+  }
 
+  public rebuildDirty(grid: VoxelGrid, dirty: Set<string>): void {
+    for (const key of dirty) {
+      const [cx, cz] = parseChunkKey(key);
+      if (cx < 0 || cz < 0 || cx >= this.chunkCols || cz >= this.chunkRows) continue;
+      this.rebuildChunk(grid, cx, cz);
+    }
+  }
+
+  private clearChunk(cx: number, cz: number): void {
+    const index = cz * this.chunkCols + cx;
+    const chunk = this.chunks[index];
+    if (chunk === undefined || chunk === null || this.targetGroup === null) return;
+    for (let i = 0; i < chunk.visuals.length; i++) {
+      const mesh = chunk.visuals[i];
+      this.targetGroup.remove(mesh);
+      mesh.dispose();
+    }
+    if (chunk.pick !== null) {
+      this.targetGroup.remove(chunk.pick);
+      chunk.pick.dispose();
+    }
+    this.chunks[index] = null;
+  }
+
+  private rebuildChunk(grid: VoxelGrid, cx: number, cz: number): void {
+    if (this.targetGroup === null) return;
+    this.clearChunk(cx, cz);
+    const x0 = cx * CHUNK_SIZE;
+    const x1 = Math.min(grid.width - 1, (cx + 1) * CHUNK_SIZE - 1);
+    const z0 = cz * CHUNK_SIZE;
+    const z1 = Math.min(grid.depth - 1, (cz + 1) * CHUNK_SIZE - 1);
     const buckets = new Map<string, TileBucket>();
     let pickCount = 0;
 
     for (let y = 0; y < grid.height; y++) {
-      for (let z = 0; z < grid.depth; z++) {
-        for (let x = 0; x < grid.width; x++) {
+      for (let z = z0; z <= z1; z++) {
+        for (let x = x0; x <= x1; x++) {
           const idx = grid.getIndex(x, y, z);
           const type = grid.blockType[idx] as BlockType;
           if (type === BlockType.Air || type === BlockType.SluiceOpen) continue;
@@ -173,7 +226,7 @@ export class DualGridBuilder {
       }
     }
 
-    const dummy = new THREE.Object3D();
+    const visuals: THREE.InstancedMesh[] = [];
     for (const bucket of buckets.values()) {
       const inst = new THREE.InstancedMesh(
         bucket.geo,
@@ -184,43 +237,79 @@ export class DualGridBuilder {
       inst.receiveShadow = true;
       for (let i = 0; i < bucket.items.length; i++) {
         const it = bucket.items[i];
-        dummy.position.set(it.x, it.y, it.z);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        inst.setMatrixAt(i, dummy.matrix);
+        this.dummy.position.set(it.x, it.y, it.z);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.set(1, 1, 1);
+        this.dummy.updateMatrix();
+        inst.setMatrixAt(i, this.dummy.matrix);
       }
       inst.instanceMatrix.needsUpdate = true;
-      targetGroup.add(inst);
-      hitTargets.push(inst);
+      inst.computeBoundingSphere();
+      this.targetGroup.add(inst);
+      visuals.push(inst);
     }
 
-    // Invisible exact grid boxes for raycasting: visuals can be organic, picking stays cell-accurate.
+    // Invisible exact grid boxes for raycasting: chunked so only a dirty chunk's
+    // pick instances are rebuilt and each chunk gets its own raycast bounding sphere.
+    let pick: THREE.InstancedMesh | null = null;
     if (pickCount > 0) {
-      const pick = new THREE.InstancedMesh(this.pickGeometry, this.pickMaterial, pickCount);
+      pick = new THREE.InstancedMesh(this.pickGeometry, this.pickMaterial, pickCount);
       pick.visible = false;
       let p = 0;
       for (let y = 0; y < grid.height; y++) {
-        for (let z = 0; z < grid.depth; z++) {
-          for (let x = 0; x < grid.width; x++) {
+        for (let z = z0; z <= z1; z++) {
+          for (let x = x0; x <= x1; x++) {
             const type = grid.blockType[grid.getIndex(x, y, z)] as BlockType;
             if (type === BlockType.Air || type === BlockType.SluiceOpen) continue;
-            dummy.position.set(x, y, z);
-            dummy.updateMatrix();
-            pick.setMatrixAt(p++, dummy.matrix);
+            this.dummy.position.set(x, y, z);
+            this.dummy.rotation.set(0, 0, 0);
+            this.dummy.scale.set(1, 1, 1);
+            this.dummy.updateMatrix();
+            pick.setMatrixAt(p++, this.dummy.matrix);
           }
         }
       }
       pick.instanceMatrix.needsUpdate = true;
       pick.computeBoundingSphere();
-      targetGroup.add(pick);
-      hitTargets.push(pick);
+      this.targetGroup.add(pick);
     }
+    this.chunks[cz * this.chunkCols + cx] = { visuals, pick };
+  }
+
+  /** All per-chunk invisible exact pick meshes, in stable chunk order. */
+  public getPickTargets(): THREE.Object3D[] {
+    const targets: THREE.Object3D[] = [];
+    for (let i = 0; i < this.chunks.length; i++) {
+      const chunk = this.chunks[i];
+      if (chunk === undefined || chunk === null || chunk.pick === null) continue;
+      targets.push(chunk.pick);
+    }
+    return targets;
   }
 
   private isSameGroup(grid: VoxelGrid, x: number, y: number, z: number, type: BlockType): boolean {
     if (!grid.isInBounds(x, y, z)) return false;
     const neighbor = grid.blockType[grid.getIndex(x, y, z)] as BlockType;
     return isSolidBlock(neighbor) && neighbor === type;
+  }
+
+  public dispose(): void {
+    if (this.targetGroup !== null) {
+      for (let cz = 0; cz < this.chunkRows; cz++) {
+        for (let cx = 0; cx < this.chunkCols; cx++) {
+          this.clearChunk(cx, cz);
+        }
+      }
+    }
+    for (const geo of this.geoCache.values()) geo.dispose();
+    this.geoCache.clear();
+    if (this.doubloonGeometry !== null) {
+      this.doubloonGeometry.dispose();
+      this.doubloonGeometry = null;
+    }
+    for (const mat of this.materialCache.values()) mat.dispose();
+    this.materialCache.clear();
+    this.pickGeometry.dispose();
+    this.pickMaterial.dispose();
   }
 }

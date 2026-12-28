@@ -11,14 +11,23 @@ import {
   isSolidBlock,
   squadFacingFromVector
 } from "@sandtide/core-sim";
+import type { SimEvent } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { BuildingRenderer } from "./BuildingRenderer";
 import { CannonWarningRenderer } from "./CannonWarningRenderer";
 import { CarrierRenderer, readWalkerPosition } from "./CarrierRenderer";
+import {
+  CHUNK_SIZE,
+  markChunkForCell,
+  parseChunkKey,
+  TERRAIN_CHUNK_MARGIN,
+  TRAIL_CHUNK_MARGIN
+} from "./ChunkGrid";
 import { DualGridBuilder } from "./DualGridBuilder";
 import { EnemyRenderer } from "./EnemyRenderer";
 import { FalconetRenderer } from "./FalconetRenderer";
+import { GridChangeTracker } from "./GridChangeTracker";
 import { MountainMesher } from "./MountainMesher";
 import { PropRenderer } from "./PropRenderer";
 import { SandTerrainBuilder } from "./SandTerrainBuilder";
@@ -136,6 +145,12 @@ export class VoxelScene {
   private readonly waterNormal: THREE.CanvasTexture;
   private readonly sandBuilder: SandTerrainBuilder;
   private readonly mountainBuilder = new MountainMesher();
+  private readonly changeTracker: GridChangeTracker;
+  private readonly dirtyTerrain = new Set<string>();
+  private readonly dirtyProps = new Set<string>();
+  private readonly dirtyTrails = new Set<string>();
+  private readonly changedTerrainCells: { x: number; z: number }[] = [];
+  private initialized = false;
   private readonly unitMesh: THREE.Mesh;
   private readonly goalMarker: THREE.Mesh;
   private readonly buildingRenderer: BuildingRenderer;
@@ -158,10 +173,6 @@ export class VoxelScene {
   /** Camera-to-target distance at the default zoom; panning is normalized to it. */
   private readonly panReferenceDistance: number;
 
-  private lastTerrainVersion = -1;
-  private lastTrailVersion = -1;
-  private lastPropVersion = -1;
-  private propPickTarget: THREE.Object3D | null = null;
   private readonly columnTopSolid: Int16Array;
   private readonly mountainProbe: SurfaceProbe = { height: 0, normalY: 1, rock: true };
   private readonly sandProbe: SurfaceProbe = { height: 0, normalY: 1, rock: false };
@@ -264,7 +275,8 @@ export class VoxelScene {
     seaMaterial.normalScale = new THREE.Vector2(0.5, 0.5);
     this.seaSurface = new THREE.Mesh(seaGeo, seaMaterial);
     this.seaSurface.position.set(centerX, 0.36, centerZ);
-    this.sandBuilder = new SandTerrainBuilder();
+    this.sandBuilder = new SandTerrainBuilder(this.sim.grid);
+    this.changeTracker = new GridChangeTracker(this.sim.grid);
 
     const unitGeo = new THREE.CapsuleGeometry(UNIT_RADIUS, UNIT_BODY_HEIGHT, 6, 16);
     const unitMat = new THREE.MeshStandardMaterial({
@@ -450,6 +462,7 @@ export class VoxelScene {
     }
     if (e.button === 2) {
       this.sim.executeCommand({ type: "PLACE_BLOCK", ...cell, block: BlockType.Air });
+      this.trackLocalTerrainChange(cell.x, cell.z);
     } else if (hit.face) {
       const target = this.frontCell(cell, hit.face.normal);
       const building = this.getSelectedBuilding();
@@ -459,8 +472,29 @@ export class VoxelScene {
         this.ghostAt = null;
       } else {
         this.sim.executeCommand({ type: "PLACE_BLOCK", ...target, block: this.getSelectedBlock() });
+        this.trackLocalTerrainChange(target.x, target.z);
       }
     }
+  }
+
+  /** Marks a player block command's column immediately instead of diffing the whole island next frame. */
+  private trackLocalTerrainChange(x: number, z: number): void {
+    if (!this.initialized) return;
+    const grid = this.sim.grid;
+    const margin = this.sandBuilder.haloMargin;
+    this.changeTracker.syncTerrainColumn(grid, x, z, (cx, cz) => {
+      markChunkForCell(this.dirtyTerrain, cx, cz, grid.width, grid.depth, margin);
+      this.changedTerrainCells.push({ x: cx, z: cz });
+    });
+  }
+
+  /** Marks a brush trail cell immediately instead of diffing the whole trail mask next frame. */
+  private trackLocalTrailChange(x: number, y: number, z: number): void {
+    if (!this.initialized) return;
+    const grid = this.sim.grid;
+    this.changeTracker.syncTrailCell(grid, x, y, z, (cx, cz) => {
+      markChunkForCell(this.dirtyTrails, cx, cz, grid.width, grid.depth, TRAIL_CHUNK_MARGIN);
+    });
   }
 
   private onPointerUp = (e: PointerEvent): void => {
@@ -562,6 +596,7 @@ export class VoxelScene {
     const target = this.frontCell(this.terrainCell(hit), hit.face.normal);
     const on = e.button === 0;
     this.sim.executeCommand({ type: "SET_TRAIL", x: target.x, y: target.y, z: target.z, on });
+    this.trackLocalTrailChange(target.x, target.y, target.z);
     this.trailStroke = {
       pointerId: e.pointerId, on,
       lastX: target.x, lastY: target.y, lastZ: target.z
@@ -605,11 +640,13 @@ export class VoxelScene {
           z += sz;
         }
         this.sim.executeCommand({ type: "SET_TRAIL", x, y: fromY, z, on: stroke.on });
+        this.trackLocalTrailChange(x, fromY, z);
       }
     } else {
       this.sim.executeCommand({
         type: "SET_TRAIL", x: target.x, y: target.y, z: target.z, on: stroke.on
       });
+      this.trackLocalTrailChange(target.x, target.y, target.z);
     }
     stroke.lastX = target.x;
     stroke.lastY = target.y;
@@ -975,22 +1012,45 @@ export class VoxelScene {
     return true;
   }
 
-  private refreshWaterOccluders(): void {
+  private refreshWaterOccluders(dirty?: Set<string>): void {
     const grid = this.sim.grid;
     const W = grid.width;
     const D = grid.depth;
-    for (let z = 0; z < D; z++) {
-      for (let x = 0; x < W; x++) {
-        let top = -1;
-        for (let y = grid.height - 1; y >= 0; y--) {
-          const type = grid.blockType[grid.getIndex(x, y, z)] as BlockType;
-          if (!isSolidBlock(type)) continue;
-          top = y;
-          break;
+    const refreshRect = (x0: number, x1: number, z0: number, z1: number): void => {
+      for (let z = z0; z <= z1; z++) {
+        for (let x = x0; x <= x1; x++) {
+          let top = -1;
+          for (let y = grid.height - 1; y >= 0; y--) {
+            const type = grid.blockType[grid.getIndex(x, y, z)] as BlockType;
+            if (!isSolidBlock(type)) continue;
+            top = y;
+            break;
+          }
+          this.columnTopSolid[z * W + x] = top;
         }
-        this.columnTopSolid[z * W + x] = top;
       }
+    };
+    if (dirty === undefined) {
+      refreshRect(0, W - 1, 0, D - 1);
+      return;
     }
+    for (const key of dirty) {
+      const [cx, cz] = parseChunkKey(key);
+      const x0 = cx * CHUNK_SIZE;
+      const x1 = Math.min(W - 1, x0 + CHUNK_SIZE - 1);
+      const z0 = cz * CHUNK_SIZE;
+      const z1 = Math.min(D - 1, z0 + CHUNK_SIZE - 1);
+      if (x0 > x1 || z0 > z1) continue;
+      refreshRect(x0, x1, z0, z1);
+    }
+  }
+
+  private refreshHitTargets(): void {
+    this.hitTargets.length = 0;
+    const gridTargets = this.gridBuilder.getPickTargets();
+    for (let i = 0; i < gridTargets.length; i++) this.hitTargets.push(gridTargets[i]);
+    const propTargets = this.propRenderer.getPickTargets();
+    for (let i = 0; i < propTargets.length; i++) this.hitTargets.push(propTargets[i]);
   }
 
   public syncAndRender(): void {
@@ -999,31 +1059,78 @@ export class VoxelScene {
     this.controls.update();
     this.syncPanSpeed();
 
-    const terrainVersion = this.sim.grid.terrainVersion;
-    const terrainChanged = terrainVersion !== this.lastTerrainVersion;
-    if (terrainChanged) {
-      this.lastTerrainVersion = terrainVersion;
-      this.gridBuilder.rebuildMesh(this.sim.grid, this.terrainGroup, this.hitTargets);
-      this.sandBuilder.rebuildMesh(this.sim.grid);
-      this.mountainBuilder.rebuild(this.sim.grid);
+    const grid = this.sim.grid;
+    const terrainMargin = this.initialized ? this.sandBuilder.haloMargin : TERRAIN_CHUNK_MARGIN;
+    const events = this.sim.drainEvents();
+    for (let i = 0; i < events.length; i++) {
+      const event = events[i];
+      if (event.type === "BLOCK_DESTROYED" || event.type === "BLOCK_COLLAPSED") {
+        markChunkForCell(
+          this.dirtyTerrain, event.x, event.z, grid.width, grid.depth, terrainMargin
+        );
+      }
+    }
+    this.changeTracker.syncTerrain((x, z) => {
+      markChunkForCell(this.dirtyTerrain, x, z, grid.width, grid.depth, terrainMargin);
+      this.changedTerrainCells.push({ x, z });
+    });
+    this.changeTracker.syncProps((x, z) => {
+      markChunkForCell(this.dirtyProps, x, z, grid.width, grid.depth, 1);
+    });
+    this.changeTracker.syncTrails((x, z) => {
+      markChunkForCell(this.dirtyTrails, x, z, grid.width, grid.depth, TRAIL_CHUNK_MARGIN);
+    });
+
+    if (!this.initialized) {
+      this.initialized = true;
+      this.sandBuilder.rebuildAll(grid);
+      this.mountainBuilder.rebuildAll(grid);
+      this.gridBuilder.rebuildAll(grid, this.terrainGroup);
       this.refreshWaterOccluders();
-    }
-    const propVersion = this.sim.grid.propVersion;
-    const propsChanged = propVersion !== this.lastPropVersion;
-    if (propsChanged) this.lastPropVersion = propVersion;
-    if (terrainChanged || propsChanged) {
-      this.propRenderer.rebuild(
-        this.sim.grid,
-        (wx, wz, out) => this.sampleRenderedSurface(wx, wz, out),
-        this.mountainBuilder.vegetationCeiling
+      const sampleSurface = (wx: number, wz: number, out: SurfaceProbe): boolean =>
+        this.sampleRenderedSurface(wx, wz, out);
+      this.propRenderer.rebuildAll(
+        grid, sampleSurface, this.mountainBuilder.vegetationCeiling
       );
-      this.syncPropHitTarget();
+      this.trailRenderer.rebuildAll(grid, this.sandBuilder, this.mountainBuilder);
+      this.refreshHitTargets();
+      this.dirtyTerrain.clear();
+      this.dirtyProps.clear();
+      this.dirtyTrails.clear();
+    } else {
+      const terrainChanged = this.dirtyTerrain.size > 0;
+      const propsChanged = this.dirtyProps.size > 0;
+      const trailsChanged = this.dirtyTrails.size > 0;
+      if (terrainChanged) {
+        this.sandBuilder.rebuildDirty(grid, this.dirtyTerrain);
+        this.mountainBuilder.rebuildDirty(grid, this.changedTerrainCells);
+        this.gridBuilder.rebuildDirty(grid, this.dirtyTerrain);
+        this.refreshWaterOccluders(this.dirtyTerrain);
+      }
+      const sampleSurface = (wx: number, wz: number, out: SurfaceProbe): boolean =>
+        this.sampleRenderedSurface(wx, wz, out);
+      if (terrainChanged || propsChanged) {
+        const propDirty = new Set<string>();
+        for (const key of this.dirtyTerrain) propDirty.add(key);
+        for (const key of this.dirtyProps) propDirty.add(key);
+        this.propRenderer.rebuildDirty(
+          grid, propDirty, sampleSurface, this.mountainBuilder.vegetationCeiling
+        );
+      }
+      if (terrainChanged || trailsChanged) {
+        const trailDirty = new Set<string>();
+        for (const key of this.dirtyTerrain) trailDirty.add(key);
+        for (const key of this.dirtyTrails) trailDirty.add(key);
+        this.trailRenderer.rebuildDirty(
+          grid, trailDirty, this.sandBuilder, this.mountainBuilder
+        );
+      }
+      if (terrainChanged || propsChanged) this.refreshHitTargets();
+      this.dirtyTerrain.clear();
+      this.dirtyProps.clear();
+      this.dirtyTrails.clear();
     }
-    const trailVersion = this.sim.grid.trailVersion;
-    if (terrainChanged || trailVersion !== this.lastTrailVersion) {
-      this.lastTrailVersion = trailVersion;
-      this.trailRenderer.rebuild(this.sim.grid, this.sandBuilder, this.mountainBuilder);
-    }
+    this.changedTerrainCells.length = 0;
 
     const { width, depth, waterLevel, seaMask } = this.sim.grid;
     let wCount = 0;
@@ -1069,7 +1176,7 @@ export class VoxelScene {
     this.buildingRenderer.sync(this.sim.buildings.getAll(), timeTicks);
     this.falconetRenderer.sync(this.sim.buildings.getAll());
     this.updateGhost();
-    this.syncUnit();
+    this.syncUnit(events);
     this.carrierRenderer.sync(this.sim.logistics.carriers, this.sim.tick, this.sim.tickProgress);
     this.squadRenderer.sync(
       this.sim.squadManager.getAll(),
@@ -1090,20 +1197,9 @@ export class VoxelScene {
     this.renderer.render(this.scene, this.camera);
   }
 
-  /** Keeps the invisible prop picking box in the raycast targets across terrain/prop rebuilds. */
-  private syncPropHitTarget(): void {
-    if (this.propPickTarget !== null) {
-      const index = this.hitTargets.indexOf(this.propPickTarget);
-      if (index >= 0) this.hitTargets.splice(index, 1);
-    }
-    const hit = this.propRenderer.hitTarget;
-    this.propPickTarget = hit;
-    if (hit !== null) this.hitTargets.push(hit);
-  }
-
   /** Plays sim events into the scene and puts the capsule where the sim is between its last two ticks. */
-  private syncUnit(): void {
-    for (const event of this.sim.drainEvents()) {
+  private syncUnit(events: SimEvent[]): void {
+    for (const event of events) {
       // The ring marks what just failed: a move order with no route, or a building that did not fit.
       if (
         event.type === "TEST_UNIT_PATH_FAILED" || event.type === "BUILD_REJECTED" ||
@@ -1158,6 +1254,7 @@ export class VoxelScene {
     this.trapRenderer.dispose();
     this.trailRenderer.dispose();
     this.propRenderer.dispose();
+    this.gridBuilder.dispose();
     this.sandBuilder.dispose();
     this.scene.remove(this.mountainBuilder.group);
     this.mountainBuilder.dispose();

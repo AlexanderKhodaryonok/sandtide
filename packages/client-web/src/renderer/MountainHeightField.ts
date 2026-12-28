@@ -171,8 +171,48 @@ export class MountainHeightField {
     public readonly groundSand: Float32Array,
     /** How much of the node sits over logical SlopeRock/CliffRock rather than open soil. */
     public readonly rockBase: Float32Array,
-    public readonly maxHeight: number
-  ) {}
+    public maxHeight: number,
+    private readonly coarseX0: number,
+    private readonly coarseZ0: number,
+    private readonly cw: number,
+    private readonly ch: number,
+    private readonly origType: Uint8Array,
+    private readonly cellBase: Float32Array,
+    private readonly ownKind: Float32Array,
+    private readonly groundRef: Float32Array,
+    private readonly groundKind: Float32Array,
+    private readonly groundSource: Int32Array,
+    private readonly pass1Base: Float32Array,
+    private readonly relaxedBase: Float32Array,
+    private readonly baseIX: Int32Array,
+    private readonly baseTX: Float32Array,
+    private readonly baseJZ: Int32Array,
+    private readonly baseTZ: Float32Array,
+    private readonly relief: Float32Array,
+    private readonly edge: Float32Array
+  ) {
+    const coarseCount = cw * ch;
+    const counts = new Int32Array(coarseCount);
+    for (let i = 0; i < coarseCount; i++) {
+      if (origType[i] === 0) continue;
+      const source = groundSource[i];
+      if (source >= 0) counts[source]++;
+    }
+    this.sourceOffsets = new Int32Array(coarseCount + 1);
+    for (let i = 0; i < coarseCount; i++) {
+      this.sourceOffsets[i + 1] = this.sourceOffsets[i] + counts[i];
+    }
+    this.sourceMembers = new Int32Array(this.sourceOffsets[coarseCount]);
+    const cursor = this.sourceOffsets.slice(0, coarseCount);
+    for (let i = 0; i < coarseCount; i++) {
+      if (origType[i] === 0) continue;
+      const source = groundSource[i];
+      if (source >= 0) this.sourceMembers[cursor[source]++] = i;
+    }
+  }
+
+  private readonly sourceOffsets: Int32Array;
+  private readonly sourceMembers: Int32Array;
 
   public static build(
     grid: VoxelGrid,
@@ -391,8 +431,10 @@ export class MountainHeightField {
     const cellRock = new Uint8Array(coarseCount);
     const cellComp = new Uint8Array(coarseCount);
     const cellBase = new Float32Array(coarseCount);
+    const ownKind = new Float32Array(coarseCount);
     const groundRef = new Float32Array(coarseCount).fill(NO_GROUND);
     const groundKindRef = new Float32Array(coarseCount).fill(NO_GROUND);
+    const groundSource = new Int32Array(coarseCount).fill(-1);
     const oreCell = new Uint8Array(coarseCount);
 
     for (let lz = 0; lz < ch; lz++) {
@@ -403,6 +445,7 @@ export class MountainHeightField {
         if (gx < 0 || gx >= W || gz < 0 || gz >= D) {
           groundRef[local] = -0.5;
           groundKindRef[local] = 0;
+          groundSource[local] = local;
           cellBase[local] = -0.5;
           continue;
         }
@@ -422,6 +465,8 @@ export class MountainHeightField {
           const ground = groundTopY[flat] >= 0 ? groundTopY[flat] + 0.5 : -0.5;
           groundRef[local] = ground;
           groundKindRef[local] = groundSandCells[flat];
+          groundSource[local] = local;
+          ownKind[local] = groundSandCells[flat];
           cellBase[local] = ground;
         }
       }
@@ -446,6 +491,7 @@ export class MountainHeightField {
         if (groundRef[n] === NO_GROUND) {
           groundRef[n] = value;
           groundKindRef[n] = kind;
+          groundSource[n] = groundSource[cur];
           groundQueue[tail++] = n;
         }
       }
@@ -454,6 +500,7 @@ export class MountainHeightField {
         if (groundRef[n] === NO_GROUND) {
           groundRef[n] = value;
           groundKindRef[n] = kind;
+          groundSource[n] = groundSource[cur];
           groundQueue[tail++] = n;
         }
       }
@@ -462,6 +509,7 @@ export class MountainHeightField {
         if (groundRef[n] === NO_GROUND) {
           groundRef[n] = value;
           groundKindRef[n] = kind;
+          groundSource[n] = groundSource[cur];
           groundQueue[tail++] = n;
         }
       }
@@ -470,6 +518,7 @@ export class MountainHeightField {
         if (groundRef[n] === NO_GROUND) {
           groundRef[n] = value;
           groundKindRef[n] = kind;
+          groundSource[n] = groundSource[cur];
           groundQueue[tail++] = n;
         }
       }
@@ -480,6 +529,7 @@ export class MountainHeightField {
     }
 
     let relaxedBase = cellBase;
+    let pass1Base = cellBase;
     for (let pass = 0; pass < BASE_RELAX_PASSES; pass++) {
       const next = new Float32Array(relaxedBase);
       for (let lz = 1; lz < ch - 1; lz++) {
@@ -499,6 +549,7 @@ export class MountainHeightField {
         }
       }
       relaxedBase = next;
+      if (pass === 0) pass1Base = next;
     }
 
     const S = MOUNTAIN_SAMPLES_PER_CELL;
@@ -625,6 +676,8 @@ export class MountainHeightField {
     const heights = new Float32Array(nodeCount);
     const groundSand = new Float32Array(nodeCount);
     const rockBase = new Float32Array(nodeCount);
+    const relief = new Float32Array(nodeCount);
+    const edgeArr = new Float32Array(nodeCount);
     const ridgeNoise = new SimplexNoise2D(MOUNTAIN_SEED + 301);
     let maxHeight = -Infinity;
     for (let iz = 0; iz < rows; iz++) {
@@ -770,10 +823,12 @@ export class MountainHeightField {
           }
         }
 
+        relief[idx] = mountain - base;
         if (mountain > MAX_MOUNTAIN_Y) {
           mountain = MAX_MOUNTAIN_Y + (mountain - MAX_MOUNTAIN_Y) * HEIGHT_SOFT_CEILING;
         }
         const edge = smoothstep(0, EDGE_BLEND_WIDTH, rockDist[idx]);
+        edgeArr[idx] = edge;
         const h = ground + (mountain - ground) * edge - (1 - edge) * SKIRT_TUCK;
         heights[idx] = h;
         if (used[idx] === 1 && h > maxHeight) maxHeight = h;
@@ -806,8 +861,288 @@ export class MountainHeightField {
       cellActive,
       groundSand,
       rockBase,
-      maxHeight
+      maxHeight,
+      coarseX0,
+      coarseZ0,
+      cw,
+      ch,
+      origType,
+      cellBase,
+      ownKind,
+      groundRef,
+      groundKindRef,
+      groundSource,
+      pass1Base,
+      relaxedBase,
+      baseIX,
+      baseTX,
+      baseJZ,
+      baseTZ,
+      relief,
+      edgeArr
     );
+  }
+
+  /**
+   * Recomputes the ground-dependent part of the field after block changes that
+   * did not alter the rock layout. Returns the logical cell rectangle whose
+   * nodes changed, or null when nothing in the mountain footprint moved.
+   */
+  public updateGround(
+    grid: VoxelGrid,
+    changedColumns: readonly { x: number; z: number }[],
+    topType: Uint8Array,
+    topY: Int16Array,
+    groundTopY: Int16Array,
+    groundSandCells: Float32Array
+  ): { minCellX: number; maxCellX: number; minCellZ: number; maxCellZ: number } | null {
+    const W = grid.width;
+    let touched = false;
+    const baseChanged: number[] = [];
+    const changedSources: number[] = [];
+    const seenCoarse = new Set<number>();
+    const changedCoarse: number[] = [];
+    const addChangedCoarse = (idx: number): void => {
+      if (seenCoarse.has(idx)) return;
+      seenCoarse.add(idx);
+      changedCoarse.push(idx);
+    };
+    for (let k = 0; k < changedColumns.length; k++) {
+      const c = changedColumns[k];
+      const lx = c.x - this.coarseX0;
+      const lz = c.z - this.coarseZ0;
+      if (lx < 0 || lz < 0 || lx >= this.cw || lz >= this.ch) continue;
+      const flat = c.z * W + c.x;
+      const local = lz * this.cw + lx;
+      const type = topType[flat];
+      if (this.origType[local] !== type) return null;
+      const oldBase = this.cellBase[local];
+      const oldKind = this.ownKind[local];
+      if (type !== 0) {
+        this.cellBase[local] = topY[flat] + 0.5;
+      } else {
+        const ground = groundTopY[flat] >= 0 ? groundTopY[flat] + 0.5 : -0.5;
+        this.cellBase[local] = ground;
+        this.ownKind[local] = groundSandCells[flat];
+      }
+      if (this.cellBase[local] !== oldBase) baseChanged.push(local);
+      if (type === 0 && (this.cellBase[local] !== oldBase || this.ownKind[local] !== oldKind)) {
+        if (!changedSources.includes(local)) changedSources.push(local);
+      }
+      touched = true;
+    }
+    if (!touched) return null;
+
+    // BFS ownership (groundSource) never changes when rock layout is unchanged:
+    // only the value/kind of a source cell moved, so propagate it to its members.
+    for (let s = 0; s < changedSources.length; s++) {
+      const source = changedSources[s];
+      const ref = this.cellBase[source];
+      const kind = this.ownKind[source];
+      if (this.groundRef[source] !== ref || this.groundKind[source] !== kind) {
+        this.groundRef[source] = ref;
+        this.groundKind[source] = kind;
+        addChangedCoarse(source);
+      }
+      const start = this.sourceOffsets[source];
+      const end = this.sourceOffsets[source + 1];
+      for (let m = start; m < end; m++) {
+        const i = this.sourceMembers[m];
+        if (this.groundRef[i] !== ref || this.groundKind[i] !== kind) {
+          this.groundRef[i] = ref;
+          this.groundKind[i] = kind;
+          addChangedCoarse(i);
+        }
+      }
+    }
+
+    if (baseChanged.length > 0) {
+      const region = new Set<number>();
+      const addRegion = (list: readonly number[], out: Set<number>): void => {
+        for (let k = 0; k < list.length; k++) {
+          const idx = list[k];
+          const lx = idx % this.cw;
+          const lz = (idx / this.cw) | 0;
+          for (let dz = -1; dz <= 1; dz++) {
+            const nz = lz + dz;
+            if (nz < 0 || nz >= this.ch) continue;
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = lx + dx;
+              if (nx < 0 || nx >= this.cw) continue;
+              out.add(nz * this.cw + nx);
+            }
+          }
+        }
+      };
+      addRegion(baseChanged, region);
+      const pass1Changed: number[] = [];
+      for (const i of region) {
+        const lx = i % this.cw;
+        const lz = (i / this.cw) | 0;
+        let nextVal: number;
+        if (
+          this.origType[i] === 0 ||
+          lx === 0 || lx === this.cw - 1 || lz === 0 || lz === this.ch - 1
+        ) {
+          nextVal = this.cellBase[i];
+        } else {
+          let sum = 0;
+          let weight = 0;
+          for (let dz = -1; dz <= 1; dz++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const w = (dx === 0 ? 2 : 1) * (dz === 0 ? 2 : 1);
+              sum += this.cellBase[i + dz * this.cw + dx] * w;
+              weight += w;
+            }
+          }
+          nextVal = this.cellBase[i] + (sum / weight - this.cellBase[i]) * 0.7;
+        }
+        if (nextVal !== this.pass1Base[i]) {
+          this.pass1Base[i] = nextVal;
+          pass1Changed.push(i);
+        }
+      }
+      if (pass1Changed.length > 0) {
+        const region2 = new Set<number>();
+        addRegion(pass1Changed, region2);
+        for (const i of region2) {
+          const lx = i % this.cw;
+          const lz = (i / this.cw) | 0;
+          let nextVal: number;
+          if (
+            this.origType[i] === 0 ||
+            lx === 0 || lx === this.cw - 1 || lz === 0 || lz === this.ch - 1
+          ) {
+            nextVal = this.pass1Base[i];
+          } else {
+            let sum = 0;
+            let weight = 0;
+            for (let dz = -1; dz <= 1; dz++) {
+              for (let dx = -1; dx <= 1; dx++) {
+                const w = (dx === 0 ? 2 : 1) * (dz === 0 ? 2 : 1);
+                sum += this.pass1Base[i + dz * this.cw + dx] * w;
+                weight += w;
+              }
+            }
+            nextVal = this.pass1Base[i] + (sum / weight - this.pass1Base[i]) * 0.7;
+          }
+          if (nextVal !== this.relaxedBase[i]) {
+            this.relaxedBase[i] = nextVal;
+            changedCoarse.push(i);
+          }
+        }
+      }
+    }
+    if (changedCoarse.length === 0) return null;
+
+    let minIx = this.cols;
+    let maxIx = -1;
+    let minIz = this.rows;
+    let maxIz = -1;
+    for (let k = 0; k < changedCoarse.length; k++) {
+      const i = changedCoarse[k];
+      const lx = i % this.cw;
+      const lz = (i / this.cw) | 0;
+      const ix0 = Math.max(0, lx * 4 - 6);
+      const ix1 = Math.min(this.cols - 1, lx * 4 + 1);
+      const iz0 = Math.max(0, lz * 4 - 6);
+      const iz1 = Math.min(this.rows - 1, lz * 4 + 1);
+      if (ix0 < minIx) minIx = ix0;
+      if (ix1 > maxIx) maxIx = ix1;
+      if (iz0 < minIz) minIz = iz0;
+      if (iz1 > maxIz) maxIz = iz1;
+    }
+    if (maxIx < minIx || maxIz < minIz) return null;
+
+    let oldMaxInRect = -Infinity;
+    let newMaxInRect = -Infinity;
+    const cols = this.cols;
+    for (let iz = minIz; iz <= maxIz; iz++) {
+      const j0 = this.baseJZ[iz];
+      const j1 = j0 + 1;
+      const tz = this.baseTZ[iz];
+      const row00 = j0 * this.cw;
+      const row01 = j1 * this.cw;
+      for (let ix = minIx; ix <= maxIx; ix++) {
+        const i0 = this.baseIX[ix];
+        const i1 = i0 + 1;
+        const tx = this.baseTX[ix];
+        const w00 = (1 - tx) * (1 - tz);
+        const w10 = tx * (1 - tz);
+        const w01 = (1 - tx) * tz;
+        const w11 = tx * tz;
+        const c00 = row00 + i0;
+        const c10 = row00 + i1;
+        const c01 = row01 + i0;
+        const c11 = row01 + i1;
+
+        const base =
+          this.relaxedBase[c00] * w00 +
+          this.relaxedBase[c10] * w10 +
+          this.relaxedBase[c01] * w01 +
+          this.relaxedBase[c11] * w11;
+        let groundSum = 0;
+        let groundWeight = 0;
+        if (this.origType[c00] === 0) {
+          groundSum += this.groundRef[c00] * w00;
+          groundWeight += w00;
+        }
+        if (this.origType[c10] === 0) {
+          groundSum += this.groundRef[c10] * w10;
+          groundWeight += w10;
+        }
+        if (this.origType[c01] === 0) {
+          groundSum += this.groundRef[c01] * w01;
+          groundWeight += w01;
+        }
+        if (this.origType[c11] === 0) {
+          groundSum += this.groundRef[c11] * w11;
+          groundWeight += w11;
+        }
+        const ground =
+          groundWeight > 1e-6
+            ? groundSum / groundWeight
+            : this.groundRef[c00] * w00 +
+              this.groundRef[c10] * w10 +
+              this.groundRef[c01] * w01 +
+              this.groundRef[c11] * w11;
+        const sandMix = clamp01(
+          this.groundKind[c00] * w00 +
+          this.groundKind[c10] * w10 +
+          this.groundKind[c01] * w01 +
+          this.groundKind[c11] * w11
+        );
+        const idx = iz * cols + ix;
+        const oldHeight = this.heights[idx];
+        if (this.used[idx] === 1 && oldHeight > oldMaxInRect) oldMaxInRect = oldHeight;
+        let mountain = base + this.relief[idx];
+        if (mountain > MAX_MOUNTAIN_Y) {
+          mountain = MAX_MOUNTAIN_Y + (mountain - MAX_MOUNTAIN_Y) * HEIGHT_SOFT_CEILING;
+        }
+        const edge = this.edge[idx];
+        const h = ground + (mountain - ground) * edge - (1 - edge) * SKIRT_TUCK;
+        this.heights[idx] = h;
+        this.groundSand[idx] = sandMix;
+        if (this.used[idx] === 1 && h > newMaxInRect) newMaxInRect = h;
+      }
+    }
+
+    if (oldMaxInRect >= this.maxHeight - 1e-5) {
+      let maxHeight = -Infinity;
+      for (let i = 0; i < this.heights.length; i++) {
+        if (this.used[i] === 1 && this.heights[i] > maxHeight) maxHeight = this.heights[i];
+      }
+      this.maxHeight = Number.isFinite(maxHeight) ? maxHeight : 0;
+    } else if (newMaxInRect > this.maxHeight) {
+      this.maxHeight = newMaxInRect;
+    }
+
+    return {
+      minCellX: Math.floor(this.originX + minIx * MOUNTAIN_STEP + 0.5) - 1,
+      maxCellX: Math.floor(this.originX + maxIx * MOUNTAIN_STEP + 0.5) + 1,
+      minCellZ: Math.floor(this.originZ + minIz * MOUNTAIN_STEP + 0.5) - 1,
+      maxCellZ: Math.floor(this.originZ + maxIz * MOUNTAIN_STEP + 0.5) + 1
+    };
   }
 
   /** True when a rendered rock quad covers this world point. */

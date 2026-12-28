@@ -11,9 +11,15 @@ const SKIRT_BOTTOM_Y = 0;
  * Vertical rock apron around the outer rim of the rendered mountain footprint.
  * Its top follows the (slightly tucked-under) surface edge and its bottom reaches
  * Y = 0 below both grass and sand, closing the gap where water used to show through.
+ * When a logical cell range is supplied only walls belonging to those cells are built,
+ * which lets MountainMesher generate chunks independently.
  */
 export function buildMountainSkirtGeometry(
-  field: MountainHeightField
+  field: MountainHeightField,
+  cellMinX: number = field.minCellX,
+  cellMaxX: number = field.minCellX + field.cellsX - 1,
+  cellMinZ: number = field.minCellZ,
+  cellMaxZ: number = field.minCellZ + field.cellsZ - 1
 ): THREE.BufferGeometry | null {
   const S = MOUNTAIN_SAMPLES_PER_CELL;
   const positions: number[] = [];
@@ -53,8 +59,12 @@ export function buildMountainSkirtGeometry(
     indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   };
 
-  for (let cz = 0; cz < field.cellsZ; cz++) {
-    for (let cx = 0; cx < field.cellsX; cx++) {
+  const lx0 = Math.max(0, cellMinX - field.minCellX);
+  const lx1 = Math.min(field.cellsX - 1, cellMaxX - field.minCellX);
+  const lz0 = Math.max(0, cellMinZ - field.minCellZ);
+  const lz1 = Math.min(field.cellsZ - 1, cellMaxZ - field.minCellZ);
+  for (let cz = lz0; cz <= lz1; cz++) {
+    for (let cx = lx0; cx <= lx1; cx++) {
       if (!isActive(cx, cz)) continue;
       const bx = cx * S;
       const bz = cz * S;
@@ -90,8 +100,7 @@ export function buildMountainSkirtGeometry(
   geo.setAttribute("aRock", new THREE.Float32BufferAttribute(rock, 1));
   geo.setAttribute("aOre", new THREE.Float32BufferAttribute(ore, 1));
   geo.setAttribute("aCavity", new THREE.Float32BufferAttribute(cavity, 1));
-  geo.setIndex(indices);
+  geo.setIndex(new THREE.BufferAttribute(new Uint32Array(indices), 1));
   geo.computeVertexNormals();
-  geo.computeBoundingSphere();
   return geo;
 }

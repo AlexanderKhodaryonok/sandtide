@@ -1,6 +1,12 @@
 import { PropType, VoxelGrid } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import {
+  CHUNK_SIZE,
+  chunkColumns,
+  chunkRows,
+  parseChunkKey
+} from "./ChunkGrid";
 import type { SurfaceProbe, SurfaceSampler } from "./SurfaceProbe";
 
 // Deterministic variation per cell: offsets in cells, full turns, and the requested 0.85..1.25 scale.
@@ -162,6 +168,11 @@ function createStoneDepositGeometry(): THREE.BufferGeometry {
   return merged;
 }
 
+interface PropChunk {
+  visuals: THREE.InstancedMesh[];
+  pick: THREE.InstancedMesh | null;
+}
+
 /** Draws palm trees, forest trees, boulders and stone deposits from the prop layer. */
 export class PropRenderer {
   public readonly group = new THREE.Group();
@@ -192,20 +203,64 @@ export class PropRenderer {
   private readonly pickGeometry = new THREE.BoxGeometry(1, 1, 1);
   private readonly pickMaterial = new THREE.MeshBasicMaterial();
   private readonly dummy = new THREE.Object3D();
-  private readonly meshes: THREE.InstancedMesh[] = [];
-  private pickMesh: THREE.InstancedMesh | null = null;
+  private chunks: (PropChunk | null)[] = [];
+  private chunkCols = 0;
+  private chunkRows = 0;
 
   constructor(private readonly scene: THREE.Scene) {
     this.scene.add(this.group);
   }
 
-  /** Invisible exact-cell picking box for the current prop instances. */
-  public get hitTarget(): THREE.Object3D | null {
-    return this.pickMesh;
+  public rebuildAll(
+    grid: VoxelGrid, sample: SurfaceSampler, rockGreenCeiling: number
+  ): void {
+    this.clearAllChunks();
+    this.chunkCols = chunkColumns(grid.width);
+    this.chunkRows = chunkRows(grid.depth);
+    this.chunks = new Array(this.chunkCols * this.chunkRows).fill(null);
+    for (let cz = 0; cz < this.chunkRows; cz++) {
+      for (let cx = 0; cx < this.chunkCols; cx++) {
+        this.rebuildChunk(grid, cx, cz, sample, rockGreenCeiling);
+      }
+    }
   }
 
-  public rebuild(grid: VoxelGrid, sample: SurfaceSampler, rockGreenCeiling: number): void {
-    this.clear();
+  public rebuildDirty(
+    grid: VoxelGrid,
+    dirty: Set<string>,
+    sample: SurfaceSampler,
+    rockGreenCeiling: number
+  ): void {
+    for (const key of dirty) {
+      const [cx, cz] = parseChunkKey(key);
+      if (cx < 0 || cz < 0 || cx >= this.chunkCols || cz >= this.chunkRows) continue;
+      this.rebuildChunk(grid, cx, cz, sample, rockGreenCeiling);
+    }
+  }
+
+  /** All per-chunk invisible exact prop picking boxes. */
+  public getPickTargets(): THREE.Object3D[] {
+    const targets: THREE.Object3D[] = [];
+    for (let i = 0; i < this.chunks.length; i++) {
+      const chunk = this.chunks[i];
+      if (chunk === undefined || chunk === null || chunk.pick === null) continue;
+      targets.push(chunk.pick);
+    }
+    return targets;
+  }
+
+  private rebuildChunk(
+    grid: VoxelGrid,
+    cx: number,
+    cz: number,
+    sample: SurfaceSampler,
+    rockGreenCeiling: number
+  ): void {
+    this.clearChunk(cx, cz);
+    const x0 = cx * CHUNK_SIZE;
+    const x1 = Math.min(grid.width - 1, (cx + 1) * CHUNK_SIZE - 1);
+    const z0 = cz * CHUNK_SIZE;
+    const z1 = Math.min(grid.depth - 1, (cz + 1) * CHUNK_SIZE - 1);
     const palms: PreparedProp[] = [];
     const forests: PreparedProp[] = [];
     const boulders: PreparedProp[] = [];
@@ -244,8 +299,8 @@ export class PropRenderer {
     };
 
     for (let y = 1; y < grid.height; y++) {
-      for (let z = 0; z < grid.depth; z++) {
-        for (let x = 0; x < grid.width; x++) {
+      for (let z = z0; z <= z1; z++) {
+        for (let x = x0; x <= x1; x++) {
           const type = grid.propType[grid.getIndex(x, y, z)] as PropType;
           if (type === PropType.PalmTree) {
             const prop = prepare(x, y, z, true);
@@ -264,14 +319,15 @@ export class PropRenderer {
       }
     }
 
+    const visuals: THREE.InstancedMesh[] = [];
     if (palms.length > 0) {
       const trunks = new THREE.InstancedMesh(this.trunkGeometry, this.trunkMaterial, palms.length);
       const crowns = new THREE.InstancedMesh(this.crownGeometry, this.crownMaterial, palms.length);
       for (let i = 0; i < palms.length; i++) {
         this.writeInstanceMatrix(palms[i], i, trunks, crowns);
       }
-      this.finishMesh(trunks);
-      this.finishMesh(crowns);
+      this.finishMesh(trunks, visuals);
+      this.finishMesh(crowns, visuals);
     }
 
     if (forests.length > 0) {
@@ -284,8 +340,8 @@ export class PropRenderer {
       for (let i = 0; i < forests.length; i++) {
         this.writeInstanceMatrix(forests[i], i, trunks, canopies);
       }
-      this.finishMesh(trunks);
-      this.finishMesh(canopies);
+      this.finishMesh(trunks, visuals);
+      this.finishMesh(canopies, visuals);
     }
 
     if (boulders.length > 0) {
@@ -295,7 +351,7 @@ export class PropRenderer {
       for (let i = 0; i < boulders.length; i++) {
         this.writeInstanceMatrix(boulders[i], i, rocks, null);
       }
-      this.finishMesh(rocks);
+      this.finishMesh(rocks, visuals);
     }
 
     if (stones.length > 0) {
@@ -311,22 +367,24 @@ export class PropRenderer {
         outcrops.setColorAt(i, tint);
       }
       if (outcrops.instanceColor !== null) outcrops.instanceColor.needsUpdate = true;
-      this.finishMesh(outcrops);
+      this.finishMesh(outcrops, visuals);
     }
 
     // Stone deposits are non-blocking markers: they stay out of the prop pick boxes.
     const total = palms.length + forests.length + boulders.length;
+    let pick: THREE.InstancedMesh | null = null;
     if (total > 0) {
-      this.pickMesh = new THREE.InstancedMesh(this.pickGeometry, this.pickMaterial, total);
-      this.pickMesh.visible = false;
+      pick = new THREE.InstancedMesh(this.pickGeometry, this.pickMaterial, total);
+      pick.visible = false;
       let p = 0;
-      for (let i = 0; i < palms.length; i++) this.writePickMatrix(palms[i].cell, p++);
-      for (let i = 0; i < forests.length; i++) this.writePickMatrix(forests[i].cell, p++);
-      for (let i = 0; i < boulders.length; i++) this.writePickMatrix(boulders[i].cell, p++);
-      this.pickMesh.instanceMatrix.needsUpdate = true;
-      this.pickMesh.computeBoundingSphere();
-      this.group.add(this.pickMesh);
+      for (let i = 0; i < palms.length; i++) this.writePickMatrix(pick, palms[i].cell, p++);
+      for (let i = 0; i < forests.length; i++) this.writePickMatrix(pick, forests[i].cell, p++);
+      for (let i = 0; i < boulders.length; i++) this.writePickMatrix(pick, boulders[i].cell, p++);
+      pick.instanceMatrix.needsUpdate = true;
+      pick.computeBoundingSphere();
+      this.group.add(pick);
     }
+    this.chunks[cz * this.chunkCols + cx] = { visuals, pick };
   }
 
   private writeInstanceMatrix(
@@ -343,39 +401,53 @@ export class PropRenderer {
     if (second !== null) second.setMatrixAt(index, this.dummy.matrix);
   }
 
-  private writePickMatrix(cell: PropCell, index: number): void {
-    if (this.pickMesh === null) return;
+  private writePickMatrix(
+    pick: THREE.InstancedMesh, cell: PropCell, index: number
+  ): void {
     this.dummy.position.set(cell.x, cell.y, cell.z);
     this.dummy.rotation.set(0, 0, 0);
     this.dummy.scale.set(1, 1, 1);
     this.dummy.updateMatrix();
-    this.pickMesh.setMatrixAt(index, this.dummy.matrix);
+    pick.setMatrixAt(index, this.dummy.matrix);
   }
 
-  private finishMesh(mesh: THREE.InstancedMesh): void {
+  private finishMesh(mesh: THREE.InstancedMesh, visuals: THREE.InstancedMesh[]): void {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
     this.group.add(mesh);
-    this.meshes.push(mesh);
+    visuals.push(mesh);
   }
 
-  private clear(): void {
-    for (let i = 0; i < this.meshes.length; i++) {
-      this.group.remove(this.meshes[i]);
-      this.meshes[i].dispose();
+  private clearChunk(cx: number, cz: number): void {
+    const index = cz * this.chunkCols + cx;
+    const chunk = this.chunks[index];
+    if (chunk === undefined || chunk === null) return;
+    for (let i = 0; i < chunk.visuals.length; i++) {
+      this.group.remove(chunk.visuals[i]);
+      chunk.visuals[i].dispose();
     }
-    this.meshes.length = 0;
-    if (this.pickMesh !== null) {
-      this.group.remove(this.pickMesh);
-      this.pickMesh.dispose();
-      this.pickMesh = null;
+    if (chunk.pick !== null) {
+      this.group.remove(chunk.pick);
+      chunk.pick.dispose();
     }
+    this.chunks[index] = null;
+  }
+
+  private clearAllChunks(): void {
+    for (let cz = 0; cz < this.chunkRows; cz++) {
+      for (let cx = 0; cx < this.chunkCols; cx++) {
+        this.clearChunk(cx, cz);
+      }
+    }
+    this.chunks = [];
+    this.chunkCols = 0;
+    this.chunkRows = 0;
   }
 
   public dispose(): void {
-    this.clear();
+    this.clearAllChunks();
     this.scene.remove(this.group);
     this.trunkGeometry.dispose();
     this.crownGeometry.dispose();

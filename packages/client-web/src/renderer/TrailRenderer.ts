@@ -1,5 +1,11 @@
 import { VoxelGrid } from "@sandtide/core-sim";
 import * as THREE from "three";
+import {
+  CHUNK_SIZE,
+  chunkColumns,
+  chunkRows,
+  parseChunkKey
+} from "./ChunkGrid";
 import { MountainMesher } from "./MountainMesher";
 import { SandTerrainBuilder } from "./SandTerrainBuilder";
 import { makeTrailTextures } from "./TrailTexture";
@@ -15,6 +21,7 @@ const EDGE_WOBBLE = 0.14;
 const MIN_COVERAGE = 0.02;
 const LIFT = 0.022;
 const UV_SCALE = 0.42;
+const TRAIL_HALO_CELLS = 2;
 
 const BASE_COLOR = new THREE.Color(0xd1a061);
 
@@ -47,11 +54,15 @@ function valueNoise(x: number, z: number, seed: number): number {
   return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
 }
 
-interface LevelBounds {
-  minX: number;
-  maxX: number;
-  minZ: number;
-  maxZ: number;
+interface TrailChunk {
+  mesh: THREE.Mesh | null;
+  decorations: THREE.InstancedMesh[];
+}
+
+interface TrailCell {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
 }
 
 /** Builds and owns all visuals for sand trails: the ribbon mesh plus edge pebbles and dry grass. */
@@ -64,15 +75,14 @@ export class TrailRenderer {
   private readonly pebbleMaterial: THREE.MeshStandardMaterial;
   private readonly tuftGeometry = new THREE.ConeGeometry(0.5, 1, 4);
   private readonly tuftMaterial: THREE.MeshStandardMaterial;
-  private readonly decorations: THREE.InstancedMesh[] = [];
-  private trailMesh: THREE.Mesh | null = null;
 
   private samplesPerCell = 8;
-  private edgeNoise: Float32Array | null = null;
-  private noiseSx = 0;
-  private noiseSz = 0;
-  private readonly fields: (Float32Array | null)[] = [];
-  private readonly vmaps: (Int32Array | null)[] = [];
+  private gridW = 0;
+  private gridD = 0;
+  private gridH = 0;
+  private chunkCols = 0;
+  private chunkRows = 0;
+  private chunks: (TrailChunk | null)[] = [];
 
   constructor(private readonly scene: THREE.Scene) {
     const textures = makeTrailTextures();
@@ -118,40 +128,6 @@ export class TrailRenderer {
     return grid.canPlaceTrail(x, y, z);
   }
 
-  private ensureNoise(sx: number, sz: number): Float32Array {
-    const N = this.samplesPerCell;
-    if (this.edgeNoise === null || this.noiseSx !== sx || this.noiseSz !== sz) {
-      const data = new Float32Array(sx * sz);
-      for (let j = 0; j < sz; j++) {
-        const wz = -0.5 + j / N;
-        for (let i = 0; i < sx; i++) {
-          const wx = -0.5 + i / N;
-          data[j * sx + i] =
-            valueNoise(wx * 0.55 + 17.3, wz * 0.55 - 9.1, 101) * 0.65 +
-            valueNoise(wx * 1.7 + 3.7, wz * 1.7 + 6.1, 211) * 0.35;
-        }
-      }
-      this.edgeNoise = data;
-      this.noiseSx = sx;
-      this.noiseSz = sz;
-    }
-    return this.edgeNoise;
-  }
-
-  private clearOld(): void {
-    if (this.trailMesh !== null) {
-      this.group.remove(this.trailMesh);
-      this.trailMesh.geometry.dispose();
-      this.trailMesh = null;
-    }
-    for (let i = 0; i < this.decorations.length; i++) {
-      const deco = this.decorations[i];
-      this.group.remove(deco);
-      deco.dispose();
-    }
-    this.decorations.length = 0;
-  }
-
   private sampleSurface(
     sand: SandTerrainBuilder,
     mountain: MountainMesher,
@@ -165,160 +141,89 @@ export class TrailRenderer {
     return Number.isFinite(sandH) ? sandH : fallback;
   }
 
-  public rebuild(grid: VoxelGrid, sand: SandTerrainBuilder, mountain: MountainMesher): void {
-    this.clearOld();
+  public rebuildAll(
+    grid: VoxelGrid, sand: SandTerrainBuilder, mountain: MountainMesher
+  ): void {
+    this.clearAllChunks();
+    this.gridW = grid.width;
+    this.gridD = grid.depth;
+    this.gridH = grid.height;
+    this.chunkCols = chunkColumns(grid.width);
+    this.chunkRows = chunkRows(grid.depth);
     const span = Math.max(grid.width, grid.depth);
-    const nextSamples = span > 450 ? 3 : span > 128 ? 4 : 8;
-    if (nextSamples !== this.samplesPerCell) {
-      this.samplesPerCell = nextSamples;
-      this.edgeNoise = null;
-      this.fields.length = 0;
-      this.vmaps.length = 0;
-    }
-    const N = this.samplesPerCell;
-    const W = grid.width;
-    const D = grid.depth;
-    const H = grid.height;
-    const sx = W * N + 1;
-    const sz = D * N + 1;
-    const noise = this.ensureNoise(sx, sz);
-
-    const cells: number[] = [];
-    const usedY: boolean[] = new Array(H).fill(false);
-    const bounds: LevelBounds[] = [];
-    for (let y = 0; y < H; y++) {
-      bounds.push({ minX: W, maxX: -1, minZ: D, maxZ: -1 });
-    }
-
-    for (let y = 1; y < H; y++) {
-      for (let z = 0; z < D; z++) {
-        for (let x = 0; x < W; x++) {
-          const idx = grid.getIndex(x, y, z);
-          if (grid.trailMask[idx] !== 1 || grid.waterLevel[idx] !== 0) continue;
-          if (!grid.canPlaceTrail(x, y, z)) continue;
-          cells.push(idx);
-          usedY[y] = true;
-          const b = bounds[y];
-          if (x < b.minX) b.minX = x;
-          if (x > b.maxX) b.maxX = x;
-          if (z < b.minZ) b.minZ = z;
-          if (z > b.maxZ) b.maxZ = z;
-        }
+    this.samplesPerCell = span > 450 ? 3 : span > 128 ? 4 : 8;
+    this.chunks = new Array(this.chunkCols * this.chunkRows).fill(null);
+    for (let cz = 0; cz < this.chunkRows; cz++) {
+      for (let cx = 0; cx < this.chunkCols; cx++) {
+        this.rebuildChunk(grid, cx, cz, sand, mountain);
       }
     }
-    if (cells.length === 0) return;
+  }
 
-    for (let y = 1; y < H; y++) {
-      if (!usedY[y]) continue;
-      let field = this.fields[y];
-      if (field === undefined || field === null) {
-        field = new Float32Array(sx * sz);
-        this.fields[y] = field;
-      } else {
-        field.fill(0);
-      }
+  public rebuildDirty(
+    grid: VoxelGrid,
+    dirty: Set<string>,
+    sand: SandTerrainBuilder,
+    mountain: MountainMesher
+  ): void {
+    for (const key of dirty) {
+      const [cx, cz] = parseChunkKey(key);
+      if (cx < 0 || cz < 0 || cx >= this.chunkCols || cz >= this.chunkRows) continue;
+      this.rebuildChunk(grid, cx, cz, sand, mountain);
     }
+  }
 
-    const stamp = (field: Float32Array, ax: number, az: number, bx: number, bz: number): void => {
-      const pad = TRAIL_RADIUS + TRAIL_FEATHER + 0.02;
-      const minWx = Math.min(ax, bx) - pad;
-      const maxWx = Math.max(ax, bx) + pad;
-      const minWz = Math.min(az, bz) - pad;
-      const maxWz = Math.max(az, bz) + pad;
-      const i0 = Math.max(0, Math.floor((minWx + 0.5) * N));
-      const i1 = Math.min(sx - 1, Math.ceil((maxWx + 0.5) * N));
-      const j0 = Math.max(0, Math.floor((minWz + 0.5) * N));
-      const j1 = Math.min(sz - 1, Math.ceil((maxWz + 0.5) * N));
-      const dx = bx - ax;
-      const dz = bz - az;
-      const len2 = dx * dx + dz * dz;
-      for (let j = j0; j <= j1; j++) {
-        const wz = -0.5 + j / N;
-        const row = j * sx;
-        for (let i = i0; i <= i1; i++) {
-          const wx = -0.5 + i / N;
-          let dist: number;
-          if (len2 === 0) {
-            const ex = wx - ax;
-            const ez = wz - az;
-            dist = Math.sqrt(ex * ex + ez * ez);
-          } else {
-            let t = ((wx - ax) * dx + (wz - az) * dz) / len2;
-            t = t < 0 ? 0 : t > 1 ? 1 : t;
-            const ex = wx - (ax + dx * t);
-            const ez = wz - (az + dz * t);
-            dist = Math.sqrt(ex * ex + ez * ez);
+  private rebuildChunk(
+    grid: VoxelGrid,
+    cx: number,
+    cz: number,
+    sand: SandTerrainBuilder,
+    mountain: MountainMesher
+  ): void {
+    this.clearChunk(cx, cz);
+    if (grid.trailCount === 0) return;
+    const x0 = cx * CHUNK_SIZE;
+    const x1 = Math.min(grid.width - 1, (cx + 1) * CHUNK_SIZE - 1);
+    const z0 = cz * CHUNK_SIZE;
+    const z1 = Math.min(grid.depth - 1, (cz + 1) * CHUNK_SIZE - 1);
+    const haloX0 = Math.max(0, x0 - TRAIL_HALO_CELLS);
+    const haloX1 = Math.min(grid.width - 1, x1 + TRAIL_HALO_CELLS);
+    const haloZ0 = Math.max(0, z0 - TRAIL_HALO_CELLS);
+    const haloZ1 = Math.min(grid.depth - 1, z1 + TRAIL_HALO_CELLS);
+
+    const layerCells: { x: number; z: number }[][] = [];
+    for (let y = 0; y < this.gridH; y++) layerCells.push([]);
+    const ownedCells: TrailCell[] = [];
+    let anyCells = false;
+    for (let y = 1; y < this.gridH; y++) {
+      for (let z = haloZ0; z <= haloZ1; z++) {
+        for (let x = haloX0; x <= haloX1; x++) {
+          if (!this.isValidTrail(grid, x, y, z)) continue;
+          layerCells[y].push({ x, z });
+          anyCells = true;
+          if (x >= x0 && x <= x1 && z >= z0 && z <= z1) {
+            ownedCells.push({ x, y, z });
           }
-          const warped = dist + (noise[row + i] - 0.5) * EDGE_WOBBLE;
-          let cov = (TRAIL_RADIUS + TRAIL_FEATHER - warped) / (2 * TRAIL_FEATHER);
-          if (cov <= 0) continue;
-          if (cov > 1) cov = 1;
-          cov = cov * cov * (3 - 2 * cov);
-          if (cov > field[row + i]) field[row + i] = cov;
         }
       }
-    };
+    }
+    if (!anyCells) return;
 
-    // Skeleton inside one cell: straight through for opposite neighbours, a rounded
-    // quadratic corner for a turn, and a hub for dead ends and junctions. Connectors
-    // meet at edge midpoints, so neighbouring cells join without seams and staircase
-    // paths become flowing curves instead of right-angled steps.
-    const stampCurve = (
-      field: Float32Array,
-      p0x: number, p0z: number, cx: number, cz: number, p2x: number, p2z: number
-    ): void => {
-      const STEPS = 5;
-      let prevX = p0x;
-      let prevZ = p0z;
-      for (let k = 1; k <= STEPS; k++) {
-        const t = k / STEPS;
-        const u = 1 - t;
-        const qx = u * u * p0x + 2 * u * t * cx + t * t * p2x;
-        const qz = u * u * p0z + 2 * u * t * cz + t * t * p2z;
-        stamp(field, prevX, prevZ, qx, qz);
-        prevX = qx;
-        prevZ = qz;
-      }
-    };
+    const N = this.samplesPerCell;
+    const i0 = x0 * N;
+    const j0 = z0 * N;
+    const sx = (x1 - x0 + 1) * N + 1;
+    const sz = (z1 - z0 + 1) * N + 1;
 
-    for (let c = 0; c < cells.length; c++) {
-      const idx = cells[c];
-      const x = grid.getX(idx);
-      const y = grid.getY(idx);
-      const z = grid.getZ(idx);
-      const field = this.fields[y]!;
-
-      const hasN = this.isValidTrail(grid, x, y, z - 1);
-      const hasE = this.isValidTrail(grid, x + 1, y, z);
-      const hasS = this.isValidTrail(grid, x, y, z + 1);
-      const hasW = this.isValidTrail(grid, x - 1, y, z);
-      const count = (hasN ? 1 : 0) + (hasE ? 1 : 0) + (hasS ? 1 : 0) + (hasW ? 1 : 0);
-
-      if (count === 0) {
-        stamp(field, x, z, x, z);
-      } else if (count === 1) {
-        stamp(field, x, z, x, z);
-        if (hasN) stamp(field, x, z, x, z - 0.5);
-        else if (hasE) stamp(field, x, z, x + 0.5, z);
-        else if (hasS) stamp(field, x, z, x, z + 0.5);
-        else stamp(field, x, z, x - 0.5, z);
-      } else if (count === 2) {
-        if ((hasE && hasW) || (hasN && hasS)) {
-          if (hasE) stamp(field, x - 0.5, z, x + 0.5, z);
-          else stamp(field, x, z - 0.5, x, z + 0.5);
-        } else {
-          const p0x = hasE ? x + 0.5 : hasW ? x - 0.5 : x;
-          const p0z = hasE || hasW ? z : hasS ? z + 0.5 : z - 0.5;
-          const p2x = hasS || hasN ? x : hasW ? x - 0.5 : x + 0.5;
-          const p2z = hasS ? z + 0.5 : hasN ? z - 0.5 : z;
-          stampCurve(field, p0x, p0z, x, z, p2x, p2z);
-        }
-      } else {
-        stamp(field, x, z, x, z);
-        if (hasN) stamp(field, x, z, x, z - 0.5);
-        if (hasE) stamp(field, x, z, x + 0.5, z);
-        if (hasS) stamp(field, x, z, x, z + 0.5);
-        if (hasW) stamp(field, x, z, x - 0.5, z);
+    // Same global noise function as the full-grid trail renderer, evaluated per chunk.
+    const noise = new Float32Array(sx * sz);
+    for (let j = 0; j < sz; j++) {
+      const wz = -0.5 + (j0 + j) / N;
+      for (let i = 0; i < sx; i++) {
+        const wx = -0.5 + (i0 + i) / N;
+        noise[j * sx + i] =
+          valueNoise(wx * 0.55 + 17.3, wz * 0.55 - 9.1, 101) * 0.65 +
+          valueNoise(wx * 1.7 + 3.7, wz * 1.7 + 6.1, 211) * 0.35;
       }
     }
 
@@ -329,28 +234,120 @@ export class TrailRenderer {
     const coverageAttr: number[] = [];
     const indices: number[] = [];
 
-    for (let y = 1; y < H; y++) {
-      if (!usedY[y]) continue;
-      const field = this.fields[y]!;
-      const b = bounds[y];
-      let vmap = this.vmaps[y];
-      if (vmap === undefined || vmap === null) {
-        vmap = new Int32Array(sx * sz);
-        this.vmaps[y] = vmap;
-      } else {
-        vmap.fill(-1);
-      }
-      const iStart = Math.max(0, (b.minX - 1) * N);
-      const iEnd = Math.min(sx - 2, (b.maxX + 2) * N);
-      const jStart = Math.max(0, (b.minZ - 1) * N);
-      const jEnd = Math.min(sz - 2, (b.maxZ + 2) * N);
+    for (let y = 1; y < this.gridH; y++) {
+      const cells = layerCells[y];
+      if (cells.length === 0) continue;
+      const field = new Float32Array(sx * sz);
 
+      const stamp = (ax: number, az: number, bx: number, bz: number): void => {
+        const pad = TRAIL_RADIUS + TRAIL_FEATHER + 0.02;
+        const minWx = Math.min(ax, bx) - pad;
+        const maxWx = Math.max(ax, bx) + pad;
+        const minWz = Math.min(az, bz) - pad;
+        const maxWz = Math.max(az, bz) + pad;
+        const gi0 = Math.max(0, Math.floor((minWx + 0.5) * N));
+        const gi1 = Math.min(this.gridW * N, Math.ceil((maxWx + 0.5) * N));
+        const gj0 = Math.max(0, Math.floor((minWz + 0.5) * N));
+        const gj1 = Math.min(this.gridD * N, Math.ceil((maxWz + 0.5) * N));
+        const li0 = Math.max(0, gi0 - i0);
+        const li1 = Math.min(sx - 1, gi1 - i0);
+        const lj0 = Math.max(0, gj0 - j0);
+        const lj1 = Math.min(sz - 1, gj1 - j0);
+        if (li0 > li1 || lj0 > lj1) return;
+        const dx = bx - ax;
+        const dz = bz - az;
+        const len2 = dx * dx + dz * dz;
+        for (let j = lj0; j <= lj1; j++) {
+          const wz = -0.5 + (j0 + j) / N;
+          const row = j * sx;
+          for (let i = li0; i <= li1; i++) {
+            const wx = -0.5 + (i0 + i) / N;
+            let dist: number;
+            if (len2 === 0) {
+              const ex = wx - ax;
+              const ez = wz - az;
+              dist = Math.sqrt(ex * ex + ez * ez);
+            } else {
+              let t = ((wx - ax) * dx + (wz - az) * dz) / len2;
+              t = t < 0 ? 0 : t > 1 ? 1 : t;
+              const ex = wx - (ax + dx * t);
+              const ez = wz - (az + dz * t);
+              dist = Math.sqrt(ex * ex + ez * ez);
+            }
+            const warped = dist + (noise[row + i] - 0.5) * EDGE_WOBBLE;
+            let cov = (TRAIL_RADIUS + TRAIL_FEATHER - warped) / (2 * TRAIL_FEATHER);
+            if (cov <= 0) continue;
+            if (cov > 1) cov = 1;
+            cov = cov * cov * (3 - 2 * cov);
+            if (cov > field[row + i]) field[row + i] = cov;
+          }
+        }
+      };
+
+      // Skeleton inside one cell: straight through for opposite neighbours, a rounded
+      // quadratic corner for a turn, a hub for dead ends and junctions. Connectors
+      // meet at edge midpoints, so neighbouring cells join without seams.
+      const stampCurve = (
+        p0x: number, p0z: number, qx: number, qz: number, p2x: number, p2z: number
+      ): void => {
+        const STEPS = 5;
+        let prevX = p0x;
+        let prevZ = p0z;
+        for (let k = 1; k <= STEPS; k++) {
+          const t = k / STEPS;
+          const u = 1 - t;
+          const cx = u * u * p0x + 2 * u * t * qx + t * t * p2x;
+          const cz = u * u * p0z + 2 * u * t * qz + t * t * p2z;
+          stamp(prevX, prevZ, cx, cz);
+          prevX = cx;
+          prevZ = cz;
+        }
+      };
+
+      for (let c = 0; c < cells.length; c++) {
+        const x = cells[c].x;
+        const z = cells[c].z;
+        const hasN = this.isValidTrail(grid, x, y, z - 1);
+        const hasE = this.isValidTrail(grid, x + 1, y, z);
+        const hasS = this.isValidTrail(grid, x, y, z + 1);
+        const hasW = this.isValidTrail(grid, x - 1, y, z);
+        const count = (hasN ? 1 : 0) + (hasE ? 1 : 0) + (hasS ? 1 : 0) + (hasW ? 1 : 0);
+
+        if (count === 0) {
+          stamp(x, z, x, z);
+        } else if (count === 1) {
+          stamp(x, z, x, z);
+          if (hasN) stamp(x, z, x, z - 0.5);
+          else if (hasE) stamp(x, z, x + 0.5, z);
+          else if (hasS) stamp(x, z, x, z + 0.5);
+          else stamp(x, z, x - 0.5, z);
+        } else if (count === 2) {
+          if ((hasE && hasW) || (hasN && hasS)) {
+            if (hasE) stamp(x - 0.5, z, x + 0.5, z);
+            else stamp(x, z - 0.5, x, z + 0.5);
+          } else {
+            const p0x = hasE ? x + 0.5 : hasW ? x - 0.5 : x;
+            const p0z = hasE || hasW ? z : hasS ? z + 0.5 : z - 0.5;
+            const p2x = hasS || hasN ? x : hasW ? x - 0.5 : x + 0.5;
+            const p2z = hasS ? z + 0.5 : hasN ? z - 0.5 : z;
+            stampCurve(p0x, p0z, x, z, p2x, p2z);
+          }
+        } else {
+          stamp(x, z, x, z);
+          if (hasN) stamp(x, z, x, z - 0.5);
+          if (hasE) stamp(x, z, x + 0.5, z);
+          if (hasS) stamp(x, z, x, z + 0.5);
+          if (hasW) stamp(x, z, x - 0.5, z);
+        }
+      }
+
+      const vmap = new Int32Array(sx * sz).fill(-1);
       const addVertex = (i: number, j: number, covRaw: number): number => {
         const si = j * sx + i;
         const existing = vmap[si];
         if (existing >= 0) return existing;
-        const wx = -0.5 + i / N;
-        const wz = -0.5 + j / N;
+        const wx = -0.5 + (i0 + i) / N;
+        const wz = -0.5 + (j0 + j) / N;
         const h = this.sampleSurface(sand, mountain, wx, wz, y - 0.5);
         positions.push(wx, h + LIFT, wz);
 
@@ -385,8 +382,8 @@ export class TrailRenderer {
         return newIndex;
       };
 
-      for (let j = jStart; j <= jEnd; j++) {
-        for (let i = iStart; i <= iEnd; i++) {
+      for (let j = 0; j < sz - 1; j++) {
+        for (let i = 0; i < sx - 1; i++) {
           const c00 = field[j * sx + i];
           const c10 = field[j * sx + i + 1];
           const c01 = field[(j + 1) * sx + i];
@@ -403,29 +400,36 @@ export class TrailRenderer {
       }
     }
 
-    if (positions.length === 0) return;
-
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
-    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-    geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-    geo.setAttribute("aCoverage", new THREE.Float32BufferAttribute(coverageAttr, 1));
-    geo.setIndex(indices);
-    geo.computeBoundingSphere();
-    this.trailMesh = new THREE.Mesh(geo, this.material);
-    this.trailMesh.receiveShadow = true;
-    this.trailMesh.castShadow = false;
-    this.group.add(this.trailMesh);
-
-    this.buildDecorations(grid, sand, mountain, cells);
+    const record: TrailChunk = { mesh: null, decorations: [] };
+    if (positions.length > 0) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+      geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+      geo.setAttribute("aCoverage", new THREE.Float32BufferAttribute(coverageAttr, 1));
+      geo.setIndex(indices);
+      geo.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geo, this.material);
+      mesh.receiveShadow = true;
+      mesh.castShadow = false;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      this.group.add(mesh);
+      record.mesh = mesh;
+    }
+    if (ownedCells.length > 0) {
+      this.buildDecorations(grid, sand, mountain, ownedCells, record);
+    }
+    this.chunks[cz * this.chunkCols + cx] = record;
   }
 
   private buildDecorations(
     grid: VoxelGrid,
     sand: SandTerrainBuilder,
     mountain: MountainMesher,
-    cells: number[]
+    cells: TrailCell[],
+    record: TrailChunk
   ): void {
     const dummy = new THREE.Object3D();
     const pebbleMatrices: THREE.Matrix4[] = [];
@@ -434,10 +438,9 @@ export class TrailRenderer {
     const tuftColors: THREE.Color[] = [];
 
     for (let c = 0; c < cells.length; c++) {
-      const idx = cells[c];
-      const x = grid.getX(idx);
-      const y = grid.getY(idx);
-      const z = grid.getZ(idx);
+      const x = cells[c].x;
+      const y = cells[c].y;
+      const z = cells[c].z;
 
       for (let attempt = 0; attempt < 2; attempt++) {
         if (hashCell(x * 3 + attempt, z * 5 + attempt * 11, 501) > 0.45) continue;
@@ -500,7 +503,7 @@ export class TrailRenderer {
       mesh.receiveShadow = true;
       mesh.computeBoundingSphere();
       this.group.add(mesh);
-      this.decorations.push(mesh);
+      record.decorations.push(mesh);
     }
     if (tuftMatrices.length > 0) {
       const mesh = new THREE.InstancedMesh(this.tuftGeometry, this.tuftMaterial, tuftMatrices.length);
@@ -514,12 +517,38 @@ export class TrailRenderer {
       mesh.receiveShadow = true;
       mesh.computeBoundingSphere();
       this.group.add(mesh);
-      this.decorations.push(mesh);
+      record.decorations.push(mesh);
     }
   }
 
+  private clearChunk(cx: number, cz: number): void {
+    const index = cz * this.chunkCols + cx;
+    const chunk = this.chunks[index];
+    if (chunk === undefined || chunk === null) return;
+    if (chunk.mesh !== null) {
+      this.group.remove(chunk.mesh);
+      chunk.mesh.geometry.dispose();
+    }
+    for (let i = 0; i < chunk.decorations.length; i++) {
+      this.group.remove(chunk.decorations[i]);
+      chunk.decorations[i].dispose();
+    }
+    this.chunks[index] = null;
+  }
+
+  private clearAllChunks(): void {
+    for (let cz = 0; cz < this.chunkRows; cz++) {
+      for (let cx = 0; cx < this.chunkCols; cx++) {
+        this.clearChunk(cx, cz);
+      }
+    }
+    this.chunks = [];
+    this.chunkCols = 0;
+    this.chunkRows = 0;
+  }
+
   public dispose(): void {
-    this.clearOld();
+    this.clearAllChunks();
     this.scene.remove(this.group);
     this.material.dispose();
     this.albedo.dispose();
