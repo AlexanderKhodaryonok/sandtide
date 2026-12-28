@@ -155,6 +155,8 @@ export class VoxelScene {
   private readonly unitTo = new THREE.Vector3();
   private readonly dragPoint = new THREE.Vector3();
   private readonly draftPoint = new THREE.Vector3();
+  /** Camera-to-target distance at the default zoom; panning is normalized to it. */
+  private readonly panReferenceDistance: number;
 
   private lastTerrainVersion = -1;
   private lastTrailVersion = -1;
@@ -216,13 +218,15 @@ export class VoxelScene {
     this.controls.target.set(centerX, 1, centerZ);
     this.controls.enableDamping = true;
     this.controls.maxPolarAngle = Math.PI * 0.45;
-    // LMB is reserved for building/selection; camera rotation lives on RMB and MMB (UX_UI_SPEC 1.1).
+    // LMB is reserved for building/selection, RMB pans, MMB rotates the camera (UX_UI_SPEC 1.1).
     this.controls.mouseButtons = {
       LEFT: null,
       MIDDLE: THREE.MOUSE.ROTATE,
-      RIGHT: THREE.MOUSE.ROTATE
+      RIGHT: THREE.MOUSE.PAN
     };
     this.controls.update();
+    this.panReferenceDistance = this.camera.position.distanceTo(this.controls.target);
+    this.syncPanSpeed();
 
     this.setupLights();
 
@@ -356,6 +360,15 @@ export class VoxelScene {
     dir.shadow.bias = -0.0005;
     dir.shadow.camera.updateProjectionMatrix();
     this.scene.add(dir, dir.target);
+  }
+
+  /**
+   * OrbitControls scales panning by the camera-to-target distance, so panning crawls at
+   * close zoom. Counter-scale panSpeed to keep the world-space pan speed zoom-independent.
+   */
+  private syncPanSpeed(): void {
+    const distance = this.camera.position.distanceTo(this.controls.target);
+    this.controls.panSpeed = this.panReferenceDistance / Math.max(distance, 1e-3);
   }
 
   private onPointerDown = (e: PointerEvent): void => {
@@ -984,6 +997,7 @@ export class VoxelScene {
     this.syncLinkState();
     this.syncCameraMode();
     this.controls.update();
+    this.syncPanSpeed();
 
     const terrainVersion = this.sim.grid.terrainVersion;
     const terrainChanged = terrainVersion !== this.lastTerrainVersion;
