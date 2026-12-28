@@ -13,8 +13,16 @@ import {
   MountainSample,
   writeFieldNormal
 } from "./MountainHeightField";
-import { MountainMaterial, mountainGreeneryCeiling } from "./MountainMaterial";
+import { MountainLodHeights } from "./MountainLodHeights";
+import { MountainMaterial } from "./MountainMaterial";
+import { mountainGreeneryCeiling } from "./MountainPalette";
 import { buildMountainSkirtGeometry } from "./MountainSkirt";
+import {
+  CAVITY_SPAN,
+  MountainSurfacing,
+  computeCavity,
+  updateCavityRect
+} from "./MountainSurfacing";
 import type { SurfaceProbe } from "./SurfaceProbe";
 
 const MOUNTAIN_LOD_LEVELS = [4, 2, 1] as const;
@@ -29,15 +37,14 @@ const LOD_MID_EXIT = 300;
 const LOD_UPDATE_INTERVAL_MS = 200;
 const LOD_CAMERA_MOVE_EPSILON_SQ = 3 * 3;
 // Dither crossfade between LOD geometries, with a bounded number of simultaneous fades.
-const LOD_FADE_DURATION_MS = 300;
-const MAX_ACTIVE_LOD_FADES = 16;
+const LOD_FADE_DURATION_MS = 560;
+const MAX_ACTIVE_LOD_FADES = 24;
+// Border-band heights relax over this duration when a neighbour changes LOD, so a
+// seam vertex does not jump between the stitched and full-field height in one frame.
+const BOUNDARY_TWEEN_MS = 440;
 // Fine-side boundary vertices blend onto a coarser neighbour's chord over this many
 // full-resolution samples (2 logical cells), avoiding both cracks and hard ridges.
 const BOUNDARY_BLEND_SAMPLES = 8;
-
-function clamp01(value: number): number {
-  return value < 0 ? 0 : value > 1 ? 1 : value;
-}
 
 function mountainLodIndex(samples: MountainLodSamples): number {
   return samples === 4 ? 0 : samples === 2 ? 1 : 2;
@@ -90,42 +97,6 @@ function distanceToChunkCenter(
   return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 
-function computeCavity(field: MountainHeightField): Float32Array {
-  const cols = field.cols;
-  const rows = field.rows;
-  const heights = field.heights;
-  const cavity = new Float32Array(heights.length);
-  const span = 4;
-  for (let iz = 0; iz < rows; iz++) {
-    for (let ix = 0; ix < cols; ix++) {
-      const idx = iz * cols + ix;
-      if (field.used[idx] !== 1) continue;
-      let farSum = 0;
-      let farCount = 0;
-      if (ix >= span) {
-        farSum += heights[idx - span];
-        farCount++;
-      }
-      if (ix < cols - span) {
-        farSum += heights[idx + span];
-        farCount++;
-      }
-      if (iz >= span) {
-        farSum += heights[idx - cols * span];
-        farCount++;
-      }
-      if (iz < rows - span) {
-        farSum += heights[idx + cols * span];
-        farCount++;
-      }
-      if (farCount > 0) {
-        cavity[idx] = clamp01((farSum / farCount - heights[idx]) / 0.8);
-      }
-    }
-  }
-  return cavity;
-}
-
 interface LodFade {
   /** Outgoing old-LOD mesh rendered with the inverted (complementary) dither. */
   readonly mesh: THREE.Mesh;
@@ -133,6 +104,14 @@ interface LodFade {
   readonly outgoingKeep: THREE.IUniform;
   readonly incomingMaterial: THREE.MeshStandardMaterial;
   readonly incomingKeep: THREE.IUniform;
+  readonly startMs: number;
+}
+
+interface StitchTween {
+  readonly geometry: THREE.BufferGeometry;
+  readonly indices: Uint32Array;
+  readonly from: Float32Array;
+  readonly to: Float32Array;
   readonly startMs: number;
 }
 
@@ -147,6 +126,8 @@ interface MountainChunk {
   pendingLod: MountainLodSamples | null;
   /** Outgoing LOD mesh fading out over the new geometry. */
   fade: LodFade | null;
+  /** Active border-height relaxation after a neighbour LOD swap. */
+  stitchTween: StitchTween | null;
   /** Prebuilt geometry per MOUNTAIN_LOD_LEVELS entry; swapped without rebuilding. */
   geometries: (THREE.BufferGeometry | null)[];
 }
@@ -159,6 +140,8 @@ interface BuiltField {
 export class MountainMesher {
   public readonly group = new THREE.Group();
   private readonly mountainMaterial = new MountainMaterial();
+  private readonly surfacing = new MountainSurfacing();
+  private readonly lodHeights = new MountainLodHeights();
   private readonly sampleScratch: MountainSample = { height: 0, normalY: 1 };
   private readonly chunks: (MountainChunk | null)[] = [];
   private chunkCols = 0;
@@ -242,16 +225,29 @@ export class MountainMesher {
       return;
     }
 
+    const previousMaxHeight = field.maxHeight;
     const rect = field.updateGround(
       grid, changedColumns, this.topType, this.topY, this.groundTopY, this.groundSandCells
     );
     if (rect === null) return;
-    this.mountainMaterial.setSnowLine(field.maxHeight);
-    this.mountainMaterial.updateFieldDataRect(
-      field, this.cavity,
-      rect.nodeMinIx - 1, rect.nodeMaxIx + 1,
-      rect.nodeMinIz - 1, rect.nodeMaxIz + 1
+    this.lodHeights.updateRect(
+      field, rect.nodeMinIx, rect.nodeMaxIx, rect.nodeMinIz, rect.nodeMaxIz
     );
+    // Heights changed inside the returned rect; cavity (and therefore baked
+    // colour/masks) can change up to CAVITY_SPAN samples away from it.
+    const ex0 = Math.max(0, rect.nodeMinIx - CAVITY_SPAN);
+    const ex1 = Math.min(field.cols - 1, rect.nodeMaxIx + CAVITY_SPAN);
+    const ez0 = Math.max(0, rect.nodeMinIz - CAVITY_SPAN);
+    const ez1 = Math.min(field.rows - 1, rect.nodeMaxIz + CAVITY_SPAN);
+    updateCavityRect(field, this.cavity, ex0, ex1, ez0, ez1);
+    if (Math.abs(field.maxHeight - previousMaxHeight) > 1e-6) {
+      // Snow line and lowland ceiling depend on maxHeight across the whole field.
+      this.surfacing.rebuildAll(field, this.cavity);
+      this.mountainMaterial.setFieldData(field, this.surfacing);
+    } else {
+      this.surfacing.updateRect(field, this.cavity, ex0, ex1, ez0, ez1);
+      this.mountainMaterial.updateFieldData();
+    }
     const cx0 = Math.max(0, Math.floor(rect.minCellX / CHUNK_SIZE));
     const cx1 = Math.min(this.chunkCols - 1, Math.floor(rect.maxCellX / CHUNK_SIZE));
     const cz0 = Math.max(0, Math.floor(rect.minCellZ / CHUNK_SIZE));
@@ -306,8 +302,9 @@ export class MountainMesher {
     this.field = built.field;
     this.cavity = built.cavity;
     if (built.field !== null) {
-      this.mountainMaterial.setSnowLine(built.field.maxHeight);
-      this.mountainMaterial.setFieldData(built.field, built.cavity);
+      this.lodHeights.rebuild(built.field);
+      this.surfacing.rebuildAll(built.field, built.cavity);
+      this.mountainMaterial.setFieldData(built.field, this.surfacing);
     }
   }
 
@@ -333,12 +330,14 @@ export class MountainMesher {
   }
 
   /**
-   * Advances LOD fades and (throttled) LOD selection. Returns true when any chunk
-   * switched its main geometry, so the cached shadow map must be invalidated.
+   * Advances LOD fades/tweens and (throttled) LOD selection. Returns true only when
+   * the cached shadow map must be refreshed: LOD swaps keep the outgoing mesh as
+   * shadow caster during the fade, so shadows change when the fade finishes.
    */
   public updateLod(cameraPosition: THREE.Vector3, nowMs: number, force = false): boolean {
     if (this.field === null) return false;
-    this.advanceLodFades(nowMs);
+    const shadowChanged = this.advanceLodFades(nowMs);
+    this.advanceStitchTweens(nowMs);
     const evaluate =
       force || !this.hasLodCamera ||
       (nowMs - this.lastLodUpdateMs >= LOD_UPDATE_INTERVAL_MS &&
@@ -370,11 +369,14 @@ export class MountainMesher {
             this.addBoundaryNeighborhood(boundaryRefresh, chunk.cx, chunk.cz);
           }
         }
-        if (boundaryRefresh.size > 0) this.refreshBoundarySet(boundaryRefresh);
-        return changed;
+        if (boundaryRefresh.size > 0) {
+          this.refreshBoundarySet(boundaryRefresh, false, nowMs);
+        }
+        return changed || shadowChanged;
       }
     }
-    return this.startPendingLodFades(nowMs, cameraPosition);
+    this.startPendingLodFades(nowMs, cameraPosition);
+    return shadowChanged;
   }
 
   private cameraMovedEnough(cameraPosition: THREE.Vector3): boolean {
@@ -384,35 +386,76 @@ export class MountainMesher {
     return dx * dx + dy * dy + dz * dz >= LOD_CAMERA_MOVE_EPSILON_SQ;
   }
 
-  private advanceLodFades(nowMs: number): void {
+  private advanceLodFades(nowMs: number): boolean {
+    let completed = false;
     for (let i = 0; i < this.chunks.length; i++) {
       const chunk = this.chunks[i];
       if (chunk === undefined || chunk === null || chunk.fade === null) continue;
       const fade = chunk.fade;
       const progress = (nowMs - fade.startMs) / LOD_FADE_DURATION_MS;
       if (progress >= 1) {
-        this.removeChunkFade(chunk, true);
+        this.removeChunkFade(chunk);
+        completed = true;
       } else {
         const clamped = Math.max(0, progress);
-        fade.outgoingKeep.value = 1 - clamped;
-        fade.incomingKeep.value = clamped;
+        const eased = clamped * clamped * (3 - 2 * clamped);
+        fade.outgoingKeep.value = 1 - eased;
+        fade.incomingKeep.value = eased;
       }
     }
+    return completed;
   }
 
-  private removeChunkFade(chunk: MountainChunk, restoreMaterial: boolean): void {
+  private removeChunkFade(chunk: MountainChunk): void {
     const fade = chunk.fade;
     if (fade === null) return;
     chunk.fade = null;
     this.group.remove(fade.mesh);
     fade.outgoingMaterial.dispose();
     fade.incomingMaterial.dispose();
-    if (restoreMaterial && chunk.mesh !== null) {
+    if (chunk.mesh !== null) {
+      chunk.mesh.castShadow = true;
       chunk.mesh.material = this.mountainMaterial.material;
     }
   }
 
-  private startPendingLodFades(nowMs: number, cameraPosition: THREE.Vector3): boolean {
+  private clearStitchTween(chunk: MountainChunk): void {
+    chunk.stitchTween = null;
+  }
+
+  private advanceStitchTweens(nowMs: number): void {
+    for (let i = 0; i < this.chunks.length; i++) {
+      const chunk = this.chunks[i];
+      if (chunk === undefined || chunk === null || chunk.stitchTween === null) continue;
+      const tween = chunk.stitchTween;
+      const mesh = chunk.mesh;
+      if (mesh === null || mesh.geometry !== tween.geometry) {
+        chunk.stitchTween = null;
+        continue;
+      }
+      const positionAttr = tween.geometry.getAttribute("position");
+      if (!(positionAttr instanceof THREE.BufferAttribute)) {
+        chunk.stitchTween = null;
+        continue;
+      }
+      const progress = Math.min(
+        1,
+        Math.max(0, (nowMs - tween.startMs) / BOUNDARY_TWEEN_MS)
+      );
+      const eased = progress * progress * (3 - 2 * progress);
+      for (let k = 0; k < tween.indices.length; k++) {
+        const from = tween.from[k];
+        positionAttr.setY(
+          tween.indices[k],
+          from + (tween.to[k] - from) * eased
+        );
+      }
+      positionAttr.needsUpdate = true;
+      if (progress >= 1) chunk.stitchTween = null;
+    }
+  }
+
+  private startPendingLodFades(nowMs: number, cameraPosition: THREE.Vector3): void {
     let active = 0;
     const pending: { chunk: MountainChunk; distance: number }[] = [];
     for (let i = 0; i < this.chunks.length; i++) {
@@ -431,10 +474,10 @@ export class MountainMesher {
         )
       });
     }
-    if (active >= MAX_ACTIVE_LOD_FADES || pending.length === 0) return false;
+    if (active >= MAX_ACTIVE_LOD_FADES || pending.length === 0) return;
     pending.sort((a, b) => a.distance - b.distance);
-    let changed = false;
-    const boundaryRefresh = new Set<number>();
+    const switched = new Set<number>();
+    const boundaryNeighborhood = new Set<number>();
     for (let i = 0; i < pending.length; i++) {
       if (active >= MAX_ACTIVE_LOD_FADES) break;
       const chunk = pending[i].chunk;
@@ -443,12 +486,15 @@ export class MountainMesher {
       if (targetLod === null || targetLod === chunk.lod || chunk.mesh === null) continue;
       const nextGeometry = chunk.geometries[mountainLodIndex(targetLod)];
       if (nextGeometry === null) continue;
+      this.clearStitchTween(chunk);
       const outFade = this.mountainMaterial.createLodFadeMaterial(true);
       const inFade = this.mountainMaterial.createLodFadeMaterial(false);
       outFade.keepUniform.value = 1;
       inFade.keepUniform.value = 0;
       const outgoing = new THREE.Mesh(chunk.mesh.geometry, outFade.material);
-      outgoing.castShadow = false;
+      // The outgoing geometry keeps casting the old (cached) shadow while the
+      // incoming one is still mostly discarded, so shadows do not pop at swap.
+      outgoing.castShadow = true;
       outgoing.receiveShadow = false;
       outgoing.matrixAutoUpdate = false;
       outgoing.updateMatrix();
@@ -456,6 +502,7 @@ export class MountainMesher {
       this.group.add(outgoing);
       chunk.mesh.geometry = nextGeometry;
       chunk.mesh.material = inFade.material;
+      chunk.mesh.castShadow = false;
       chunk.lod = targetLod;
       chunk.fade = {
         mesh: outgoing,
@@ -465,12 +512,23 @@ export class MountainMesher {
         incomingKeep: inFade.keepUniform,
         startMs: nowMs
       };
-      this.addBoundaryNeighborhood(boundaryRefresh, chunk.cx, chunk.cz);
+      switched.add(chunk.cz * this.chunkCols + chunk.cx);
+      this.addBoundaryNeighborhood(boundaryNeighborhood, chunk.cx, chunk.cz);
       active++;
-      changed = true;
     }
-    if (boundaryRefresh.size > 0) this.refreshBoundarySet(boundaryRefresh);
-    return changed;
+    // Incoming geometries need their final stitch immediately (they are hidden by
+    // the fade); existing neighbours relax their border heights over time.
+    for (const index of switched) {
+      const cx = index % this.chunkCols;
+      const cz = Math.floor(index / this.chunkCols);
+      this.refreshChunkBoundaryStitch(cx, cz, false, nowMs);
+    }
+    for (const index of boundaryNeighborhood) {
+      if (switched.has(index)) continue;
+      const cx = index % this.chunkCols;
+      const cz = Math.floor(index / this.chunkCols);
+      this.refreshChunkBoundaryStitch(cx, cz, true, nowMs);
+    }
   }
 
   private applyPendingLodImmediately(chunk: MountainChunk): boolean {
@@ -480,7 +538,9 @@ export class MountainMesher {
     const nextGeometry = chunk.geometries[mountainLodIndex(targetLod)];
     if (nextGeometry === null) return false;
     this.cancelChunkFade(chunk);
+    this.clearStitchTween(chunk);
     chunk.mesh.geometry = nextGeometry;
+    chunk.mesh.castShadow = true;
     chunk.lod = targetLod;
     return true;
   }
@@ -488,7 +548,7 @@ export class MountainMesher {
   /** Removes any pending switch/fading outgoing mesh before geometry is rebuilt or removed. */
   private cancelChunkFade(chunk: MountainChunk): void {
     chunk.pendingLod = null;
-    this.removeChunkFade(chunk, true);
+    this.removeChunkFade(chunk);
   }
 
   private coarserNeighborStride(cx: number, cz: number, ownStride: number): number {
@@ -514,11 +574,13 @@ export class MountainMesher {
     add(cx, cz + 1);
   }
 
-  private refreshBoundarySet(indices: Set<number>): void {
+  private refreshBoundarySet(
+    indices: Set<number>, tween = false, nowMs = 0
+  ): void {
     for (const index of indices) {
       const cx = index % this.chunkCols;
       const cz = Math.floor(index / this.chunkCols);
-      this.refreshChunkBoundaryStitch(cx, cz);
+      this.refreshChunkBoundaryStitch(cx, cz, tween, nowMs);
     }
   }
 
@@ -532,16 +594,22 @@ export class MountainMesher {
 
   /**
    * Keeps shared chunk borders watertight across LODs without vertical aprons.
-   * Border-band vertices reset to full-field heights; where a neighbour is coarser,
-   * the finer side blends its border band onto the coarser neighbour's chord
-   * (distance-weighted over BOUNDARY_BLEND_SAMPLES so no hard crease forms).
+   * Border-band vertices sample the shared rendered heights; where a neighbour is
+   * coarser, the finer side blends its border band onto the coarser neighbour's
+   * chord (distance-weighted over BOUNDARY_BLEND_SAMPLES so no hard crease forms).
    */
-  private refreshChunkBoundaryStitch(cx: number, cz: number): void {
+  private refreshChunkBoundaryStitch(
+    cx: number, cz: number, tween = false, nowMs = 0
+  ): void {
     const field = this.field;
     if (field === null) return;
     if (cx < 0 || cz < 0 || cx >= this.chunkCols || cz >= this.chunkRows) return;
     const chunk = this.chunks[cz * this.chunkCols + cx];
-    if (chunk === undefined || chunk === null || chunk.mesh === null) return;
+    if (chunk === undefined || chunk === null) return;
+    if (chunk.mesh === null) {
+      chunk.stitchTween = null;
+      return;
+    }
     const range = this.chunkCellRange(cx, cz);
     if (range === null) return;
     const positionAttr = chunk.mesh.geometry.getAttribute("position");
@@ -552,7 +620,6 @@ export class MountainMesher {
     const stride = S / samples;
     const cols = field.cols;
     const rows = field.rows;
-    const heights = field.heights;
     const cellsX = field.cellsX;
     const cellsZ = field.cellsZ;
     const baseIx = range.lcx0 * S;
@@ -568,19 +635,23 @@ export class MountainMesher {
     const southCoarser = this.coarserNeighborStride(cx, cz + 1, stride);
     const westCoarser = this.coarserNeighborStride(cx - 1, cz, stride);
     const eastCoarser = this.coarserNeighborStride(cx + 1, cz, stride);
-    const chordX = (rowStart: number, t: number, k: number): number => {
+    const chordX = (fieldIz: number, t: number, k: number): number => {
       const t0 = Math.floor(t / k) * k;
       const t1 = t0 + k;
       if (t0 < 0 || t1 >= cols) return NaN;
       const frac = (t - t0) / k;
-      return heights[rowStart + t0] + (heights[rowStart + t1] - heights[rowStart + t0]) * frac;
+      const y0 = this.lodHeights.getHeight(field, t0, fieldIz);
+      const y1 = this.lodHeights.getHeight(field, t1, fieldIz);
+      return y0 + (y1 - y0) * frac;
     };
     const chordZ = (fieldIx: number, t: number, k: number): number => {
       const t0 = Math.floor(t / k) * k;
       const t1 = t0 + k;
       if (t0 < 0 || t1 >= rows) return NaN;
       const frac = (t - t0) / k;
-      return heights[t0 * cols + fieldIx] + (heights[t1 * cols + fieldIx] - heights[t0 * cols + fieldIx]) * frac;
+      const y0 = this.lodHeights.getHeight(field, fieldIx, t0);
+      const y1 = this.lodHeights.getHeight(field, fieldIx, t1);
+      return y0 + (y1 - y0) * frac;
     };
     const activeX = (ownLcz: number, neighborLcz: number, fieldIx: number): boolean => {
       if (
@@ -613,11 +684,12 @@ export class MountainMesher {
       return bothActive(Math.floor(fieldIz / S));
     };
 
-    let changed = false;
-    const applyY = (vertexIndex: number, y: number): void => {
+    const changedIndices: number[] = [];
+    const targetYs: number[] = [];
+    const recordY = (vertexIndex: number, y: number): void => {
       if (position.getY(vertexIndex) !== y) {
-        position.setY(vertexIndex, y);
-        changed = true;
+        changedIndices.push(vertexIndex);
+        targetYs.push(y);
       }
     };
 
@@ -627,7 +699,6 @@ export class MountainMesher {
       const nearN = dN < blend;
       const nearS = dS < blend;
       const fieldIz = baseIz + dN;
-      const fieldRow = fieldIz * cols;
       const vertexRow = iz * nw;
       for (let ix = 0; ix < nw; ix++) {
         const dW = ix * stride;
@@ -636,7 +707,7 @@ export class MountainMesher {
         const nearE = dE < blend;
         if (!nearN && !nearS && !nearW && !nearE) continue;
         const fieldIx = baseIx + dW;
-        const baseY = heights[fieldRow + fieldIx];
+        const baseY = this.lodHeights.getHeight(field, fieldIx, fieldIz);
         const onBoundary = dN === 0 || dS === 0 || dW === 0 || dE === 0;
         let sumW = 0;
         let sumWCorr = 0;
@@ -657,15 +728,14 @@ export class MountainMesher {
           addContribution(
             northCoarser, dN,
             activeX(range.lcz0, range.lcz0 - 1, fieldIx),
-            chordX(baseIz * cols, fieldIx, northCoarser)
+            chordX(baseIz, fieldIx, northCoarser)
           );
         }
         if (nearS && southCoarser > 0) {
-          const boundaryRow = (baseIz + heightSamples) * cols;
           addContribution(
             southCoarser, dS,
             activeX(range.lcz1, range.lcz1 + 1, fieldIx),
-            chordX(boundaryRow, fieldIx, southCoarser)
+            chordX(baseIz + heightSamples, fieldIx, southCoarser)
           );
         }
         if (nearW && westCoarser > 0) {
@@ -683,10 +753,37 @@ export class MountainMesher {
           );
         }
         const target = sumW > 0 ? baseY + (sumWCorr / sumW) * maxW : baseY;
-        applyY(vertexRow + ix, target);
+        recordY(vertexRow + ix, target);
       }
     }
-    if (changed) position.needsUpdate = true;
+    if (changedIndices.length === 0) {
+      if (tween) chunk.stitchTween = null;
+      return;
+    }
+    if (!tween) {
+      chunk.stitchTween = null;
+      for (let k = 0; k < changedIndices.length; k++) {
+        position.setY(changedIndices[k], targetYs[k]);
+      }
+      position.needsUpdate = true;
+      return;
+    }
+    const count = changedIndices.length;
+    const indices = new Uint32Array(count);
+    const from = new Float32Array(count);
+    const to = new Float32Array(count);
+    for (let k = 0; k < count; k++) {
+      indices[k] = changedIndices[k];
+      from[k] = position.getY(changedIndices[k]);
+      to[k] = targetYs[k];
+    }
+    chunk.stitchTween = {
+      geometry: chunk.mesh.geometry,
+      indices,
+      from,
+      to,
+      startMs: nowMs
+    };
   }
 
   private chunkCellRange(cx: number, cz: number): ChunkCellRange | null {
@@ -789,7 +886,6 @@ export class MountainMesher {
     const { x0, x1, z0, z1, lcx0, lcx1, lcz0, lcz1 } = range;
     const S = MOUNTAIN_SAMPLES_PER_CELL;
     const stride = S / samplesPerCell;
-    const cols = field.cols;
     const cellsX = field.cellsX;
 
     let activeCells = 0;
@@ -808,27 +904,23 @@ export class MountainMesher {
     const nodeCount = nw * nh;
     const positions = new Float32Array(nodeCount * 3);
     const normals = new Float32Array(nodeCount * 3);
-    const ground = new Float32Array(nodeCount);
-    const rock = new Float32Array(nodeCount);
-    const ore = new Float32Array(nodeCount);
-    const cavity = new Float32Array(nodeCount);
-    const wall = new Float32Array(nodeCount);
+    // Surfaces read LOD-independent albedo from the full-field texture; the
+    // vertex colour attributes only carry baked wall colours for the skirt.
+    const colors = new Uint8Array(nodeCount * 3).fill(255);
+    const grain = new Uint8Array(nodeCount);
+    const wall = new Uint8Array(nodeCount);
 
     for (let iz = 0; iz < nh; iz++) {
       const fieldIz = baseIz + iz * stride;
       const wz = field.originZ + fieldIz * MOUNTAIN_STEP;
-      const row = fieldIz * cols;
       for (let ix = 0; ix < nw; ix++) {
         const fieldIx = baseIx + ix * stride;
-        const fieldIdx = row + fieldIx;
         const localIdx = iz * nw + ix;
         positions[localIdx * 3] = field.originX + fieldIx * MOUNTAIN_STEP;
-        positions[localIdx * 3 + 1] = field.heights[fieldIdx];
+        positions[localIdx * 3 + 1] = this.lodHeights.getHeight(
+          field, fieldIx, fieldIz
+        );
         positions[localIdx * 3 + 2] = wz;
-        ground[localIdx] = field.groundSand[fieldIdx];
-        rock[localIdx] = field.rockBase[fieldIdx];
-        ore[localIdx] = field.oreRatio[fieldIdx];
-        cavity[localIdx] = this.cavity[fieldIdx];
         writeFieldNormal(field, fieldIx, fieldIz, normals, localIdx * 3);
       }
     }
@@ -864,15 +956,15 @@ export class MountainMesher {
     const surface = new THREE.BufferGeometry();
     surface.setAttribute("position", new THREE.BufferAttribute(positions, 3));
     surface.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
-    surface.setAttribute("aGround", new THREE.BufferAttribute(ground, 1));
-    surface.setAttribute("aRock", new THREE.BufferAttribute(rock, 1));
-    surface.setAttribute("aOre", new THREE.BufferAttribute(ore, 1));
-    surface.setAttribute("aCavity", new THREE.BufferAttribute(cavity, 1));
-    surface.setAttribute("aWall", new THREE.BufferAttribute(wall, 1));
+    surface.setAttribute("color", new THREE.Uint8BufferAttribute(colors, 3, true));
+    surface.setAttribute("aGrain", new THREE.Uint8BufferAttribute(grain, 1, true));
+    surface.setAttribute("aWall", new THREE.Uint8BufferAttribute(wall, 1, true));
     surface.setIndex(new THREE.BufferAttribute(indices, 1));
 
     const parts: THREE.BufferGeometry[] = [surface];
-    const skirt = buildMountainSkirtGeometry(field, x0, x1, z0, z1, samplesPerCell);
+    const skirt = buildMountainSkirtGeometry(
+      field, this.surfacing, this.lodHeights, x0, x1, z0, z1, samplesPerCell
+    );
     if (skirt !== null) parts.push(skirt);
     if (parts.length === 1) {
       surface.computeBoundingSphere();
@@ -904,6 +996,7 @@ export class MountainMesher {
     if (geometries === null || bounds === null) {
       if (chunk === undefined || chunk === null) return;
       this.cancelChunkFade(chunk);
+      this.clearStitchTween(chunk);
       if (chunk.mesh !== null) {
         this.group.remove(chunk.mesh);
         chunk.mesh = null;
@@ -922,12 +1015,14 @@ export class MountainMesher {
         lod: MOUNTAIN_LOD_LEVELS[0],
         pendingLod: null,
         fade: null,
+        stitchTween: null,
         geometries: [null, null, null]
       };
       this.chunks[idx] = chunk;
     } else {
       oldGeometries = chunk.geometries;
       this.cancelChunkFade(chunk);
+      this.clearStitchTween(chunk);
     }
     chunk.geometries = geometries;
     chunk.bounds = bounds;
@@ -944,6 +1039,7 @@ export class MountainMesher {
     if (geo === null) {
       lodIdx = geometries.findIndex((candidate) => candidate !== null);
       if (lodIdx < 0) {
+        this.clearStitchTween(chunk);
         if (chunk.mesh !== null) {
           this.group.remove(chunk.mesh);
           chunk.mesh = null;
@@ -957,6 +1053,7 @@ export class MountainMesher {
       geo = geometries[lodIdx];
     }
     chunk.lod = lod;
+    this.clearStitchTween(chunk);
     if (chunk.mesh === null) {
       const mesh = new THREE.Mesh(geo as THREE.BufferGeometry, this.mountainMaterial.material);
       mesh.castShadow = true;
@@ -976,6 +1073,7 @@ export class MountainMesher {
       const chunk = this.chunks[i];
       if (chunk === undefined || chunk === null) continue;
       this.cancelChunkFade(chunk);
+      this.clearStitchTween(chunk);
       if (chunk.mesh !== null) {
         this.group.remove(chunk.mesh);
         chunk.mesh = null;
@@ -997,14 +1095,18 @@ export class MountainMesher {
     if (x < 0 || z < 0 || x >= this.gridW || z >= this.gridD) return NaN;
     const flat = z * this.gridW + x;
     if (this.topType[flat] !== 1 || this.field === null) return NaN;
-    if (!this.field.sampleSurface(wx, wz, this.sampleScratch)) return NaN;
+    if (!this.field.sampleSurface(
+      wx, wz, this.sampleScratch, this.lodHeights.surfaceHeights
+    )) return NaN;
     return this.sampleScratch.height;
   }
 
   /** Exact visual mountain surface (including the wide skirt over low ground). */
   public sampleSurface(wx: number, wz: number, out: SurfaceProbe): boolean {
     if (this.field === null) return false;
-    if (!this.field.sampleSurface(wx, wz, this.sampleScratch)) return false;
+    if (!this.field.sampleSurface(
+      wx, wz, this.sampleScratch, this.lodHeights.surfaceHeights
+    )) return false;
     out.height = this.sampleScratch.height;
     out.normalY = this.sampleScratch.normalY;
     out.rock = true;

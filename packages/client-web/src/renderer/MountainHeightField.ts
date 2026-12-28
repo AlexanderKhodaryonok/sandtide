@@ -1391,8 +1391,14 @@ export class MountainHeightField {
   /**
    * Height and slope of the rendered surface triangle at a world point. Uses the
    * same diagonal split as buildTerrainIndices, so props sit exactly on the mesh.
+   * `heights` optionally overrides the source grid with a renderer height buffer.
    */
-  public sampleSurface(wx: number, wz: number, out: MountainSample): boolean {
+  public sampleSurface(
+    wx: number,
+    wz: number,
+    out: MountainSample,
+    heights: Float32Array = this.heights
+  ): boolean {
     if (!this.covers(wx, wz)) return false;
     const fx = (wx - this.originX) / MOUNTAIN_STEP;
     const fz = (wz - this.originZ) / MOUNTAIN_STEP;
@@ -1404,10 +1410,10 @@ export class MountainHeightField {
     const v = clamp01(fz - j);
     const row0 = j * this.cols;
     const row1 = row0 + this.cols;
-    const y00 = this.heights[row0 + i];
-    const y10 = this.heights[row0 + i + 1];
-    const y01 = this.heights[row1 + i];
-    const y11 = this.heights[row1 + i + 1];
+    const y00 = heights[row0 + i];
+    const y10 = heights[row0 + i + 1];
+    const y01 = heights[row1 + i];
+    const y11 = heights[row1 + i + 1];
     let height: number;
     let dhdx: number;
     let dhdz: number;
