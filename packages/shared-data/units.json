@@ -2,7 +2,7 @@
   "carrier": {
     "walkSpeedCellsPerSec": 2.5,
     "climbSpeedCellsPerSec": 1.5,
-    "count": 3,
+    "initialCapacity": 3,
     "capacity": 1,
     "loadTicks": 5
   },

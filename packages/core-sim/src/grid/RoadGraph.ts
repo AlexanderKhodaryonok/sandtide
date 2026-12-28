@@ -22,6 +22,22 @@ export class RoadGraph {
   public getEdge(id: number): RoadEdge | null { return this.edges.get(id) ?? null; }
   public getAccess(buildingId: number): BuildingAccess | null { return this.accesses.get(buildingId) ?? null; }
   public getAccesses(): BuildingAccess[] { return Array.from(this.accesses.values()); }
+
+  /** Closest graph node to a deci-point, ties resolved by the lower node id. */
+  public findNearestNode(deciX: number, deciZ: number): RoadNode | null {
+    let best: RoadNode | null = null;
+    let bestD2 = Number.POSITIVE_INFINITY;
+    for (const node of this.nodes.values()) {
+      const dx = node.x - deciX;
+      const dz = node.z - deciZ;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestD2 || (d2 === bestD2 && best !== null && node.id < best.id)) {
+        best = node;
+        bestD2 = d2;
+      }
+    }
+    return best;
+  }
   public addNode(x: number, z: number, kind: RoadNodeKind = RoadNodeKind.Junction, buildingId = -1): RoadNode {
     const node: RoadNode = { id: this.nextNodeId++, x, z, kind, buildingId };
     this.nodes.set(node.id, node);

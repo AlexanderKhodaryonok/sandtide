@@ -82,6 +82,7 @@ export class SimulationEngine {
   private readonly pathfinder: Pathfinder;
   private readonly roadPlanner: RoadPlanner;
   private lastRoadObstacleVersion = -1;
+  private townHallDestructionHandled = false;
   private events: SimEvent[] = [];
   private tickCount = 0;
   private accumulatorMs = 0;
@@ -274,6 +275,7 @@ export class SimulationEngine {
     this.stepEconomy();
     this.stepTestUnit();
     this.syncRoads();
+    this.notifyTownHallDestroyed();
   }
 
   private stepCombat(): void {
@@ -300,6 +302,7 @@ export class SimulationEngine {
     }
     this.flushBlockEvents();
     this.syncRoads();
+    this.notifyTownHallDestroyed();
   }
 
   /** Ticks the doubloon fuses and cooldowns; a fired plate opens its linked sluice into a wave. */
@@ -349,7 +352,7 @@ export class SimulationEngine {
     if (this.walkerInCell(this.testUnit, x, y, z)) return true;
     for (let i = 0; i < this.logistics.carriers.length; i++) {
       const carrier = this.logistics.carriers[i];
-      if (carrier.cellX === x && carrier.cellZ === z) return true;
+      if (!carrier.isInside && carrier.cellX === x && carrier.cellZ === z) return true;
     }
     const squads = this.squadManager.getAll();
     for (let i = 0; i < squads.length; i++) {
@@ -367,6 +370,24 @@ export class SimulationEngine {
       (walker.x === x && walker.y === y && walker.z === z) ||
       (walker.nextX === x && walker.nextY === y && walker.nextZ === z)
     );
+  }
+
+  /** Removes a building from the island, its road access and its carriers; internal API for demolition. */
+  public removeBuilding(buildingId: number): boolean {
+    const building = this.buildings.tryGet(buildingId);
+    if (building === null) return false;
+    this.buildings.remove(buildingId);
+    this.roads.detachBuilding(buildingId);
+    this.logistics.onBuildingRemoved(buildingId);
+    this.syncRoads();
+    return true;
+  }
+
+  private notifyTownHallDestroyed(): void {
+    const hall = this.buildings.townHall;
+    if (hall === null || hall.isAlive || this.townHallDestructionHandled) return;
+    this.townHallDestructionHandled = true;
+    this.logistics.onBuildingRemoved(hall.id);
   }
 
   private build(type: BuildingType, x: number, y: number, z: number): void {

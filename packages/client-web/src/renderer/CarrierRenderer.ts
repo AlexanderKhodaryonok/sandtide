@@ -28,32 +28,57 @@ export function readWalkerPosition(
 
 /** Draws crab carriers on their road positions, with crates while carrying cargo. */
 export class CarrierRenderer {
-  private readonly bodies: THREE.InstancedMesh;
-  private readonly crates: THREE.InstancedMesh;
+  private bodies: THREE.InstancedMesh;
+  private crates: THREE.InstancedMesh;
   private readonly blobs: BlobShadowBatch;
   private readonly position = new THREE.Vector3();
   private readonly dummy = new THREE.Object3D();
   private readonly color = new THREE.Color();
-  private readonly capacity: number;
+  private capacity: number;
+  private readonly bodyGeometry: THREE.CapsuleGeometry;
+  private readonly bodyMaterial: THREE.MeshStandardMaterial;
+  private readonly crateGeometry: THREE.BoxGeometry;
+  private readonly crateMaterial: THREE.MeshStandardMaterial;
 
-  constructor(scene: THREE.Scene, capacity: number) {
+  constructor(private readonly scene: THREE.Scene, capacity: number) {
     this.capacity = capacity;
-    this.bodies = new THREE.InstancedMesh(
-      new THREE.CapsuleGeometry(CARRIER_RADIUS, CARRIER_BODY_HEIGHT, 6, 16),
-      new THREE.MeshStandardMaterial({ color: CARRIER_COLOR, roughness: 0.5 }),
-      capacity
-    );
-    this.bodies.castShadow = false;
-    this.bodies.count = 0;
-    this.crates = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(CRATE_SIZE, CRATE_SIZE, CRATE_SIZE),
-      new THREE.MeshStandardMaterial({ color: NO_COLOR, roughness: 0.6 }),
-      capacity
-    );
-    this.crates.castShadow = false;
-    this.crates.count = 0;
+    this.bodyGeometry = new THREE.CapsuleGeometry(CARRIER_RADIUS, CARRIER_BODY_HEIGHT, 6, 16);
+    this.bodyMaterial = new THREE.MeshStandardMaterial({ color: CARRIER_COLOR, roughness: 0.5 });
+    this.crateGeometry = new THREE.BoxGeometry(CRATE_SIZE, CRATE_SIZE, CRATE_SIZE);
+    this.crateMaterial = new THREE.MeshStandardMaterial({ color: NO_COLOR, roughness: 0.6 });
+    this.bodies = this.createBodies(capacity);
+    this.crates = this.createCrates(capacity);
     this.blobs = new BlobShadowBatch(scene, capacity);
     scene.add(this.bodies, this.crates);
+  }
+
+  private createBodies(capacity: number): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(this.bodyGeometry, this.bodyMaterial, capacity);
+    mesh.castShadow = false;
+    mesh.count = 0;
+    return mesh;
+  }
+
+  private createCrates(capacity: number): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(this.crateGeometry, this.crateMaterial, capacity);
+    mesh.castShadow = false;
+    mesh.count = 0;
+    return mesh;
+  }
+
+  /** Rebuilds instance buffers at a larger power-of-two size only when the pool outgrows them. */
+  private grow(required: number): void {
+    let next = Math.max(1, this.capacity);
+    while (next < required) next *= 2;
+    this.capacity = next;
+    this.bodies.removeFromParent();
+    this.crates.removeFromParent();
+    this.bodies.dispose();
+    this.crates.dispose();
+    this.bodies = this.createBodies(next);
+    this.crates = this.createCrates(next);
+    this.scene.add(this.bodies, this.crates);
+    this.blobs.growTo(next);
   }
 
   /** progress is how far the current tick has come, 0..1. */
@@ -61,12 +86,14 @@ export class CarrierRenderer {
     carriers: readonly Carrier[], progress: number,
     heightAt: (wx: number, wz: number) => number
   ): void {
-    const count = Math.min(carriers.length, this.capacity);
-    this.bodies.count = count;
-    this.crates.count = count;
+    if (carriers.length > this.capacity) this.grow(carriers.length);
+    this.bodies.count = 0;
+    this.crates.count = 0;
     this.blobs.begin();
-    for (let i = 0; i < count; i++) {
+    let count = 0;
+    for (let i = 0; i < carriers.length; i++) {
       const carrier = carriers[i];
+      if (carrier.isInside) continue;
       const wx = carrier.renderDeciX(progress) / 10;
       const wz = carrier.renderDeciZ(progress) / 10;
       const ground = heightAt(wx, wz);
@@ -76,18 +103,21 @@ export class CarrierRenderer {
       this.dummy.position.copy(this.position);
       this.dummy.scale.set(1, 1, 1);
       this.dummy.updateMatrix();
-      this.bodies.setMatrixAt(i, this.dummy.matrix);
+      this.bodies.setMatrixAt(count, this.dummy.matrix);
 
       const cargo = carrier.cargo;
       if (cargo === NO_RESOURCE) {
         this.dummy.scale.set(0, 0, 0);
       } else {
         this.dummy.position.y += CARRIER_BODY_HEIGHT * 0.5 + CARRIER_RADIUS + CRATE_SIZE * 0.5;
-        this.crates.setColorAt(i, this.color.setHex(CRATE_COLORS[cargo] ?? NO_COLOR));
+        this.crates.setColorAt(count, this.color.setHex(CRATE_COLORS[cargo] ?? NO_COLOR));
       }
       this.dummy.updateMatrix();
-      this.crates.setMatrixAt(i, this.dummy.matrix);
+      this.crates.setMatrixAt(count, this.dummy.matrix);
+      count++;
     }
+    this.bodies.count = count;
+    this.crates.count = count;
     this.blobs.commit();
     this.bodies.instanceMatrix.needsUpdate = true;
     this.crates.instanceMatrix.needsUpdate = true;
@@ -95,6 +125,14 @@ export class CarrierRenderer {
   }
 
   public dispose(): void {
+    this.bodies.removeFromParent();
+    this.crates.removeFromParent();
+    this.bodies.dispose();
+    this.crates.dispose();
+    this.bodyGeometry.dispose();
+    this.bodyMaterial.dispose();
+    this.crateGeometry.dispose();
+    this.crateMaterial.dispose();
     this.blobs.dispose();
   }
 }

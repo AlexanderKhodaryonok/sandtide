@@ -57,6 +57,8 @@ interface BuildingJson {
   readonly maxHp?: number;
   readonly buildable?: boolean;
   readonly unique?: boolean;
+  readonly spawnsCarrier?: boolean;
+  readonly carrierCount?: number;
   readonly access?: AccessJson;
 }
 
@@ -103,6 +105,10 @@ export class BuildingDef {
     public readonly buildable: boolean,
     /** Only one building of this type may stand on the island at a time. */
     public readonly unique: boolean,
+    /** Whether placing this building adds carriers to the island's pool. */
+    public readonly spawnsCarrier: boolean,
+    /** How many carriers one building of this type adds; 0 when it adds none. */
+    public readonly carrierCount: number,
     /** Side of the footprint holding the fixed door. */
     public readonly accessSide: BuildingAccessSide,
     /** Door offset along the wall in cells, positive toward increasing axis. */
@@ -170,6 +176,18 @@ function readDef(name: string, row: BuildingJson): BuildingDef {
   if (typeof unique !== "boolean") {
     throw new Error(`Bad unique of ${name} in shared-data/economy.json: ${String(unique)}`);
   }
+  const spawnsCarrier = row.spawnsCarrier ?? false;
+  if (typeof spawnsCarrier !== "boolean") {
+    throw new Error(`Bad spawnsCarrier of ${name} in shared-data/economy.json: ${String(spawnsCarrier)}`);
+  }
+  const carrierCount = row.carrierCount ?? 1;
+  if (!spawnsCarrier) {
+    if (row.carrierCount !== undefined) {
+      throw new Error(`carrierCount of ${name} requires spawnsCarrier in shared-data/economy.json`);
+    }
+  } else if (!Number.isInteger(carrierCount) || carrierCount < 1) {
+    throw new Error(`Bad carrierCount of ${name} in shared-data/economy.json: ${carrierCount}`);
+  }
   const access = readAccess(name, row.access, size);
   const def = new BuildingDef(
     buildingTypeOf(name),
@@ -180,6 +198,8 @@ function readDef(name: string, row: BuildingJson): BuildingDef {
     maxHp,
     buildable,
     unique,
+    spawnsCarrier,
+    spawnsCarrier ? carrierCount : 0,
     access.side,
     access.offset,
     access.spur

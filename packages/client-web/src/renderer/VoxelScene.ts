@@ -3,7 +3,7 @@ import {
   BuildRejectReason,
   BuildingType,
   GridPos,
-  MAX_CARRIERS,
+  INITIAL_CARRIER_CAPACITY,
   SiegeOutcome,
   SiegePhase,
   SimulationEngine,
@@ -469,8 +469,8 @@ export class VoxelScene {
     );
     this.buildingRenderer = new BuildingRenderer(this.scene);
     this.falconetRenderer = new FalconetRenderer(this.scene);
-    // Carriers spawn only once the warehouse is placed: size the buffers for the full crew up front.
-    this.carrierRenderer = new CarrierRenderer(this.scene, MAX_CARRIERS);
+    // Carriers spawn with the warehouse and every further building grows the pool; buffers grow on demand.
+    this.carrierRenderer = new CarrierRenderer(this.scene, INITIAL_CARRIER_CAPACITY);
     this.squadRenderer = new SquadRenderer(this.scene);
     this.enemyRenderer = new EnemyRenderer(this.scene);
     this.townHallRenderer = new TownHallRenderer(this.scene);

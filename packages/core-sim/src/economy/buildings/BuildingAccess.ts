@@ -8,6 +8,14 @@ export interface BuildingAccessLayout {
   readonly lantern: RoadPoint;
 }
 
+export interface SpawnCell {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+export type CellOccupancy = (x: number, y: number, z: number) => boolean;
+
 function round(value: number): number {
   return Math.round(value);
 }
@@ -69,4 +77,30 @@ export function isAccessClear(
     if (grid.waterLevel[grid.getIndex(cx, y, cz)] !== 0) return false;
   }
   return true;
+}
+
+/** Nearest free, passable cell on the building's level, starting at the door and spiralling out. */
+export function findCarrierSpawnCell(
+  grid: VoxelGrid, def: BuildingDef, x: number, y: number, z: number,
+  isOccupied?: CellOccupancy
+): SpawnCell | null {
+  const door = computeBuildingAccess(def, x, z).door;
+  const deci = roadsConfig.deciPerCell;
+  const startX = Math.round(door.x / deci);
+  const startZ = Math.round(door.z / deci);
+  const maxRadius = def.size + 2;
+  for (let radius = 0; radius <= maxRadius; radius++) {
+    for (let dz = -radius; dz <= radius; dz++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== radius) continue;
+        const cx = startX + dx;
+        const cz = startZ + dz;
+        if (!grid.isStandable(cx, y, cz)) continue;
+        if (grid.waterLevel[grid.getIndex(cx, y, cz)] !== 0) continue;
+        if (isOccupied !== undefined && isOccupied(cx, y, cz)) continue;
+        return { x: cx, y, z: cz };
+      }
+    }
+  }
+  return null;
 }

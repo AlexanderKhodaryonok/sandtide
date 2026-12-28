@@ -40,19 +40,22 @@ export class Carrier {
   private prevDeciX: number;
   private prevDeciZ: number;
   private mover: WaypointMover | null = null;
+  private inside: boolean;
 
   constructor(
     private readonly roads: RoadGraph,
     private readonly buildings: BuildingManager,
     doorNodeId: number,
     door: RoadPoint,
-    public readonly id: number
+    public readonly id: number,
+    public readonly homeBuildingId: number = -1
   ) {
     this.currentNodeId = doorNodeId;
     this.deciX = door.x;
     this.deciZ = door.z;
     this.prevDeciX = door.x;
     this.prevDeciZ = door.z;
+    this.inside = homeBuildingId >= 0;
   }
 
   public get cargo(): number {
@@ -74,6 +77,9 @@ export class Carrier {
   }
 
   public get isMoving(): boolean { return this.mover !== null; }
+  public get isIdle(): boolean { return this.job === null; }
+  /** True while the carrier waits inside the building that spawned it, before its first trip. */
+  public get isInside(): boolean { return this.inside; }
   public get cellX(): number { return Math.round(this.deciX / roadsConfig.deciPerCell); }
   public get cellZ(): number { return Math.round(this.deciZ / roadsConfig.deciPerCell); }
   public renderDeciX(progress: number): number { return this.prevDeciX + (this.deciX - this.prevDeciX) * progress; }
@@ -81,14 +87,53 @@ export class Carrier {
   public get positionX(): number { return this.deciX / roadsConfig.deciPerCell; }
   public get positionZ(): number { return this.deciZ / roadsConfig.deciPerCell; }
 
+  public usesBuilding(buildingId: number): boolean {
+    return this.job !== null && (this.job.from === buildingId || this.job.to === buildingId);
+  }
+
+  /** Drops the current trip, returning any carried goods so nothing is lost; yields the trip for requeueing. */
+  public releaseJob(): DeliveryRequest | null {
+    const job = this.job;
+    if (job === null) return null;
+    const carrying = this.state === CarrierState.ToTarget || this.state === CarrierState.Unloading;
+    this.finish();
+    if (!carrying) return job;
+    const source = this.buildings.tryGet(job.from);
+    if (source !== null) {
+      source.returnGoods(job.resource, job.amount);
+    } else {
+      const hub = this.buildings.hub;
+      if (hub !== null) hub.returnGoods(job.resource, job.amount);
+    }
+    return job;
+  }
+
   public take(request: DeliveryRequest): boolean {
     if (this.job !== null) return false;
-    const source = this.buildings.get(request.from);
+    const source = this.buildings.tryGet(request.from);
+    if (source === null) return false;
+    const wasInside = this.inside;
+    if (this.inside) this.exitHome();
     this.job = request;
     this.state = CarrierState.ToSource;
     if (this.isAt(source) || this.approach(source)) return true;
     this.finish();
+    if (wasInside) this.inside = true;
     return false;
+  }
+
+  /** Steps out of the home building onto its road access door before starting a trip. */
+  private exitHome(): void {
+    if (!this.inside) return;
+    const access = this.roads.getAccess(this.homeBuildingId);
+    if (access !== null) {
+      this.currentNodeId = access.doorNodeId;
+      this.deciX = access.door.x;
+      this.deciZ = access.door.z;
+      this.prevDeciX = access.door.x;
+      this.prevDeciZ = access.door.z;
+    }
+    this.inside = false;
   }
 
   public advance(tickMs: number): DeliveryEvent | null {
@@ -123,7 +168,11 @@ export class Carrier {
 
     if (this.mover !== null) return null;
     const toSource = this.state === CarrierState.ToSource;
-    const target = this.buildings.get(toSource ? job.from : job.to);
+    const target = this.buildings.tryGet(toSource ? job.from : job.to);
+    if (target === null) {
+      this.releaseJob();
+      return null;
+    }
     if (this.isAt(target)) {
       this.state = toSource ? CarrierState.Loading : CarrierState.Unloading;
       this.timerTicks = this.loadTicks;
@@ -173,17 +222,25 @@ export class Carrier {
   }
 
   private load(job: DeliveryRequest): void {
-    if (!this.buildings.get(job.from).takeGoods(job.resource, job.amount)) {
+    const source = this.buildings.tryGet(job.from);
+    const target = this.buildings.tryGet(job.to);
+    if (source === null || target === null || !source.takeGoods(job.resource, job.amount)) {
       this.finish();
       return;
     }
     this.state = CarrierState.ToTarget;
-    this.approach(this.buildings.get(job.to));
+    this.approach(target);
   }
 
   private unload(job: DeliveryRequest): DeliveryEvent | null {
-    if (!this.buildings.get(job.to).receiveGoods(job.resource, job.amount)) {
-      this.buildings.get(job.from).returnGoods(job.resource, job.amount);
+    const target = this.buildings.tryGet(job.to);
+    if (target === null || !target.receiveGoods(job.resource, job.amount)) {
+      const source = this.buildings.tryGet(job.from);
+      if (source !== null) {
+        source.returnGoods(job.resource, job.amount);
+      } else if (this.buildings.hub !== null) {
+        this.buildings.hub.returnGoods(job.resource, job.amount);
+      }
       this.finish();
       return null;
     }
@@ -199,5 +256,6 @@ export class Carrier {
     this.job = null;
     this.state = CarrierState.Idle;
     this.timerTicks = 0;
+    this.mover = null;
   }
 }

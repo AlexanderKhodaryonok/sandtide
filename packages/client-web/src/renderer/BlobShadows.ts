@@ -8,14 +8,17 @@ const BLOB_SEGMENTS = 20;
 
 /** Reusable instanced batch of blob shadows, compacted to the number of live units. */
 export class BlobShadowBatch {
-  private readonly mesh: THREE.InstancedMesh;
+  private mesh: THREE.InstancedMesh;
   private readonly geometry: THREE.CircleGeometry;
   private readonly material: THREE.MeshBasicMaterial;
   private readonly dummy = new THREE.Object3D();
-  private readonly capacity: number;
+  private capacity: number;
   private count = 0;
 
-  public constructor(scene: THREE.Scene, capacity: number) {
+  public constructor(
+    private readonly scene: THREE.Scene,
+    capacity: number
+  ) {
     this.capacity = capacity;
     this.geometry = new THREE.CircleGeometry(1, BLOB_SEGMENTS);
     this.geometry.rotateX(-Math.PI / 2);
@@ -28,13 +31,28 @@ export class BlobShadowBatch {
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1
     });
-    this.mesh = new THREE.InstancedMesh(this.geometry, this.material, capacity);
-    this.mesh.count = 0;
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 2;
-    this.mesh.castShadow = false;
-    this.mesh.receiveShadow = false;
-    scene.add(this.mesh);
+    this.mesh = this.createMesh(capacity);
+  }
+
+  private createMesh(capacity: number): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(this.geometry, this.material, capacity);
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 2;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    this.scene.add(mesh);
+    return mesh;
+  }
+
+  /** Allocates a larger instance buffer only when the live batch outgrows it. */
+  public growTo(capacity: number): void {
+    if (capacity <= this.capacity) return;
+    this.mesh.removeFromParent();
+    this.mesh.dispose();
+    this.capacity = capacity;
+    this.count = 0;
+    this.mesh = this.createMesh(capacity);
   }
 
   public begin(): void {

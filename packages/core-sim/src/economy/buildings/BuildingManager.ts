@@ -1,9 +1,11 @@
 import { BlockType, isSolidBlock } from "../../grid/BlockType";
 import { PropType } from "../../grid/PropType";
-import { VoxelGrid } from "../../grid/VoxelGrid";
+import { NO_BUILDING, VoxelGrid } from "../../grid/VoxelGrid";
 import { RESOURCE_COUNT, ResourceType, createStartStock } from "../resources/Resources";
 import { Building } from "./Building";
-import { isAccessClear } from "./BuildingAccess";
+import {
+  CellOccupancy, SpawnCell, findCarrierSpawnCell, isAccessClear
+} from "./BuildingAccess";
 import { BuildRejectReason, BuildingType, getBuildingDef } from "./BuildingDef";
 import { Distillery } from "./Distillery";
 import { FalconetTurret } from "./FalconetTurret";
@@ -11,9 +13,6 @@ import { Quarry } from "./Quarry";
 import { Sawmill } from "./Sawmill";
 import { TownHall } from "./TownHall";
 import { Warehouse } from "./Warehouse";
-
-/** Tells whether a unit (or anything else) stands in the cell. */
-export type CellOccupancy = (x: number, y: number, z: number) => boolean;
 
 /**
  * The buildings standing on the island, by id, and the rules for putting up another
@@ -25,6 +24,7 @@ export class BuildingManager {
   private readonly byId: Map<number, Building> = new Map<number, Building>();
   private hubBuilding: Warehouse | null = null;
   private townHallBuilding: TownHall | null = null;
+  private nextId = 0;
 
   constructor(private readonly grid: VoxelGrid) {}
 
@@ -50,6 +50,10 @@ export class BuildingManager {
     const building = this.byId.get(id);
     if (building === undefined) throw new Error(`No building with id ${id}`);
     return building;
+  }
+
+  public tryGet(id: number): Building | null {
+    return this.byId.get(id) ?? null;
   }
 
   /** Units of the resource in the warehouse: the player's stock, zero until one is built. */
@@ -120,7 +124,7 @@ export class BuildingManager {
         if (def.cost[r] > 0) hub.takeGoods(r as ResourceType, def.cost[r]);
       }
     }
-    const building = this.create(type, this.buildings.length, x, y, z);
+    const building = this.create(type, this.nextId++, x, y, z);
     this.register(building);
     if (building instanceof Warehouse) {
       this.hubBuilding = building;
@@ -131,6 +135,35 @@ export class BuildingManager {
     } else if (building instanceof TownHall) {
       this.townHallBuilding = building;
     }
+    return building;
+  }
+
+  /** Nearest free passable cell on the building's level, near its entrance and perimeter. */
+  public findCarrierSpawnCell(building: Building, isOccupied?: CellOccupancy): SpawnCell | null {
+    return findCarrierSpawnCell(
+      this.grid, building.def, building.x, building.y, building.z, isOccupied
+    );
+  }
+
+  /** Clears a building's footprint and removes it from the island; returns it or null if absent. */
+  public remove(id: number): Building | null {
+    const building = this.byId.get(id);
+    if (building === undefined) return null;
+    const size = building.def.size;
+    for (let dy = 0; dy <= 1; dy++) {
+      for (let dz = 0; dz < size; dz++) {
+        for (let dx = 0; dx < size; dx++) {
+          const idx = this.grid.getIndex(building.x + dx, building.y + dy, building.z + dz);
+          this.grid.buildingId[idx] = NO_BUILDING;
+        }
+      }
+    }
+    this.byId.delete(id);
+    const index = this.buildings.indexOf(building);
+    if (index >= 0) this.buildings.splice(index, 1);
+    if (this.hubBuilding === building) this.hubBuilding = null;
+    if (this.townHallBuilding === building) this.townHallBuilding = null;
+    this.grid.touchObstacles();
     return building;
   }
 

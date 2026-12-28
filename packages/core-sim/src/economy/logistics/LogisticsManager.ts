@@ -1,3 +1,4 @@
+import roadsConfig from "../../../../shared-data/roads.json";
 import unitsConfig from "../../../../shared-data/units.json";
 import { RoadGraph } from "../../grid/RoadGraph";
 import { Building } from "../buildings/Building";
@@ -7,8 +8,8 @@ import { Carrier } from "./Carrier";
 import { DeliveryEvent } from "./DeliveryEvent";
 import { DeliveryRequest } from "./DeliveryRequest";
 
-/** Most carriers the island can ever field; renderers size their instance buffers by it. */
-export const MAX_CARRIERS: number = unitsConfig.carrier.count;
+/** Initial renderer capacity for carriers; the simulation pool grows with every building. */
+export const INITIAL_CARRIER_CAPACITY: number = unitsConfig.carrier.initialCapacity;
 
 /**
  * The island's transport: delivery requests are dispatched to carriers that walk
@@ -21,6 +22,9 @@ export class LogisticsManager {
   private readonly queue: DeliveryRequest[] = [];
   private readonly deliveries: DeliveryEvent[] = [];
   private readonly tripAmount: number = unitsConfig.carrier.capacity;
+  private readonly spawnedByBuilding: Map<number, number> = new Map<number, number>();
+  private readonly retiredBuildings: Set<number> = new Set<number>();
+  private nextCarrierId = 0;
 
   constructor(
     private readonly buildings: BuildingManager,
@@ -46,18 +50,97 @@ export class LogisticsManager {
     return this.deliveries;
   }
 
-  /** Spawns the carrier crew at the warehouse door once its entrance spur exists. */
-  public ensureCarriers(): void {
-    if (this.carriers.length > 0) return;
-    const hub = this.buildings.hub;
-    if (hub === null) return;
-    const access = this.roads.getAccess(hub.id);
-    if (access === null) return;
-    for (let i = 0; i < MAX_CARRIERS; i++) {
-      this.carriers.push(new Carrier(
-        this.roads, this.buildings, access.doorNodeId, access.door, i
-      ));
+  /** Spawns one carrier on the nearest road node to the given cell. */
+  public spawnCarrier(x: number, y: number, z: number): Carrier | null {
+    const deci = roadsConfig.deciPerCell;
+    const deciX = Math.round(x) * deci;
+    const deciZ = Math.round(z) * deci;
+    const node = this.roads.findNearestNode(deciX, deciZ);
+    if (node === null) return null;
+    const home = node.buildingId >= 0 ? this.buildings.tryGet(node.buildingId) : null;
+    const carrier = new Carrier(
+      this.roads, this.buildings, node.id, { x: node.x, z: node.z }, this.nextCarrierId++,
+      home !== null ? home.id : -1
+    );
+    this.carriers.push(carrier);
+    return carrier;
+  }
+
+  /** Removes one carrier, preferring an idle one; any trip and cargo are returned safely. */
+  public removeIdleOrLastCarrier(preferBuildingId = -1): boolean {
+    if (this.carriers.length === 0) return false;
+    let index = -1;
+    if (preferBuildingId >= 0) {
+      for (let i = 0; i < this.carriers.length && index < 0; i++) {
+        if (this.carriers[i].homeBuildingId === preferBuildingId && this.carriers[i].isIdle) index = i;
+      }
+      for (let i = 0; i < this.carriers.length && index < 0; i++) {
+        if (this.carriers[i].homeBuildingId === preferBuildingId) index = i;
+      }
     }
+    for (let i = 0; i < this.carriers.length && index < 0; i++) {
+      if (this.carriers[i].isIdle) index = i;
+    }
+    if (index < 0) index = this.carriers.length - 1;
+    const carrier = this.carriers[index];
+    this.carriers.splice(index, 1);
+    const job = carrier.releaseJob();
+    if (job !== null && job.isValid(this.buildings)) this.queue.push(job);
+    return true;
+  }
+
+  /** Drops trips tied to a removed or destroyed building and removes the carriers it granted. */
+  public onBuildingRemoved(buildingId: number): void {
+    this.retiredBuildings.add(buildingId);
+    const spawned = this.spawnedByBuilding.get(buildingId) ?? 0;
+    this.spawnedByBuilding.delete(buildingId);
+    for (let i = this.queue.length - 1; i >= 0; i--) {
+      const request = this.queue[i];
+      if (request.from === buildingId || request.to === buildingId) this.queue.splice(i, 1);
+    }
+    for (let i = 0; i < this.carriers.length; i++) {
+      if (this.carriers[i].usesBuilding(buildingId)) this.carriers[i].releaseJob();
+    }
+    for (let i = 0; i < spawned; i++) this.removeIdleOrLastCarrier(buildingId);
+  }
+
+  /** Reconciles the carrier pool with the buildings standing on the island. */
+  public ensureCarriers(): void {
+    this.pruneRemovedBuildings();
+    for (let i = 0; i < this.buildings.count; i++) {
+      const building = this.buildings.get(i);
+      const desired = building.def.carrierCount;
+      if (desired <= 0 || this.retiredBuildings.has(building.id)) continue;
+      let spawned = this.spawnedByBuilding.get(building.id) ?? 0;
+      if (spawned >= desired || this.roads.getAccess(building.id) === null) continue;
+      while (spawned < desired) {
+        const cell = this.buildings.findCarrierSpawnCell(
+          building, (cx, _cy, cz) => this.isCarrierInCell(cx, cz)
+        );
+        if (cell === null) break;
+        const carrier = this.spawnCarrier(cell.x, cell.y, cell.z);
+        if (carrier === null) break;
+        spawned++;
+        this.spawnedByBuilding.set(building.id, spawned);
+      }
+    }
+  }
+
+  private pruneRemovedBuildings(): void {
+    if (this.spawnedByBuilding.size === 0) return;
+    const missing: number[] = [];
+    for (const id of this.spawnedByBuilding.keys()) {
+      if (this.buildings.tryGet(id) === null) missing.push(id);
+    }
+    for (let i = 0; i < missing.length; i++) this.onBuildingRemoved(missing[i]);
+  }
+
+  private isCarrierInCell(x: number, z: number): boolean {
+    for (let i = 0; i < this.carriers.length; i++) {
+      const carrier = this.carriers[i];
+      if (!carrier.isInside && carrier.cellX === x && carrier.cellZ === z) return true;
+    }
+    return false;
   }
 
   private collectRequests(): void {

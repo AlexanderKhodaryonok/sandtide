@@ -71,14 +71,19 @@ describe("production and logistics", () => {
 
   it("waits for a road and then carries a sawmill's plank to the warehouse", () => {
     const { grid, buildings, roads, logistics, warehouse } = flatWorld();
+    const crewBefore = logistics.carriers.length;
     const sawmill = buildings.place(BuildingType.Sawmill, 7, 1, 4) as Workshop;
     expect(sawmill).not.toBeNull();
     attach(roads, sawmill);
+    logistics.ensureCarriers();
+    expect(logistics.carriers.length).toBe(crewBefore + 1);
     for (let i = 0; i < 40; i++) sawmill.step();
     expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(1);
 
     expect(logistics.step(100)).toEqual([]);
-    expect(logistics.queueLength).toBe(1);
+    const pending = logistics.queueLength +
+      logistics.carriers.filter((c) => c.bringsTo(warehouse.id)).length;
+    expect(pending).toBe(1);
     expect(buildings.getStock(ResourceType.Planks)).toBe(19);
 
     connect(roads, grid, warehouse, sawmill);
