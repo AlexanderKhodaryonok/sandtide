@@ -1952,6 +1952,7 @@ export class VoxelScene {
       this.initialized = true;
       this.sandBuilder.rebuildAll(grid);
       this.mountainBuilder.rebuildAll(grid);
+      this.mountainBuilder.updateLod(this.camera.position, performance.now(), true);
       this.gridBuilder.rebuildAll(grid, this.terrainGroup);
       this.refreshWaterOccluders();
       const sampleSurface = (wx: number, wz: number, out: SurfaceProbe): boolean =>
@@ -2043,6 +2044,10 @@ export class VoxelScene {
       this.getDraftLink(),
       this.sim.combatTick
     );
+    if (this.mountainBuilder.updateLod(this.camera.position, performance.now())) {
+      // Mountains are shadow casters: a LOD swap changes what the cached shadow map holds.
+      this.invalidateShadows();
+    }
     this.renderer.render(this.scene, this.camera);
   }
 
