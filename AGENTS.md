@@ -38,3 +38,9 @@ Write all `packages/core-sim` code for 1:1 translation to C#:
 - **Write tests ONLY for critical `core-sim` algorithms:** 8-dir A* pathfinding, gravity collapse, water erosion/waves, and production/logistics math.
 - **FORBIDDEN:** Do NOT write tests for `client-web` (Three.js, React UI, Zustand), trivial getters/setters, or repetitive edge cases.
 - **Conciseness:** Max 3–5 focused assertions per module.
+
+## 6. DRY & Code Reuse Policy
+- **No Code Duplication:** Never duplicate existing functions, math helpers, noise generators, or grid formulas. Write new logic ONLY when no suitable implementation exists in the codebase.
+- **Extract to `utils/`:** Before implementing a helper, search existing files. If a reusable function already exists inside a specific module (e.g., noise, clamping, coordinate conversion, mesh helpers), extract it into a shared `utils/` folder (`packages/core-sim/src/utils/` for pure logic, `packages/client-web/src/utils/` for rendering/DOM helpers) and import it everywhere.
+- **Respect Package Boundaries:** Keep `core-sim/src/utils/` 100% pure TypeScript (C#-portable) with zero imports from `client-web` or browser APIs.
+

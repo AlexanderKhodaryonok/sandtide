@@ -42,6 +42,9 @@ const UNIT_RADIUS = 0.2;
 const UNIT_BODY_HEIGHT = 0.35;
 // A press that moved further than this before its release was a camera drag, not a click.
 const CLICK_SLOP_PX = 4;
+// Camera drags start past the same slop: a jittery click must not move the view at all,
+// and a press stops being a click on the very pixel it becomes a camera drag (no dead zone).
+const CAMERA_DRAG_THRESHOLD_PX = CLICK_SLOP_PX;
 // Nudges a hit point off the face it landed on, into the free cell in front of that face.
 const FACE_NUDGE = 0.1;
 // Lifts the goal marker off the top of a block so the two do not z-fight.
@@ -51,6 +54,59 @@ const TACTICAL_TIME_SCALE = 0.2;
 // A drag shorter than this on the ground plane does not turn the squad.
 const AIM_DRAG_MIN = 0.08;
 const AIM_DRAG_MIN_SQ = AIM_DRAG_MIN * AIM_DRAG_MIN;
+// Keyboard camera controls (UX_UI_SPEC 1.1): WASD/arrows pan on XZ, Q/E orbit the target.
+const CAMERA_PAN_KEYS = new Set([
+  "KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"
+]);
+const CAMERA_ROTATE_KEYS = new Set(["KeyQ", "KeyE"]);
+// Scales with camera distance so the island moves at a constant screen speed at any zoom.
+const CAMERA_KEY_PAN_RATE = 1.1;
+const CAMERA_KEY_ROTATE_RATE = Math.PI * 0.5;
+// Longest frame step a stalled tab may apply to keyboard motion, in seconds.
+const CAMERA_MAX_FRAME_DT = 0.1;
+// Closest zoom in world cells, independent of island size so blocks can fill the view;
+// the far limit is a fraction of the island span so the whole island stays readable.
+const CAMERA_MIN_DISTANCE = 0.6;
+const CAMERA_MAX_DISTANCE_SPAN = 2.5;
+// Fixed vertical FOV; horizontal FOV depends on the viewport aspect and drives island framing.
+const CAMERA_FOV_DEGREES = 42;
+// Slight margin around the island footprint so its coastline never sits on the frame edge.
+const CAMERA_FIT_PADDING = 1.06;
+const CAMERA_ZOOM_SPEED = 2;
+// OrbitControls' default damping factor assumes 60 update() calls per second; rescale it
+// to the frame dt so coasting inertia takes the same real time at any frame rate.
+const CAMERA_DAMPING_BASE = 0.05;
+const CAMERA_DAMPING_REFERENCE_FPS = 60;
+// One wheel step moves a target boom distance; the camera eases toward it exponentially.
+const CAMERA_ZOOM_SMOOTHING_RATE = 14;
+const CAMERA_ZOOM_SETTLE_DISTANCE = 0.001;
+// Camera collision keeps this gap to terrain and objects, sampling along the boom.
+const CAMERA_COLLISION_MARGIN = 0.35;
+const CAMERA_COLLISION_STEP = 0.4;
+const CAMERA_COLLISION_EXIT_SEARCH = 96;
+const CAMERA_SEA_FLOOR_Y = 0.36;
+// Polar limits keep the view off the exact zenith (no gimbal lock when orbiting)
+// and above the horizon enough that the camera cannot slip under mountain ridges.
+const CAMERA_MIN_POLAR_ANGLE = Math.PI * 0.12;
+const CAMERA_MAX_POLAR_ANGLE = Math.PI * 0.4;
+// Panning is clamped to the island plus this many cells so the island cannot be lost off-screen.
+const CAMERA_TARGET_MARGIN = 2;
+// Lowest orbit target height (over the sea); on land it rides the rendered surface plus a lift.
+const CAMERA_TARGET_Y = 1;
+const CAMERA_TARGET_SURFACE_OFFSET = 0.5;
+// Eases the target down when the ground drops away; rising ground lifts it immediately.
+const CAMERA_TARGET_HEIGHT_SMOOTHING_RATE = 10;
+// Conservative heights of rendered building bodies, used as camera collision boxes.
+function cameraBuildingHeight(type: BuildingType): number {
+  switch (type) {
+    case BuildingType.TownHall:
+      return 4.4;
+    case BuildingType.FalconetTurret:
+      return 4.0;
+    default:
+      return 2.6;
+  }
+}
 
 interface OrderAim {
   readonly pointerId: number;
@@ -68,6 +124,20 @@ interface TrailStroke {
   lastX: number;
   lastY: number;
   lastZ: number;
+}
+
+/** A mouse press held back from OrbitControls until it has moved enough to be a drag. */
+interface CameraDragGate {
+  readonly pointerId: number;
+  readonly pointerType: string;
+  readonly button: number;
+  readonly buttons: number;
+  readonly x: number;
+  readonly y: number;
+  readonly shiftKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly altKey: boolean;
 }
 
 function waterNoise(x: number, y: number, cell: number, seed: number): number {
@@ -131,7 +201,7 @@ export class VoxelScene {
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly renderer: THREE.WebGLRenderer;
-  private readonly controls: OrbitControls;
+  private controls: OrbitControls;
   private readonly terrainGroup = new THREE.Group();
   private readonly hitTargets: THREE.Object3D[] = [];
   private readonly gridBuilder = new DualGridBuilder();
@@ -170,8 +240,31 @@ export class VoxelScene {
   private readonly unitTo = new THREE.Vector3();
   private readonly dragPoint = new THREE.Vector3();
   private readonly draftPoint = new THREE.Vector3();
-  /** Camera-to-target distance at the default zoom; panning is normalized to it. */
-  private readonly panReferenceDistance: number;
+  private readonly heldCameraKeys = new Set<string>();
+  private readonly touchPointers = new Set<number>();
+  private readonly activeCanvasPointers = new Set<number>();
+  private zoomTargetDistance = 0;
+  private lastCameraTime = performance.now();
+  private readonly cameraOffset = new THREE.Vector3();
+  private readonly cameraForward = new THREE.Vector3();
+  private readonly cameraRight = new THREE.Vector3();
+  private readonly cameraPan = new THREE.Vector3();
+  private readonly cameraTargetDelta = new THREE.Vector3();
+  private readonly cameraHomeDirection = new THREE.Vector3();
+  private readonly cameraAxis = new THREE.Vector3(0, 1, 0);
+  private readonly cameraDir = new THREE.Vector3();
+  private readonly cameraFitRight = new THREE.Vector3();
+  private readonly cameraFitUp = new THREE.Vector3();
+  private readonly cameraProbe: SurfaceProbe = { height: 0, normalY: 1, rock: false };
+  /** Furthest island cell edges from the grid centre, used for aspect-aware camera framing. */
+  private readonly cameraFitHalfX: number;
+  private readonly cameraFitHalfZ: number;
+  private readonly resizeObserver: ResizeObserver;
+  private pixelRatioQuery: MediaQueryList | null = null;
+  private pixelRatioQueryDpr = 0;
+  private viewportWidth = 0;
+  private viewportHeight = 0;
+  private viewportPixelRatio = 0;
 
   private readonly columnTopSolid: Int16Array;
   private readonly mountainProbe: SurfaceProbe = { height: 0, normalY: 1, rock: true };
@@ -181,6 +274,7 @@ export class VoxelScene {
   private lastUnitTick = -1;
   private movePress: { button: number; x: number; y: number } | null = null;
   private clickPress: { pointerId: number; button: number; x: number; y: number } | null = null;
+  private pendingCameraDrag: CameraDragGate | null = null;
   private trailStroke: TrailStroke | null = null;
   /** Where the pointer last was over the canvas, in client pixels; null while it is off the canvas. */
   private ghostAt: { x: number; y: number } | null = null;
@@ -211,33 +305,35 @@ export class VoxelScene {
     this.scene.background = new THREE.Color(0x7dd3fc);
     this.scene.fog = new THREE.FogExp2(0x7dd3fc, 0.33 / span);
 
-    const w = container.clientWidth || window.innerWidth;
-    const h = container.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(42, w / h, 0.1, span * 12);
-    this.camera.position.set(centerX + span * 0.02, span * 0.82, centerZ + span * 0.88);
+    const w = Math.max(1, container.clientWidth || window.innerWidth);
+    const h = Math.max(1, container.clientHeight || window.innerHeight);
+    const aspect = w / h;
+    const extents = this.measureIslandExtents();
+    this.cameraFitHalfX = extents.halfX;
+    this.cameraFitHalfZ = extents.halfZ;
+    this.camera = new THREE.PerspectiveCamera(CAMERA_FOV_DEGREES, aspect, 0.1, span * 12);
+    this.cameraHomeDirection
+      .set(span * 0.02, span * 0.82 - CAMERA_TARGET_Y, span * 0.88)
+      .normalize();
+    const target = new THREE.Vector3(centerX, CAMERA_TARGET_Y, centerZ);
+    const fitDistance = Math.max(CAMERA_MIN_DISTANCE, this.computeFitDistance(aspect));
+    this.camera.position.copy(target).addScaledVector(this.cameraHomeDirection, fitDistance);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     this.renderer.setSize(w, h);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(pixelRatio);
+    this.viewportWidth = w;
+    this.viewportHeight = h;
+    this.viewportPixelRatio = pixelRatio;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.1;
     container.appendChild(this.renderer.domElement);
 
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.target.set(centerX, 1, centerZ);
-    this.controls.enableDamping = true;
-    this.controls.maxPolarAngle = Math.PI * 0.45;
-    // LMB is reserved for building/selection, RMB pans, MMB rotates the camera (UX_UI_SPEC 1.1).
-    this.controls.mouseButtons = {
-      LEFT: null,
-      MIDDLE: THREE.MOUSE.ROTATE,
-      RIGHT: THREE.MOUSE.PAN
-    };
-    this.controls.update();
-    this.panReferenceDistance = this.camera.position.distanceTo(this.controls.target);
-    this.syncPanSpeed();
+    this.controls = this.createCameraControls(target);
+    this.zoomTargetDistance = this.camera.position.distanceTo(this.controls.target);
 
     this.setupLights();
 
@@ -318,11 +414,111 @@ export class VoxelScene {
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
     window.addEventListener("blur", this.onWindowBlur);
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
+    window.addEventListener("pointerdown", this.onWindowPointer, true);
+    window.addEventListener("pointerup", this.onWindowPointer, true);
+    window.addEventListener("pointercancel", this.onWindowPointer, true);
+    // Capture phase on the parent runs before OrbitControls' wheel listener on the canvas.
+    this.container.addEventListener("wheel", this.onWheel, { passive: false, capture: true });
+    // Capture phase runs before OrbitControls' bubble-phase pointerdown listener.
+    this.renderer.domElement.addEventListener("pointerdown", this.onPointerDownCapture, true);
     this.renderer.domElement.addEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.addEventListener("pointerup", this.onPointerUp);
     this.renderer.domElement.addEventListener("pointercancel", this.onPointerCancel);
     this.renderer.domElement.addEventListener("pointermove", this.onPointerMove);
     this.renderer.domElement.addEventListener("pointerleave", this.onPointerLeave);
+    this.resizeObserver = new ResizeObserver(this.onResize);
+    this.resizeObserver.observe(this.container);
+    this.refreshPixelRatioWatcher();
+  }
+
+  /** Furthest island cell edges from the grid centre (falls back to the whole grid on no land). */
+  private measureIslandExtents(): { halfX: number; halfZ: number } {
+    const grid = this.sim.grid;
+    const centerX = grid.width * 0.5 - 0.5;
+    const centerZ = grid.depth * 0.5 - 0.5;
+    let minX = grid.width;
+    let maxX = -1;
+    let minZ = grid.depth;
+    let maxZ = -1;
+    for (let z = 0; z < grid.depth; z++) {
+      for (let x = 0; x < grid.width; x++) {
+        if (grid.seaMask[grid.getFlatIndex(x, z)] !== 0) continue;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (z < minZ) minZ = z;
+        if (z > maxZ) maxZ = z;
+      }
+    }
+    if (maxX < minX || maxZ < minZ) {
+      return { halfX: grid.width * 0.5, halfZ: grid.depth * 0.5 };
+    }
+    return {
+      halfX: Math.max(maxX + 0.5 - centerX, centerX - (minX - 0.5)),
+      halfZ: Math.max(maxZ + 0.5 - centerZ, centerZ - (minZ - 0.5))
+    };
+  }
+
+  /**
+   * Boom distance that keeps the whole island inside the frame for this aspect: fits the
+   * island footprint corners against both the horizontal and vertical half-FOV.
+   */
+  private computeFitDistance(aspect: number): number {
+    const tanHalfV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) * 0.5);
+    const tanHalfH = tanHalfV * Math.max(aspect, 1e-3);
+    const forward = this.cameraForward.copy(this.cameraHomeDirection).multiplyScalar(-1);
+    const right = this.cameraFitRight.set(-forward.z, 0, forward.x).normalize();
+    const up = this.cameraFitUp.crossVectors(right, forward);
+    const bottom = -0.5 - CAMERA_TARGET_Y;
+    const top = this.sim.grid.height - 0.5 - CAMERA_TARGET_Y;
+    let required = 0;
+    for (let ix = 0; ix < 2; ix++) {
+      const px = ix === 0 ? -this.cameraFitHalfX : this.cameraFitHalfX;
+      for (let iz = 0; iz < 2; iz++) {
+        const pz = iz === 0 ? -this.cameraFitHalfZ : this.cameraFitHalfZ;
+        for (let iy = 0; iy < 2; iy++) {
+          const py = iy === 0 ? bottom : top;
+          const alongView = px * forward.x + py * forward.y + pz * forward.z;
+          const lateral = Math.abs(px * right.x + py * right.y + pz * right.z);
+          const vertical = Math.abs(px * up.x + py * up.y + pz * up.z);
+          required = Math.max(
+            required,
+            lateral / tanHalfH - alongView,
+            vertical / tanHalfV - alongView
+          );
+        }
+      }
+    }
+    return Math.max(required, 0) * CAMERA_FIT_PADDING;
+  }
+
+  /** Base far zoom limit, widened on narrow viewports when fitting the island needs more room. */
+  private computeCameraMaxDistance(aspect: number): number {
+    const { width, depth } = this.sim.grid;
+    const base = Math.max(width, depth) * CAMERA_MAX_DISTANCE_SPAN;
+    return Math.max(base, this.computeFitDistance(aspect));
+  }
+
+  /** Builds OrbitControls with the app's camera limits and button mapping (initial and reset). */
+  private createCameraControls(target: THREE.Vector3): OrbitControls {
+    const controls = new OrbitControls(this.camera, this.renderer.domElement);
+    controls.target.copy(target);
+    controls.enableDamping = true;
+    controls.minPolarAngle = CAMERA_MIN_POLAR_ANGLE;
+    controls.maxPolarAngle = CAMERA_MAX_POLAR_ANGLE;
+    controls.minDistance = CAMERA_MIN_DISTANCE;
+    controls.maxDistance = this.computeCameraMaxDistance(this.camera.aspect);
+    controls.zoomSpeed = CAMERA_ZOOM_SPEED;
+    // Pan along the ground plane so the target never drifts vertically.
+    controls.screenSpacePanning = false;
+    // LMB is reserved for building/selection, RMB pans, MMB rotates the camera (UX_UI_SPEC 1.1).
+    controls.mouseButtons = {
+      LEFT: null,
+      MIDDLE: THREE.MOUSE.ROTATE,
+      RIGHT: THREE.MOUSE.PAN
+    };
+    controls.update();
+    return controls;
   }
 
   private createWaterMesh(capacity: number): THREE.InstancedMesh {
@@ -375,15 +571,136 @@ export class VoxelScene {
   }
 
   /**
-   * OrbitControls scales panning by the camera-to-target distance, so panning crawls at
-   * close zoom. Counter-scale panSpeed to keep the world-space pan speed zoom-independent.
+   * Holds back mouse clicks that double as camera drags (RMB place/remove, MMB move order):
+   * OrbitControls stays disabled until the pointer moves past CAMERA_DRAG_THRESHOLD_PX, so a
+   * click with a few pixels of jitter never nudges the camera or skews its terrain pick.
    */
-  private syncPanSpeed(): void {
-    const distance = this.camera.position.distanceTo(this.controls.target);
-    this.controls.panSpeed = this.panReferenceDistance / Math.max(distance, 1e-3);
+  private onPointerDownCapture = (e: PointerEvent): void => {
+    if (!e.isTrusted) return;
+    if (!this.shouldGateCameraDrag(e)) return;
+    this.pendingCameraDrag = {
+      pointerId: e.pointerId,
+      pointerType: e.pointerType,
+      button: e.button,
+      buttons: e.buttons,
+      x: e.clientX,
+      y: e.clientY,
+      shiftKey: e.shiftKey,
+      ctrlKey: e.ctrlKey,
+      metaKey: e.metaKey,
+      altKey: e.altKey
+    };
+    this.controls.enabled = false;
+    window.addEventListener("pointermove", this.onCameraGateMove);
+    window.addEventListener("pointerup", this.onCameraGateEnd);
+    window.addEventListener("pointercancel", this.onCameraGateEnd);
+    try {
+      // Keep receiving moves/release even if the pointer leaves the canvas before the threshold.
+      this.renderer.domElement.setPointerCapture(e.pointerId);
+    } catch {
+      // Pointer capture is only a convenience; window listeners still see events inside the page.
+    }
+  };
+
+  /** Mouse presses OrbitControls would turn into a camera drag while they also carry a click action. */
+  private shouldGateCameraDrag(e: PointerEvent): boolean {
+    if (this.pendingCameraDrag !== null || !this.controls.enabled) return false;
+    // Touch has its own multi-finger gestures; this gate covers the mouse click/drag conflict.
+    if (e.pointerType === "touch") return false;
+    // MMB is the move-test-unit order in every mode and rotate/pan in OrbitControls.
+    if (e.button === 1) return true;
+    if (e.button !== 2) return false;
+    // RMB is a click in link mode and outside squad/trail modes; in those it is a pure camera drag.
+    if (this.getLinkMode()) return true;
+    if (this.getSelectedSquadId() !== null) return false;
+    return !this.getTrailTool();
+  }
+
+  private onCameraGateMove = (e: PointerEvent): void => {
+    const gate = this.pendingCameraDrag;
+    if (gate === null || e.pointerId !== gate.pointerId) return;
+    const dx = e.clientX - gate.x;
+    const dy = e.clientY - gate.y;
+    if (dx * dx + dy * dy <= CAMERA_DRAG_THRESHOLD_PX * CAMERA_DRAG_THRESHOLD_PX) return;
+    this.startGatedCameraDrag(gate, e);
+  };
+
+  private onCameraGateEnd = (e: PointerEvent): void => {
+    const gate = this.pendingCameraDrag;
+    if (gate === null || e.pointerId !== gate.pointerId) return;
+    if (e.type === "pointerup" && e.button !== gate.button) return;
+    this.clearCameraDragGate(true);
+  };
+
+  private clearCameraDragGate(releaseCapture: boolean): void {
+    const gate = this.pendingCameraDrag;
+    if (gate === null) return;
+    this.pendingCameraDrag = null;
+    window.removeEventListener("pointermove", this.onCameraGateMove);
+    window.removeEventListener("pointerup", this.onCameraGateEnd);
+    window.removeEventListener("pointercancel", this.onCameraGateEnd);
+    if (releaseCapture) {
+      const canvas = this.renderer.domElement;
+      try {
+        if (canvas.hasPointerCapture(gate.pointerId)) canvas.releasePointerCapture(gate.pointerId);
+      } catch {
+        // The pointer may already be gone (blur/cancel); nothing left to release.
+      }
+    }
+    this.controls.enabled = true;
+  }
+
+  /**
+   * Once the threshold is crossed, replays the held press to OrbitControls from the original
+   * press point and then catches up to the current pointer, so the drag has no dead offset.
+   * The pointer capture is kept: OrbitControls' own pointerup releases it.
+   */
+  private startGatedCameraDrag(gate: CameraDragGate, move: PointerEvent): void {
+    this.clearCameraDragGate(false);
+    // The press is a drag now: even if the pointer returns to its start before release,
+    // it must not fire the click action that shared this mouse button.
+    if (
+      this.clickPress !== null && this.clickPress.pointerId === gate.pointerId &&
+      this.clickPress.button === gate.button
+    ) {
+      this.clickPress = null;
+    }
+    if (this.movePress !== null && this.movePress.button === gate.button) this.movePress = null;
+    const canvas = this.renderer.domElement;
+    canvas.dispatchEvent(new PointerEvent("pointerdown", {
+      bubbles: true,
+      cancelable: true,
+      pointerId: gate.pointerId,
+      pointerType: gate.pointerType,
+      isPrimary: true,
+      button: gate.button,
+      buttons: gate.buttons,
+      clientX: gate.x,
+      clientY: gate.y,
+      shiftKey: gate.shiftKey,
+      ctrlKey: gate.ctrlKey,
+      metaKey: gate.metaKey,
+      altKey: gate.altKey
+    }));
+    canvas.dispatchEvent(new PointerEvent("pointermove", {
+      bubbles: true,
+      cancelable: true,
+      pointerId: gate.pointerId,
+      pointerType: gate.pointerType,
+      isPrimary: true,
+      button: -1,
+      buttons: move.buttons,
+      clientX: move.clientX,
+      clientY: move.clientY,
+      shiftKey: move.shiftKey,
+      ctrlKey: move.ctrlKey,
+      metaKey: move.metaKey,
+      altKey: move.altKey
+    }));
   }
 
   private onPointerDown = (e: PointerEvent): void => {
+    if (!e.isTrusted) return;
     this.syncCameraMode();
     this.clickPress = null;
     if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
@@ -499,7 +816,7 @@ export class VoxelScene {
 
   private onPointerUp = (e: PointerEvent): void => {
     if (this.trailStroke !== null && e.pointerId === this.trailStroke.pointerId) {
-      this.endTrailStroke(e.pointerId);
+      this.endTrailStroke();
       return;
     }
     const press = this.movePress;
@@ -530,15 +847,17 @@ export class VoxelScene {
   };
 
   private onPointerCancel = (e: PointerEvent): void => {
+    this.clearCameraDragGate(true);
     this.movePress = null;
     this.clickPress = null;
     if (this.trailStroke !== null && e.pointerId === this.trailStroke.pointerId) {
-      this.endTrailStroke(e.pointerId);
+      this.endTrailStroke();
     }
     this.cancelAim();
   };
 
   private onPointerMove = (e: PointerEvent): void => {
+    if (!e.isTrusted) return;
     this.ghostAt = { x: e.clientX, y: e.clientY };
     if (this.trailStroke !== null) this.continueTrailStroke(e);
     if (this.orderAim !== null) this.updateAimFromPointer(e.clientX, e.clientY);
@@ -548,14 +867,75 @@ export class VoxelScene {
     this.ghostAt = null;
   };
 
+  /**
+   * Tracks active canvas pointers so capture can be released on focus loss, and fingers so
+   * touch pinch handled by OrbitControls is not smoothed against by updateZoom().
+   */
+  private onWindowPointer = (e: PointerEvent): void => {
+    if (e.type === "pointerdown") {
+      if (e.target !== this.renderer.domElement) return;
+      this.activeCanvasPointers.add(e.pointerId);
+      if (e.pointerType === "touch") this.touchPointers.add(e.pointerId);
+    } else {
+      this.activeCanvasPointers.delete(e.pointerId);
+      this.touchPointers.delete(e.pointerId);
+    }
+  };
+
+  /**
+   * Intercepts the wheel before OrbitControls so zoom eases toward a target boom distance
+   * instead of jumping a whole notch in one update(). Touch pinch stays with OrbitControls.
+   */
+  private onWheel = (e: WheelEvent): void => {
+    if (e.target !== this.renderer.domElement) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!this.controls.enabled || e.deltaY === 0) return;
+
+    // Same normalization as OrbitControls: line/page deltas and trackpad pinch (ctrlKey).
+    let deltaY = e.deltaY;
+    if (e.deltaMode === 1) deltaY *= 16;
+    else if (e.deltaMode === 2) deltaY *= 100;
+    if (e.ctrlKey) deltaY *= 10;
+
+    const scale = Math.pow(0.95, this.controls.zoomSpeed * Math.abs(deltaY) * 0.01);
+    if (!Number.isFinite(scale) || scale === 1) return;
+    const next = deltaY < 0
+      ? this.zoomTargetDistance * scale
+      : this.zoomTargetDistance / scale;
+    this.zoomTargetDistance = this.clampZoomDistance(next);
+  };
+
+  private clampZoomDistance(distance: number): number {
+    return Math.min(
+      Math.max(distance, this.controls.minDistance),
+      this.controls.maxDistance
+    );
+  }
+
+  private isCameraKey(code: string): boolean {
+    return CAMERA_PAN_KEYS.has(code) || CAMERA_ROTATE_KEYS.has(code);
+  }
+
   private onKeyDown = (e: KeyboardEvent): void => {
     if (this.isTypingTarget(e.target)) return;
+    if (this.isCameraKey(e.code)) {
+      this.heldCameraKeys.add(e.code);
+      if (e.code.startsWith("Arrow")) e.preventDefault();
+      return;
+    }
     if (e.code === "Space") {
       if (this.sim.squadManager.count > 0) e.preventDefault();
       this.spaceHeld = true;
       return;
     }
     if (e.repeat) return;
+
+    if (e.code === "Backspace") {
+      e.preventDefault();
+      this.resetCameraRotation();
+      return;
+    }
 
     if (e.code === "Escape" && this.getLinkMode()) {
       this.cancelLinking();
@@ -576,17 +956,52 @@ export class VoxelScene {
   };
 
   private onKeyUp = (e: KeyboardEvent): void => {
+    if (this.isCameraKey(e.code)) this.heldCameraKeys.delete(e.code);
     if (e.code === "Space") this.spaceHeld = false;
   };
 
   private onWindowBlur = (): void => {
     this.spaceHeld = false;
+    this.heldCameraKeys.clear();
+    this.clearCameraDragGate(true);
     this.movePress = null;
     this.clickPress = null;
-    if (this.trailStroke !== null) this.endTrailStroke(this.trailStroke.pointerId);
+    if (this.trailStroke !== null) this.endTrailStroke();
     this.cancelAim();
     if (this.getLinkMode()) this.cancelLinking();
+    this.resetOrbitControls();
   };
+
+  private onVisibilityChange = (): void => {
+    if (document.visibilityState === "hidden") this.onWindowBlur();
+  };
+
+  /**
+   * OrbitControls keeps pointer ids and drag state privately, and r172 has no public drag reset.
+   * On focus loss, release canvas captures and rebuild the controller so a missed pointerup
+   * cannot leave a stale guard or stuck PAN/ROTATE that swallows the next press.
+   */
+  private resetOrbitControls(): void {
+    this.releasePointerCaptures();
+    this.touchPointers.clear();
+    const target = this.controls.target;
+    this.controls.dispose();
+    this.controls = this.createCameraControls(target);
+    this.syncCameraMode();
+    this.zoomTargetDistance = this.camera.position.distanceTo(this.controls.target);
+  }
+
+  private releasePointerCaptures(): void {
+    const canvas = this.renderer.domElement;
+    for (const pointerId of this.activeCanvasPointers) {
+      try {
+        if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+      } catch {
+        // The pointer may already be gone (blur/cancel); nothing left to release.
+      }
+    }
+    this.activeCanvasPointers.clear();
+  }
 
   /** LMB paints a trail on the clicked surface cell, RMB erases it; dragging continues the stroke. */
   private beginTrailStroke(e: PointerEvent): void {
@@ -601,11 +1016,7 @@ export class VoxelScene {
       pointerId: e.pointerId, on,
       lastX: target.x, lastY: target.y, lastZ: target.z
     };
-    try {
-      this.renderer.domElement.setPointerCapture(e.pointerId);
-    } catch {
-      // Pointer capture is only a convenience; a release over the canvas still ends the stroke.
-    }
+    // OrbitControls already captured this pointer on pointerdown and releases it on pointerup.
     this.ghostAt = { x: e.clientX, y: e.clientY };
     e.preventDefault();
   }
@@ -653,9 +1064,7 @@ export class VoxelScene {
     stroke.lastZ = target.z;
   }
 
-  private endTrailStroke(pointerId: number): void {
-    const canvas = this.renderer.domElement;
-    if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+  private endTrailStroke(): void {
     this.trailStroke = null;
   }
 
@@ -699,11 +1108,7 @@ export class VoxelScene {
       startWorld,
       facing: null
     };
-    try {
-      this.renderer.domElement.setPointerCapture(e.pointerId);
-    } catch {
-      // Pointer capture is a convenience; the canvas still receives the release in most cases.
-    }
+    // Keep OrbitControls' capture until the real pointerup so Esc cannot leave it stale.
     e.preventDefault();
   }
 
@@ -712,7 +1117,6 @@ export class VoxelScene {
     if (aim === null || e.pointerId !== aim.pointerId) return;
     this.updateAimFromPointer(e.clientX, e.clientY);
     this.orderAim = null;
-    this.releasePointer(aim.pointerId);
     this.sim.executeCommand({
       type: "MOVE_SQUAD",
       squadId: aim.squadId,
@@ -744,14 +1148,7 @@ export class VoxelScene {
   }
 
   private cancelAim(): void {
-    const aim = this.orderAim;
     this.orderAim = null;
-    if (aim !== null) this.releasePointer(aim.pointerId);
-  }
-
-  private releasePointer(pointerId: number): void {
-    const canvas = this.renderer.domElement;
-    if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
   }
 
   private isTypingTarget(target: EventTarget | null): boolean {
@@ -867,13 +1264,253 @@ export class VoxelScene {
   }
 
   /**
-   * Turn off OrbitControls rotation while a squad is selected or a trigger link is being
-   * made, and camera dragging while the trail brush is in hand.
+   * Applies held camera keys for this frame: WASD/arrows pan along the ground relative to the
+   * camera's azimuth, Q/E orbit the target. Moves the camera directly so it works in every
+   * game mode, including those where OrbitControls mouse gestures are disabled.
+   */
+  private updateCamera(): number {
+    const now = performance.now();
+    const dt = Math.min(Math.max((now - this.lastCameraTime) / 1000, 0), CAMERA_MAX_FRAME_DT);
+    this.lastCameraTime = now;
+    // OrbitControls applies dampingFactor once per update() call (and ignores update(dt) for
+    // damping in r172), so convert the 60 FPS reference factor to this frame's real duration.
+    this.controls.dampingFactor = 1 - Math.pow(
+      1 - CAMERA_DAMPING_BASE, dt * CAMERA_DAMPING_REFERENCE_FPS
+    );
+    if (dt === 0) return dt;
+    this.updateZoom(dt);
+    const keys = this.heldCameraKeys;
+    if (keys.size === 0) return dt;
+
+    const offset = this.cameraOffset.subVectors(this.camera.position, this.controls.target);
+    const distance = offset.length();
+    if (distance < 1e-4) return dt;
+
+    let turn = 0;
+    if (keys.has("KeyQ")) turn += 1;
+    if (keys.has("KeyE")) turn -= 1;
+    if (turn !== 0) {
+      offset.applyAxisAngle(this.cameraAxis, turn * CAMERA_KEY_ROTATE_RATE * dt);
+      this.camera.position.copy(this.controls.target).add(offset);
+    }
+
+    let forward = 0;
+    let strafe = 0;
+    if (keys.has("KeyW") || keys.has("ArrowUp")) forward += 1;
+    if (keys.has("KeyS") || keys.has("ArrowDown")) forward -= 1;
+    if (keys.has("KeyD") || keys.has("ArrowRight")) strafe += 1;
+    if (keys.has("KeyA") || keys.has("ArrowLeft")) strafe -= 1;
+    if (forward === 0 && strafe === 0) return dt;
+
+    this.cameraForward.set(-offset.x, 0, -offset.z);
+    if (this.cameraForward.lengthSq() < 1e-8) return dt;
+    this.cameraForward.normalize();
+    this.cameraRight.set(-this.cameraForward.z, 0, this.cameraForward.x);
+    this.cameraPan
+      .copy(this.cameraForward).multiplyScalar(forward)
+      .addScaledVector(this.cameraRight, strafe);
+    if (this.cameraPan.lengthSq() < 1e-8) return dt;
+    this.cameraPan.normalize().multiplyScalar(distance * CAMERA_KEY_PAN_RATE * dt);
+    this.controls.target.add(this.cameraPan);
+    this.camera.position.add(this.cameraPan);
+    return dt;
+  }
+
+  /** Exponential ease of the camera boom toward zoomTargetDistance, independent of frame rate. */
+  private updateZoom(dt: number): void {
+    const target = this.controls.target;
+    const offset = this.cameraOffset.subVectors(this.camera.position, target);
+    const distance = offset.length();
+    if (distance < 1e-4) return;
+
+    // While fingers are down OrbitControls handles pinch directly: follow it, don't fight it.
+    if (this.touchPointers.size > 0) {
+      this.zoomTargetDistance = this.clampZoomDistance(distance);
+      return;
+    }
+
+    const goal = this.clampZoomDistance(this.zoomTargetDistance);
+    this.zoomTargetDistance = goal;
+    const remaining = goal - distance;
+    if (Math.abs(remaining) <= CAMERA_ZOOM_SETTLE_DISTANCE) {
+      if (remaining !== 0) {
+        offset.multiplyScalar(goal / distance);
+        this.camera.position.copy(target).add(offset);
+      }
+      return;
+    }
+
+    const alpha = 1 - Math.exp(-CAMERA_ZOOM_SMOOTHING_RATE * dt);
+    offset.multiplyScalar((distance + remaining * alpha) / distance);
+    this.camera.position.copy(target).add(offset);
+  }
+
+  /**
+   * Keeps the orbit target over the island and above the rendered terrain. X/Z are clamped
+   * to the island; Y rides the sampled surface plus a lift so the boom never starts inside
+   * a mountain. Rising ground lifts the target at once, dropping ground eases it down.
+   * The camera moves by the same delta, preserving the orbit angle and zoom distance.
+   */
+  private clampCameraTarget(dt: number): void {
+    const target = this.controls.target;
+    const { width, depth } = this.sim.grid;
+    const clampedX = Math.min(
+      Math.max(target.x, -CAMERA_TARGET_MARGIN), width - 1 + CAMERA_TARGET_MARGIN
+    );
+    const clampedZ = Math.min(
+      Math.max(target.z, -CAMERA_TARGET_MARGIN), depth - 1 + CAMERA_TARGET_MARGIN
+    );
+    let desiredY = CAMERA_TARGET_Y;
+    if (this.sampleRenderedSurface(clampedX, clampedZ, this.cameraProbe)) {
+      desiredY = Math.max(desiredY, this.cameraProbe.height + CAMERA_TARGET_SURFACE_OFFSET);
+    }
+    const descentAlpha = dt > 0
+      ? 1 - Math.exp(-CAMERA_TARGET_HEIGHT_SMOOTHING_RATE * dt)
+      : 1;
+    const easedY = target.y + (desiredY - target.y) * descentAlpha;
+    const clampedY = Math.max(desiredY, easedY);
+    const dx = clampedX - target.x;
+    const dy = clampedY - target.y;
+    const dz = clampedZ - target.z;
+    if (dx === 0 && dy === 0 && dz === 0) return;
+    this.cameraTargetDelta.set(dx, dy, dz);
+    target.set(clampedX, clampedY, clampedZ);
+    this.camera.position.add(this.cameraTargetDelta);
+  }
+
+  /**
+   * Resets only the view direction to the initial one (Backspace): keeps the panned target
+   * and the current zoom distance. Clears any OrbitControls damping momentum as well.
+   */
+  private resetCameraRotation(): void {
+    const target = this.controls.target;
+    const distance = this.camera.position.distanceTo(target);
+    if (distance < 1e-4) return;
+    this.camera.position.copy(target).addScaledVector(this.cameraHomeDirection, distance);
+    this.zoomTargetDistance = distance;
+    this.controls.enableDamping = false;
+    this.controls.update();
+    this.controls.enableDamping = true;
+  }
+
+  /** True when a world point is inside the rendered terrain, a solid block, a prop or a building. */
+  private isCameraPointBlocked(x: number, y: number, z: number): boolean {
+    if (y < CAMERA_SEA_FLOOR_Y) return true;
+    const grid = this.sim.grid;
+    const gx = Math.round(x);
+    const gy = Math.round(y);
+    const gz = Math.round(z);
+    if (grid.isInBounds(gx, gy, gz)) {
+      const idx = grid.getIndex(gx, gy, gz);
+      const block = grid.blockType[idx] as BlockType;
+      if (block !== BlockType.Air && block !== BlockType.SluiceOpen && block !== BlockType.Doubloon) {
+        return true;
+      }
+      if (grid.propType[idx] !== 0) return true;
+    }
+    if (
+      y <= grid.height + 4 &&
+      this.sampleRenderedSurface(x, z, this.cameraProbe) &&
+      y < this.cameraProbe.height
+    ) {
+      return true;
+    }
+    const buildings = this.sim.buildings.getAll();
+    for (let i = 0; i < buildings.length; i++) {
+      const building = buildings[i];
+      const size = building.def.size;
+      const half = size * 0.5;
+      const cx = building.x + (size - 1) * 0.5;
+      const cz = building.z + (size - 1) * 0.5;
+      const floor = building.y - 0.5;
+      if (
+        Math.abs(x - cx) < half && Math.abs(z - cz) < half &&
+        y > floor && y < floor + cameraBuildingHeight(building.type)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Binary-searches the point along the camera boom where blocked state flips between two samples. */
+  private findCameraTransition(
+    target: THREE.Vector3, dir: THREE.Vector3, low: number, high: number, lowBlocked: boolean
+  ): number {
+    let lo = low;
+    let hi = high;
+    for (let i = 0; i < 12; i++) {
+      const mid = (lo + hi) * 0.5;
+      const blocked = this.isCameraPointBlocked(
+        target.x + dir.x * mid,
+        target.y + dir.y * mid,
+        target.z + dir.z * mid
+      );
+      if (blocked === lowBlocked) lo = mid;
+      else hi = mid;
+    }
+    return (lo + hi) * 0.5;
+  }
+
+  /**
+   * Keeps the camera out of terrain and objects after OrbitControls moves it. With a clear
+   * target the camera stops before the first obstruction on the boom; if the camera itself
+   * is already inside geometry it is pushed out to the surface instead.
+   */
+  private resolveCameraCollision(): boolean {
+    const target = this.controls.target;
+    const camera = this.camera.position;
+    const dir = this.cameraDir.subVectors(camera, target);
+    const dist = dir.length();
+    if (dist < 1e-4) return false;
+    dir.multiplyScalar(1 / dist);
+
+    if (!this.isCameraPointBlocked(target.x, target.y, target.z)) {
+      let prevT = 0;
+      for (let t = CAMERA_COLLISION_STEP; ; t += CAMERA_COLLISION_STEP) {
+        const sampleT = Math.min(t, dist);
+        const px = target.x + dir.x * sampleT;
+        const py = target.y + dir.y * sampleT;
+        const pz = target.z + dir.z * sampleT;
+        if (this.isCameraPointBlocked(px, py, pz)) {
+          const hit = this.findCameraTransition(target, dir, prevT, sampleT, false);
+          const safe = Math.max(0.05, hit - CAMERA_COLLISION_MARGIN);
+          if (safe < dist) {
+            camera.copy(target).addScaledVector(dir, safe);
+            return true;
+          }
+          return false;
+        }
+        if (sampleT >= dist) return false;
+        prevT = sampleT;
+      }
+    }
+
+    if (!this.isCameraPointBlocked(camera.x, camera.y, camera.z)) return false;
+    let prevT = dist;
+    const limit = dist + CAMERA_COLLISION_EXIT_SEARCH;
+    for (let t = dist + CAMERA_COLLISION_STEP; t <= limit; t += CAMERA_COLLISION_STEP) {
+      const px = target.x + dir.x * t;
+      const py = target.y + dir.y * t;
+      const pz = target.z + dir.z * t;
+      if (!this.isCameraPointBlocked(px, py, pz)) {
+        const exit = this.findCameraTransition(target, dir, prevT, t, true);
+        camera.copy(target).addScaledVector(dir, exit + CAMERA_COLLISION_MARGIN);
+        return true;
+      }
+      prevT = t;
+    }
+    return false;
+  }
+
+  /**
+   * The camera works in every mode (UX_UI_SPEC 1.1). Rotation stays on everywhere; RMB
+   * panning stays on except in the trail tool, where RMB erases trails and the keyboard
+   * plus MMB still steer the camera.
    */
   private syncCameraMode(): void {
-    const trailTool = this.getTrailTool();
-    this.controls.enableRotate = this.getSelectedSquadId() === null && !this.getLinkMode() && !trailTool;
-    this.controls.enablePan = !trailTool;
+    this.controls.enableRotate = true;
+    this.controls.enablePan = !this.getTrailTool();
   }
 
   /**
@@ -1056,8 +1693,13 @@ export class VoxelScene {
   public syncAndRender(): void {
     this.syncLinkState();
     this.syncCameraMode();
+    const cameraDt = this.updateCamera();
     this.controls.update();
-    this.syncPanSpeed();
+    this.clampCameraTarget(cameraDt);
+    if (this.resolveCameraCollision()) {
+      // A wall stopped the boom: adopt the reached distance so zoom does not keep pushing into it.
+      this.zoomTargetDistance = this.camera.position.distanceTo(this.controls.target);
+    }
 
     const grid = this.sim.grid;
     const terrainMargin = this.initialized ? this.sandBuilder.haloMargin : TERRAIN_CHUNK_MARGIN;
@@ -1231,19 +1873,74 @@ export class VoxelScene {
     this.unitMesh.position.lerpVectors(this.unitFrom, this.unitTo, this.sim.tickProgress);
   }
 
+  /** Keeps pixel-ratio sharpness updated when the window moves to a display with another DPR. */
+  private refreshPixelRatioWatcher(): void {
+    const dpr = window.devicePixelRatio || 1;
+    if (this.pixelRatioQuery !== null && this.pixelRatioQueryDpr === dpr) return;
+    if (this.pixelRatioQuery !== null) {
+      this.pixelRatioQuery.removeEventListener("change", this.onPixelRatioChange);
+      this.pixelRatioQuery = null;
+    }
+    this.pixelRatioQueryDpr = dpr;
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia(`(resolution: ${dpr}dppx)`);
+    this.pixelRatioQuery = query;
+    query.addEventListener("change", this.onPixelRatioChange);
+  }
+
+  private onPixelRatioChange = (): void => {
+    this.onResize();
+  };
+
+  /** Rescales the camera boom and zoom target so the island keeps its relative framing. */
+  private scaleCameraDistance(ratio: number): void {
+    if (!Number.isFinite(ratio) || ratio <= 0) return;
+    this.zoomTargetDistance = this.clampZoomDistance(this.zoomTargetDistance * ratio);
+    const target = this.controls.target;
+    const offset = this.cameraOffset.subVectors(this.camera.position, target);
+    const distance = offset.length();
+    if (distance < 1e-4) return;
+    const next = this.clampZoomDistance(distance * ratio);
+    offset.multiplyScalar(next / distance);
+    this.camera.position.copy(target).add(offset);
+  }
+
   private onResize = (): void => {
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = this.container.clientHeight || window.innerHeight;
-    this.camera.aspect = w / h;
+    const width = Math.max(1, this.container.clientWidth || window.innerWidth);
+    const height = Math.max(1, this.container.clientHeight || window.innerHeight);
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    this.refreshPixelRatioWatcher();
+    if (
+      width !== this.viewportWidth ||
+      height !== this.viewportHeight ||
+      pixelRatio !== this.viewportPixelRatio
+    ) {
+      this.viewportWidth = width;
+      this.viewportHeight = height;
+      this.viewportPixelRatio = pixelRatio;
+      this.renderer.setPixelRatio(pixelRatio);
+      this.renderer.setSize(width, height);
+    }
+    const aspect = width / height;
+    if (Math.abs(aspect - this.camera.aspect) < 1e-6) return;
+    const previousFit = this.computeFitDistance(this.camera.aspect);
+    const nextFit = this.computeFitDistance(aspect);
+    this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(w, h);
+    this.controls.maxDistance = this.computeCameraMaxDistance(aspect);
+    if (previousFit > 1e-4 && nextFit > 1e-4) {
+      this.scaleCameraDistance(nextFit / previousFit);
+    }
   };
 
   public dispose(): void {
     this.spaceHeld = false;
+    this.heldCameraKeys.clear();
+    this.touchPointers.clear();
+    this.clearCameraDragGate(true);
     this.movePress = null;
     this.clickPress = null;
-    if (this.trailStroke !== null) this.endTrailStroke(this.trailStroke.pointerId);
+    if (this.trailStroke !== null) this.endTrailStroke();
     this.cancelAim();
     this.linkAnchor = null;
     if (this.getLinkMode()) this.setLinkMode(false);
@@ -1258,15 +1955,29 @@ export class VoxelScene {
     this.sandBuilder.dispose();
     this.scene.remove(this.mountainBuilder.group);
     this.mountainBuilder.dispose();
+    this.resizeObserver.disconnect();
+    if (this.pixelRatioQuery !== null) {
+      this.pixelRatioQuery.removeEventListener("change", this.onPixelRatioChange);
+      this.pixelRatioQuery = null;
+    }
     window.removeEventListener("resize", this.onResize);
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
     window.removeEventListener("blur", this.onWindowBlur);
+    document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    window.removeEventListener("pointerdown", this.onWindowPointer, true);
+    window.removeEventListener("pointerup", this.onWindowPointer, true);
+    window.removeEventListener("pointercancel", this.onWindowPointer, true);
+    this.container.removeEventListener("wheel", this.onWheel, true);
+    this.renderer.domElement.removeEventListener("pointerdown", this.onPointerDownCapture, true);
     this.renderer.domElement.removeEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.removeEventListener("pointerup", this.onPointerUp);
     this.renderer.domElement.removeEventListener("pointercancel", this.onPointerCancel);
     this.renderer.domElement.removeEventListener("pointermove", this.onPointerMove);
     this.renderer.domElement.removeEventListener("pointerleave", this.onPointerLeave);
+    this.releasePointerCaptures();
+    // Unhooks OrbitControls' document-level keydown listener and canvas pointer/wheel listeners.
+    this.controls.dispose();
     this.renderer.domElement.remove();
     this.renderer.dispose();
   }
