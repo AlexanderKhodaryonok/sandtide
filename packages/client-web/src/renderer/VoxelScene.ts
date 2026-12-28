@@ -14,6 +14,7 @@ import {
 import type { SimEvent } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { BlobShadowBatch } from "./BlobShadows";
 import { BuildingRenderer } from "./BuildingRenderer";
 import { CannonWarningRenderer } from "./CannonWarningRenderer";
 import { CarrierRenderer, readWalkerPosition } from "./CarrierRenderer";
@@ -41,6 +42,7 @@ import { buildWaterGeometry } from "./WaterMesher";
 // The test carrier: a capsule ~0.4 cells wide standing on the floor of its cell.
 const UNIT_RADIUS = 0.2;
 const UNIT_BODY_HEIGHT = 0.35;
+const UNIT_BLOB_RADIUS = 0.26;
 // A press that moved further than this before its release was a camera drag, not a click.
 const CLICK_SLOP_PX = 4;
 // Camera drags start past the same slop: a jittery click must not move the view at all,
@@ -245,6 +247,7 @@ export class VoxelScene {
   private readonly changedTerrainCells: { x: number; z: number }[] = [];
   private initialized = false;
   private readonly unitMesh: THREE.Mesh;
+  private readonly unitBlob: BlobShadowBatch;
   private readonly goalMarker: THREE.Mesh;
   private readonly buildingRenderer: BuildingRenderer;
   private readonly falconetRenderer: FalconetRenderer;
@@ -370,7 +373,8 @@ export class VoxelScene {
     this.viewportHeight = h;
     this.viewportPixelRatio = pixelRatio;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.1;
     container.appendChild(this.renderer.domElement);
@@ -423,7 +427,8 @@ export class VoxelScene {
       roughness: 0.4
     });
     this.unitMesh = new THREE.Mesh(unitGeo, unitMat);
-    this.unitMesh.castShadow = true;
+    this.unitMesh.castShadow = false;
+    this.unitBlob = new BlobShadowBatch(this.scene, 1);
 
     const markerGeo = new THREE.RingGeometry(0.28, 0.44, 32);
     markerGeo.rotateX(-Math.PI / 2);
@@ -591,6 +596,11 @@ export class VoxelScene {
     this.waterMesh.visible = geometry.getAttribute("position").count > 0;
   }
 
+  /** Marks the cached static shadow map for one redraw on the next render. */
+  private invalidateShadows(): void {
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
   private setupLights(): void {
     const hemi = new THREE.HemisphereLight(0xf0f9ff, 0xfde68a, 0.85);
     this.scene.add(hemi);
@@ -604,7 +614,7 @@ export class VoxelScene {
     dir.position.set(centerX + span * 0.44, span * 1.42, centerZ + span * 0.52);
     dir.target.position.set(centerX, 0, centerZ);
     dir.castShadow = true;
-    dir.shadow.mapSize.set(2048, 2048);
+    dir.shadow.mapSize.set(1024, 1024);
     dir.shadow.camera.near = 5;
     dir.shadow.camera.far = span * 3.75;
     const d = span * 0.75;
@@ -1956,6 +1966,7 @@ export class VoxelScene {
       this.refreshHitTargets();
       this.dirtyTerrain.clear();
       this.dirtyProps.clear();
+      this.invalidateShadows();
     } else {
       const terrainChanged = this.dirtyTerrain.size > 0;
       const propsChanged = this.dirtyProps.size > 0;
@@ -1975,14 +1986,18 @@ export class VoxelScene {
         this.propRenderer.rebuildDirty(
           grid, propDirty, sampleSurface, this.mountainBuilder.vegetationCeiling
         );
+        this.invalidateShadows();
       }
       if (roadsChanged || terrainChanged) {
         this.roadMesher.rebuild(this.sim.roads, grid, (x, z) => this.getSurfaceHeightAt(x, z));
         this.lastRoadVersion = this.sim.roads.version;
       }
       if (roadsChanged || terrainChanged || this.sim.roads.version !== this.lastLanternVersion) {
-        this.lanternRenderer.sync(this.sim.roads, (x, z) => this.getSurfaceHeightAt(x, z), grid.terrainVersion);
+        const lanternsChanged = this.lanternRenderer.sync(
+          this.sim.roads, (x, z) => this.getSurfaceHeightAt(x, z), grid.terrainVersion
+        );
         this.lastLanternVersion = this.sim.roads.version;
+        if (lanternsChanged) this.invalidateShadows();
       }
       if (terrainChanged || propsChanged) this.refreshHitTargets();
       this.dirtyTerrain.clear();
@@ -2002,8 +2017,10 @@ export class VoxelScene {
 
     const timeTicks = this.sim.tick + this.sim.tickProgress;
     this.waterNormal.offset.set(timeTicks * 0.0021, timeTicks * 0.0013);
-    this.buildingRenderer.sync(this.sim.buildings.getAll(), timeTicks);
-    this.falconetRenderer.sync(this.sim.buildings.getAll());
+    if (this.buildingRenderer.sync(this.sim.buildings.getAll(), timeTicks)) {
+      this.invalidateShadows();
+    }
+    if (this.falconetRenderer.sync(this.sim.buildings.getAll())) this.invalidateShadows();
     this.updateGhost();
     this.syncUnit(events);
     this.carrierRenderer.sync(
@@ -2018,7 +2035,7 @@ export class VoxelScene {
       this.getAimPreview()
     );
     this.enemyRenderer.sync(this.sim.enemyManager.getAll(), this.sim.combatTick, this.sim.combatTickProgress);
-    this.townHallRenderer.sync(this.sim.townHall);
+    if (this.townHallRenderer.sync(this.sim.townHall)) this.invalidateShadows();
     this.cannonWarningRenderer.sync(this.sim.artillery.getPendingShots());
     this.trapRenderer.sync(
       this.sim.grid,
@@ -2061,6 +2078,14 @@ export class VoxelScene {
       if (this.unitFrom.distanceToSquared(this.unitTo) > 1) this.unitFrom.copy(this.unitTo);
     }
     this.unitMesh.position.lerpVectors(this.unitFrom, this.unitTo, this.sim.tickProgress);
+    this.unitBlob.begin();
+    this.unitBlob.add(
+      this.unitMesh.position.x,
+      this.unitMesh.position.y - UNIT_RADIUS - UNIT_BODY_HEIGHT * 0.5,
+      this.unitMesh.position.z,
+      UNIT_BLOB_RADIUS
+    );
+    this.unitBlob.commit();
   }
 
   /** Keeps pixel-ratio sharpness updated when the window moves to a display with another DPR. */
@@ -2142,6 +2167,10 @@ export class VoxelScene {
       this.audioCtx = null;
     }
     this.trapRenderer.dispose();
+    this.unitBlob.dispose();
+    this.carrierRenderer.dispose();
+    this.squadRenderer.dispose();
+    this.enemyRenderer.dispose();
     this.roadMesher.dispose();
     this.lanternRenderer.dispose();
     this.propRenderer.dispose();

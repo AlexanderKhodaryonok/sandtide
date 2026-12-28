@@ -100,7 +100,8 @@ export class TrapRenderer {
     let coin = this.coins.get(trap.cellIndex);
     if (coin === undefined) {
       coin = new THREE.Mesh(this.coinGeometry, this.armedMaterial);
-      coin.castShadow = true;
+      // Coins pulse/change state; the doubloon plate block already supplies the static shadow.
+      coin.castShadow = false;
       this.coins.set(trap.cellIndex, coin);
       this.group.add(coin);
     }

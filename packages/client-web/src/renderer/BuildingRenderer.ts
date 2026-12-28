@@ -52,8 +52,12 @@ export class BuildingRenderer {
     scene.add(this.ghostRoot);
   }
 
-  /** Puts a model on every new building, updates its stock indicators and runs animations. */
-  public sync(buildings: readonly Building[], timeTicks: number): void {
+  /**
+   * Puts a model on every new building, updates its stock indicators and runs animations.
+   * Returns true when a new model was added and the cached shadow map needs an update.
+   */
+  public sync(buildings: readonly Building[], timeTicks: number): boolean {
+    let structureChanged = false;
     for (const building of buildings) {
       const factory = MODEL_FACTORIES[building.type];
       if (factory === undefined) continue; // drawn by TownHallRenderer / FalconetRenderer
@@ -63,10 +67,12 @@ export class BuildingRenderer {
         this.placeModel(model.root, building);
         this.group.add(model.root);
         this.models.set(building.id, model);
+        structureChanged = true;
       }
       model.sync(building);
       model.animate(timeTicks, isBuildingWorking(building));
     }
+    return structureChanged;
   }
 
   /** Shows where the building would go: green when it can be built there, red when it cannot. */

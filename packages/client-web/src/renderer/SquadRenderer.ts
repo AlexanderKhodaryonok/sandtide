@@ -8,11 +8,13 @@ import {
   SquadType
 } from "@sandtide/core-sim";
 import * as THREE from "three";
+import { BlobShadowBatch } from "./BlobShadows";
 import { readWalkerPosition } from "./CarrierRenderer";
 
 // Miniature capsules on one 1×1 cell, with a small plate in front to show facing.
 const BODY_RADIUS = 0.09;
 const BODY_LENGTH = 0.18;
+const BLOB_RADIUS = 0.14;
 const GEAR_WIDTH = 0.18;
 const GEAR_HEIGHT = 0.2;
 const GEAR_DEPTH = 0.045;
@@ -57,6 +59,7 @@ interface SquadFrame {
 export class SquadRenderer {
   private readonly bodies: THREE.InstancedMesh;
   private readonly gears: THREE.InstancedMesh;
+  private readonly blobs: BlobShadowBatch;
   private readonly selectionRing: THREE.Mesh;
   private readonly aimRing: THREE.Mesh;
   private readonly aimArrow: THREE.ArrowHelper;
@@ -77,7 +80,7 @@ export class SquadRenderer {
       new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }),
       MAX_BODY_COUNT
     );
-    this.bodies.castShadow = true;
+    this.bodies.castShadow = false;
     this.bodies.frustumCulled = false;
     this.bodies.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
@@ -86,9 +89,10 @@ export class SquadRenderer {
       new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65 }),
       MAX_BODY_COUNT
     );
-    this.gears.castShadow = true;
+    this.gears.castShadow = false;
     this.gears.frustumCulled = false;
     this.gears.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.blobs = new BlobShadowBatch(scene, MAX_BODY_COUNT);
 
     const selectionGeo = new THREE.RingGeometry(RING_INNER, RING_OUTER, 40);
     selectionGeo.rotateX(-Math.PI / 2);
@@ -167,6 +171,7 @@ export class SquadRenderer {
     }
 
     let selectedAnchor: THREE.Vector3 | null = null;
+    this.blobs.begin();
     for (let squadIndex = 0; squadIndex < MAX_PLAYER_SQUADS; squadIndex++) {
       const squad = squadIndex < squads.length ? squads[squadIndex] : null;
       const anchor = squad !== null ? this.anchors.get(squad.id) ?? null : null;
@@ -181,6 +186,7 @@ export class SquadRenderer {
         this.writeUnit(squad, anchor, unit, slot);
       }
     }
+    this.blobs.commit();
 
     this.bodies.instanceMatrix.needsUpdate = true;
     this.gears.instanceMatrix.needsUpdate = true;
@@ -224,6 +230,7 @@ export class SquadRenderer {
     const forward = this.offsetForward;
     const x = anchor.x + rx * lateral + fx * forward;
     const z = anchor.z + rz * lateral + fz * forward;
+    this.blobs.add(x, anchor.y, z, BLOB_RADIUS);
 
     this.dummy.rotation.set(0, 0, 0);
     this.dummy.scale.set(1, 1, 1);
@@ -288,6 +295,10 @@ export class SquadRenderer {
     this.aimArrow.position.set(aim.x, floorY + 0.07, aim.z);
     this.aimArrow.setDirection(this.direction);
     this.aimArrow.visible = true;
+  }
+
+  public dispose(): void {
+    this.blobs.dispose();
   }
 
   private prune(squads: readonly PlayerSquad[]): void {

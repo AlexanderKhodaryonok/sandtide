@@ -119,22 +119,30 @@ export class TownHallRenderer {
         object.receiveShadow = true;
       }
     });
+    // The banner toggles visibility/colour with town hall health; it stays out of shadows.
+    this.banner.castShadow = false;
+    this.banner.receiveShadow = false;
     this.group.visible = false;
     scene.add(this.group);
   }
 
-  public sync(townHall: TownHall | null): void {
+  /** Returns true when the visible hall appeared/moved and the cached shadow map needs an update. */
+  public sync(townHall: TownHall | null): boolean {
     if (townHall === null) {
+      const changed = this.group.visible;
       this.group.visible = false;
-      return;
+      return changed;
     }
-    this.group.visible = true;
     const size = townHall.def.size;
-    this.group.position.set(
-      townHall.x + (size - 1) * 0.5,
-      townHall.y - 0.5,
-      townHall.z + (size - 1) * 0.5
-    );
+    const x = townHall.x + (size - 1) * 0.5;
+    const y = townHall.y - 0.5;
+    const z = townHall.z + (size - 1) * 0.5;
+    const changed = !this.group.visible ||
+      this.group.position.x !== x ||
+      this.group.position.y !== y ||
+      this.group.position.z !== z;
+    this.group.visible = true;
+    if (changed) this.group.position.set(x, y, z);
     this.banner.visible = townHall.isAlive;
     if (!townHall.isAlive) {
       this.bannerMaterial.color.setHex(BANNER_DEAD_COLOR);
@@ -143,5 +151,6 @@ export class TownHallRenderer {
     } else {
       this.bannerMaterial.color.setHex(BANNER_HP_COLOR);
     }
+    return changed;
   }
 }

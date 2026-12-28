@@ -435,7 +435,7 @@ export class MountainMesher {
     if (chunk.mesh === null) {
       const mesh = new THREE.Mesh(geo, this.mountainMaterial.material);
       mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.receiveShadow = false;
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
       chunk.mesh = mesh;

@@ -76,6 +76,16 @@ export function enableShadows(root: THREE.Object3D): void {
   });
 }
 
+/** Turns off shadows for animated/indicator parts so the cached shadow map stays valid. */
+export function disableShadows(root: THREE.Object3D): void {
+  root.traverse((object) => {
+    if (object instanceof THREE.Mesh) {
+      object.castShadow = false;
+      object.receiveShadow = false;
+    }
+  });
+}
+
 // Barrels: a lathe body with three iron hoops and, for rum, an orange bung on the lid.
 const BARREL_BODY_GEO = new THREE.LatheGeometry(
   [
