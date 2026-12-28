@@ -1,8 +1,10 @@
 import { Carrier, NO_RESOURCE, ResourceType, Walker } from "@sandtide/core-sim";
 import * as THREE from "three";
+import { BlobShadowBatch } from "./BlobShadows";
 
 const CARRIER_RADIUS = 0.17;
 const CARRIER_BODY_HEIGHT = 0.3;
+const BLOB_RADIUS = 0.25;
 const CARRIER_COLOR = 0xf97316;
 const CRATE_SIZE = 0.32;
 const CRATE_COLORS: Record<number, number> = {
@@ -28,6 +30,7 @@ export function readWalkerPosition(
 export class CarrierRenderer {
   private readonly bodies: THREE.InstancedMesh;
   private readonly crates: THREE.InstancedMesh;
+  private readonly blobs: BlobShadowBatch;
   private readonly position = new THREE.Vector3();
   private readonly dummy = new THREE.Object3D();
   private readonly color = new THREE.Color();
@@ -40,15 +43,16 @@ export class CarrierRenderer {
       new THREE.MeshStandardMaterial({ color: CARRIER_COLOR, roughness: 0.5 }),
       capacity
     );
-    this.bodies.castShadow = true;
+    this.bodies.castShadow = false;
     this.bodies.count = 0;
     this.crates = new THREE.InstancedMesh(
       new THREE.BoxGeometry(CRATE_SIZE, CRATE_SIZE, CRATE_SIZE),
       new THREE.MeshStandardMaterial({ color: NO_COLOR, roughness: 0.6 }),
       capacity
     );
-    this.crates.castShadow = true;
+    this.crates.castShadow = false;
     this.crates.count = 0;
+    this.blobs = new BlobShadowBatch(scene, capacity);
     scene.add(this.bodies, this.crates);
   }
 
@@ -60,12 +64,14 @@ export class CarrierRenderer {
     const count = Math.min(carriers.length, this.capacity);
     this.bodies.count = count;
     this.crates.count = count;
+    this.blobs.begin();
     for (let i = 0; i < count; i++) {
       const carrier = carriers[i];
       const wx = carrier.renderDeciX(progress) / 10;
       const wz = carrier.renderDeciZ(progress) / 10;
       const ground = heightAt(wx, wz);
       const y = Number.isFinite(ground) ? ground : 0;
+      this.blobs.add(wx, y, wz, BLOB_RADIUS);
       this.position.set(wx, y + CARRIER_RADIUS + CARRIER_BODY_HEIGHT * 0.5, wz);
       this.dummy.position.copy(this.position);
       this.dummy.scale.set(1, 1, 1);
@@ -82,8 +88,13 @@ export class CarrierRenderer {
       this.dummy.updateMatrix();
       this.crates.setMatrixAt(i, this.dummy.matrix);
     }
+    this.blobs.commit();
     this.bodies.instanceMatrix.needsUpdate = true;
     this.crates.instanceMatrix.needsUpdate = true;
     if (this.crates.instanceColor !== null) this.crates.instanceColor.needsUpdate = true;
+  }
+
+  public dispose(): void {
+    this.blobs.dispose();
   }
 }

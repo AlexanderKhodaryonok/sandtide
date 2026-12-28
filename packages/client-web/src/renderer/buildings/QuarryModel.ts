@@ -12,6 +12,7 @@ import {
   TUNNEL_DARK,
   WOOD_DARK,
   WOOD_PALE,
+  disableShadows,
   enableShadows,
   makeBarrel,
   part
@@ -105,6 +106,9 @@ class QuarryModel implements BuildingModel {
     this.root.add(this.balls.root);
 
     enableShadows(this.root);
+    // Stock indicators appear and disappear as buffers change; keep them out of shadows.
+    for (const barrel of this.barrels) disableShadows(barrel);
+    disableShadows(this.balls.root);
   }
 
   private addMinecart(): void {

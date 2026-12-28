@@ -25,8 +25,9 @@ export class LanternRenderer {
     this.scene.add(this.group);
   }
 
-  public sync(roads: RoadGraph, heightAt: RoadHeightSampler, terrainVersion: number): void {
-    if (roads.version === this.lastVersion && terrainVersion === this.lastTerrainVersion) return;
+  /** Returns true when lanterns were rebuilt and the cached shadow map needs an update. */
+  public sync(roads: RoadGraph, heightAt: RoadHeightSampler, terrainVersion: number): boolean {
+    if (roads.version === this.lastVersion && terrainVersion === this.lastTerrainVersion) return false;
     this.lastVersion = roads.version;
     this.lastTerrainVersion = terrainVersion;
     this.group.clear();
@@ -52,6 +53,7 @@ export class LanternRenderer {
       head.rotation.y = Math.PI * 0.25;
       this.group.add(post, head);
     }
+    return true;
   }
 
   public dispose(): void {

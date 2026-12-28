@@ -7,11 +7,13 @@ import {
   SIEGE_CONFIG
 } from "@sandtide/core-sim";
 import * as THREE from "three";
+import { BlobShadowBatch } from "./BlobShadows";
 import { readWalkerPosition } from "./CarrierRenderer";
 
 // Hostile mini-capsules, red for musketeers and orange for bombers.
 const BODY_RADIUS = 0.09;
 const BODY_LENGTH = 0.18;
+const BLOB_RADIUS = 0.14;
 const HAT_SIZE = 0.17;
 const HAT_HEIGHT = 0.07;
 const BODY_COLORS: readonly number[] = [0xdc2626, 0xea580c];
@@ -46,6 +48,7 @@ interface SquadFrame {
 export class EnemyRenderer {
   private readonly bodies: THREE.InstancedMesh;
   private readonly hats: THREE.InstancedMesh;
+  private readonly blobs: BlobShadowBatch;
   private readonly frames = new Map<number, SquadFrame>();
   private readonly anchors = new Map<number, THREE.Vector3>();
   private readonly dummy = new THREE.Object3D();
@@ -58,7 +61,7 @@ export class EnemyRenderer {
       new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 }),
       MAX_BODY_COUNT
     );
-    this.bodies.castShadow = true;
+    this.bodies.castShadow = false;
     this.bodies.frustumCulled = false;
     this.bodies.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
@@ -67,9 +70,10 @@ export class EnemyRenderer {
       new THREE.MeshStandardMaterial({ color: HAT_COLOR, roughness: 0.7 }),
       MAX_BODY_COUNT
     );
-    this.hats.castShadow = true;
+    this.hats.castShadow = false;
     this.hats.frustumCulled = false;
     this.hats.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.blobs = new BlobShadowBatch(scene, MAX_BODY_COUNT);
 
     scene.add(this.bodies, this.hats);
     for (let slot = 0; slot < MAX_BODY_COUNT; slot++) this.hideSlot(slot);
@@ -103,6 +107,7 @@ export class EnemyRenderer {
       anchor.lerpVectors(frame.from, frame.to, t);
     }
 
+    this.blobs.begin();
     for (let squadIndex = 0; squadIndex < MAX_ENEMY_SQUADS; squadIndex++) {
       const squad = squadIndex < squads.length ? squads[squadIndex] : null;
       const anchor = squad !== null ? this.anchors.get(squad.id) ?? null : null;
@@ -118,6 +123,7 @@ export class EnemyRenderer {
         this.writeUnit(squad, anchor, unit, slot);
       }
     }
+    this.blobs.commit();
 
     this.bodies.instanceMatrix.needsUpdate = true;
     this.hats.instanceMatrix.needsUpdate = true;
@@ -135,6 +141,7 @@ export class EnemyRenderer {
     const rz = fx;
     const x = anchor.x + rx * lateral + fx * forward;
     const z = anchor.z + rz * lateral + fz * forward;
+    this.blobs.add(x, anchor.y, z, BLOB_RADIUS);
 
     this.dummy.rotation.set(0, 0, 0);
     this.dummy.scale.set(1, 1, 1);
@@ -155,6 +162,10 @@ export class EnemyRenderer {
     this.dummy.updateMatrix();
     this.bodies.setMatrixAt(slot, this.dummy.matrix);
     this.hats.setMatrixAt(slot, this.dummy.matrix);
+  }
+
+  public dispose(): void {
+    this.blobs.dispose();
   }
 
   private prune(squads: readonly EnemySquad[]): void {

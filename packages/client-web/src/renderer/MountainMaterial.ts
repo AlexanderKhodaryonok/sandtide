@@ -1,169 +1,184 @@
 import * as THREE from "three";
+import {
+  MOUNTAIN_DETAIL_WORLD_SIZE,
+  createMountainDetailTexture
+} from "./MountainDetailTexture";
+import { MOUNTAIN_STEP, type MountainHeightField } from "./MountainHeightField";
+import {
+  MOUNTAIN_GRASS_COLOR,
+  MOUNTAIN_SAND_COLOR,
+  MOUNTAIN_SNOW_COLOR
+} from "./MountainPalette";
+import type { MountainSurfacing } from "./MountainSurfacing";
 
-const SNOW_HEIGHT_FLOOR = 5.2;
-const SNOW_CAP_DEPTH = 4.5;
-const SNOW_LINE_HALF_RANGE = 1.8;
-const LOWLAND_TOP_MIN = 2.4;
-const LOWLAND_TOP_MAX = 15.0;
-const LOWLAND_TOP_RATIO = 0.5;
-const LOWLAND_FADE = 4.0;
-
-/** Lower grassy belt of a massif; higher gentle shelves stay granite. */
-export function mountainLowlandTop(maxHeight: number): number {
-  return Math.min(
-    LOWLAND_TOP_MAX,
-    Math.max(LOWLAND_TOP_MIN, maxHeight * LOWLAND_TOP_RATIO)
+function createFieldDataTexture(
+  data: Uint8Array, width: number, height: number
+): THREE.DataTexture {
+  const texture = new THREE.DataTexture(
+    data, width, height, THREE.RGBAFormat, THREE.UnsignedByteType
   );
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.colorSpace = THREE.NoColorSpace;
+  texture.needsUpdate = true;
+  return texture;
 }
 
-/** Above this height the mountain is rock or snow, so tall trees no longer fit. */
-export function mountainGreeneryCeiling(maxHeight: number): number {
-  return mountainLowlandTop(maxHeight) + LOWLAND_FADE;
+/**
+ * Full-field normals are stored without mipmaps so shading detail does not
+ * disappear with distance or render LOD.
+ */
+function createFieldNormalTexture(
+  data: Uint16Array, width: number, height: number
+): THREE.DataTexture {
+  const texture = new THREE.DataTexture(
+    data, width, height, THREE.RGBAFormat, THREE.HalfFloatType
+  );
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.colorSpace = THREE.NoColorSpace;
+  texture.needsUpdate = true;
+  return texture;
 }
-
-const COLOR_GRASS = 0x689646;
-const COLOR_SAND = 0xd8c398;
-const COLOR_ROCK_LIGHT = 0x7c7365;
-const COLOR_ROCK_DARK = 0x585046;
-const COLOR_SNOW = 0xf2f5f8;
 
 const VERTEX_PARS = /* glsl */ `
-attribute float aGround;
-attribute float aRock;
-attribute float aOre;
-attribute float aCavity;
+attribute float aGrain;
+attribute float aWall;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
-varying float vGround;
-varying float vRockBase;
-varying float vOre;
-varying float vCavity;
+varying float vGrain;
+varying float vWall;
 `;
 
 const VERTEX_BODY = /* glsl */ `
   vWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
   vWorldNormal = normalize((modelMatrix * vec4(normal, 0.0)).xyz);
-  vGround = aGround;
-  vRockBase = aRock;
-  vOre = aOre;
-  vCavity = aCavity;
+  vGrain = aGrain;
+  vWall = aWall;
 `;
 
 const FRAGMENT_PARS = /* glsl */ `
 uniform vec3 uGrassColor;
 uniform vec3 uSandColor;
-uniform vec3 uRockLightColor;
-uniform vec3 uRockDarkColor;
 uniform vec3 uSnowColor;
-uniform float uSnowLine;
-uniform float uLowlandTop;
+uniform sampler2D uMountainAlbedo;
+uniform sampler2D uMountainMasks;
+uniform sampler2D uMountainNormals;
+uniform sampler2D uMountainDetail;
+uniform vec2 uFieldOrigin;
+uniform vec2 uFieldSize;
+uniform float uFieldStep;
+uniform float uDetailScale;
+uniform float uDetailNormalStrength;
+uniform float uLodKeep;
+uniform float uLodInvert;
 
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
-varying float vGround;
-varying float vRockBase;
-varying float vOre;
-varying float vCavity;
+varying float vGrain;
+varying float vWall;
 
-float gMountainBump;
-float gMountainBumpScale;
+vec3 gMountainNormal;
 float gMountainRoughness;
 
-float mountainHash31(vec3 p) {
-  p = fract(p * 0.1031);
-  p += dot(p, p.yzx + 33.33);
-  return fract((p.x + p.y) * p.z);
+vec2 mountainFieldUv(vec2 worldXZ) {
+  return ((worldXZ - uFieldOrigin) / uFieldStep + 0.5) / uFieldSize;
 }
 
-float mountainNoise3(vec3 p) {
-  vec3 i = floor(p);
-  vec3 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  float n000 = mountainHash31(i);
-  float n100 = mountainHash31(i + vec3(1.0, 0.0, 0.0));
-  float n010 = mountainHash31(i + vec3(0.0, 1.0, 0.0));
-  float n110 = mountainHash31(i + vec3(1.0, 1.0, 0.0));
-  float n001 = mountainHash31(i + vec3(0.0, 0.0, 1.0));
-  float n101 = mountainHash31(i + vec3(1.0, 0.0, 1.0));
-  float n011 = mountainHash31(i + vec3(0.0, 1.0, 1.0));
-  float n111 = mountainHash31(i + vec3(1.0, 1.0, 1.0));
-  float nx00 = mix(n000, n100, f.x);
-  float nx10 = mix(n010, n110, f.x);
-  float nx01 = mix(n001, n101, f.x);
-  float nx11 = mix(n011, n111, f.x);
-  return mix(mix(nx00, nx10, f.y), mix(nx01, nx11, f.y), f.z);
+vec3 mountainBaseNormal() {
+  if (vWall > 0.5) return normalize(vWorldNormal);
+  vec3 sampled = texture2D(uMountainNormals, mountainFieldUv(vWorldPos.xz)).xyz;
+  return normalize(sampled);
+}
+
+float mountainBayer2(vec2 a) {
+  a = floor(a);
+  return fract(a.x / 2.0 + a.y * a.y * 0.75);
+}
+
+float mountainBayer4(vec2 a) {
+  return mountainBayer2(0.5 * a) * 0.25 + mountainBayer2(a);
 }
 `;
 
 const FRAGMENT_COLOR = /* glsl */ `
 {
   float footprint = max(length(dFdx(vWorldPos)), length(dFdy(vWorldPos)));
-  float detail = 1.0 - smoothstep(0.28, 1.25, footprint);
-  vec3 fp = vWorldPos;
+  float detailFade = 1.0 - smoothstep(0.28, 1.25, footprint);
 
-  float nLow = mountainNoise3(fp * 0.55 + vec3(3.1, 7.7, 1.3));
-  float nMid = mountainNoise3(fp * 1.55 + vec3(9.2, 2.4, 6.8));
-  float nFine = mountainNoise3(fp * 4.4 + vec3(4.6, 8.9, 2.7));
-  float grain = nLow * 0.52 + nMid * 0.30 + nFine * 0.18 * detail;
+  float groundMask = 0.0;
+  float lowlandMask = 0.0;
+  float snowMask = 0.0;
+  float cavityMask = 0.0;
+  vec3 granite = vColor;
+  float broadGrain = clamp(vGrain, 0.0, 1.0);
+  if (vWall < 0.5) {
+    vec2 fieldUv = mountainFieldUv(vWorldPos.xz);
+    vec4 fieldMasks = texture2D(uMountainMasks, fieldUv);
+    groundMask = fieldMasks.r;
+    lowlandMask = fieldMasks.g;
+    snowMask = fieldMasks.b;
+    cavityMask = fieldMasks.a;
+    vec4 fieldAlbedo = texture2D(uMountainAlbedo, fieldUv);
+    granite = fieldAlbedo.rgb;
+    broadGrain = clamp(fieldAlbedo.a, 0.0, 1.0);
+  }
 
-  float ridgeLo = 1.0 - abs(2.0 * mountainNoise3(fp * 1.75 + vec3(12.4, 1.7, 9.2)) - 1.0);
-  float ridgeHi = 1.0 - abs(2.0 * mountainNoise3(fp * 4.4 + vec3(4.3, 12.8, 6.1)) - 1.0);
-  float crack = pow(clamp(max(ridgeLo, ridgeHi * 0.86), 0.0, 1.0), 9.0);
-  float strata = 0.5 + 0.5 * sin(fp.y * 1.15 + (nLow - 0.5) * 4.6 + (nMid - 0.5) * 1.57);
+  vec3 baseNormal = mountainBaseNormal();
+  float detailAmount =
+    detailFade * (1.0 - snowMask) * (1.0 - lowlandMask * 0.82);
+  float detailShade = 1.0;
+  vec3 worldNormal = baseNormal;
+  if (detailAmount > 0.002) {
+    vec3 weights = pow(abs(baseNormal), vec3(4.0));
+    weights /= max(weights.x + weights.y + weights.z, 1e-4);
+    vec2 uvX = vWorldPos.zy * uDetailScale;
+    vec2 uvY = vWorldPos.xz * uDetailScale;
+    vec2 uvZ = vWorldPos.xy * uDetailScale;
+    vec4 sX = texture2D(uMountainDetail, uvX);
+    vec4 sY = texture2D(uMountainDetail, uvY);
+    vec4 sZ = texture2D(uMountainDetail, uvZ);
+    vec3 nX = sX.rgb * 2.0 - 1.0;
+    vec3 nY = sY.rgb * 2.0 - 1.0;
+    vec3 nZ = sZ.rgb * 2.0 - 1.0;
+    vec3 perturb =
+      weights.x * vec3(0.0, nX.y, nX.x) +
+      weights.y * vec3(nY.x, 0.0, nY.y) +
+      weights.z * vec3(nZ.x, nZ.y, 0.0);
+    worldNormal = normalize(
+      baseNormal + perturb * (uDetailNormalStrength * detailAmount)
+    );
+    float sampledShade = sX.a * weights.x + sY.a * weights.y + sZ.a * weights.z;
+    detailShade = mix(1.0, sampledShade, detailFade);
+  }
+  gMountainNormal = worldNormal;
 
-  vec3 geomN = normalize(vWorldNormal);
-  float flatMask = smoothstep(
-    0.728,
-    0.822,
-    geomN.y + (nLow - 0.5) * 0.10 + (nMid - 0.5) * 0.05
-  );
-  // Grass and sand climb only the foot of the massif; higher flat shelves stay granite.
-  float lowlandHeight = 1.0 - smoothstep(
-    uLowlandTop - 0.6,
-    uLowlandTop + ${LOWLAND_FADE.toFixed(2)},
-    fp.y + (nLow - 0.5) * 0.8
-  );
-  float lowlandMask = flatMask * lowlandHeight * (1.0 - clamp(vRockBase, 0.0, 1.0) * 0.32);
+  vec3 meadow = uGrassColor * mix(0.80, 1.10, broadGrain);
+  vec3 sand = uSandColor * mix(0.88, 1.08, broadGrain);
+  vec3 lowland = mix(meadow, sand, clamp(groundMask, 0.0, 1.0));
+  granite *= detailShade;
 
-  float snowNoise = nLow * 0.62 + nMid * 0.38;
-  float snowEdge =
-    uSnowLine +
-    (snowNoise - 0.5) * ${SNOW_LINE_HALF_RANGE.toFixed(2)} +
-    (nFine - 0.5) * 0.22 * detail;
-  float snowMask = smoothstep(snowEdge - 0.2, snowEdge + 0.75, fp.y);
-
-  vec3 meadow = uGrassColor * mix(0.80, 1.10, grain);
-  meadow += vec3(0.025, 0.045, 0.008) * (nFine - 0.5) * detail;
-  vec3 sand = uSandColor * mix(0.88, 1.08, grain);
-  vec3 lowland = mix(meadow, sand, clamp(vGround, 0.0, 1.0));
-
-  float rockTone = clamp(
-    0.18 + strata * 0.34 + grain * 0.48 - vCavity * 0.42,
-    0.0,
-    1.0
-  );
-  vec3 granite = mix(uRockDarkColor, uRockLightColor, rockTone);
-  granite *= 1.0 - crack * 0.25;
-  granite *= 1.0 - clamp(vOre, 0.0, 1.0) * 0.58;
-
-  vec3 surfaceColor = mix(granite, lowland, lowlandMask);
   float snowTone = clamp(
-    0.55 + geomN.y * 0.34 + grain * 0.16 - vCavity * 0.28,
+    0.55 + baseNormal.y * 0.34 + broadGrain * 0.16 - cavityMask * 0.28,
     0.0,
     1.0
   );
   vec3 snowColor = uSnowColor * mix(0.84, 1.0, snowTone);
+  vec3 surfaceColor = mix(granite, lowland, clamp(lowlandMask, 0.0, 1.0));
   diffuseColor.rgb = mix(surfaceColor, snowColor, snowMask);
 
-  gMountainBump =
-    nLow * 0.55 + nMid * 0.31 + nFine * 0.22 * detail - crack * 0.22;
-  gMountainBumpScale = mix(1.1, 0.16, max(lowlandMask, snowMask));
-  float rough = clamp(
-    0.92 + (nLow - 0.5) * 0.10 + (nFine - 0.5) * 0.08 * detail - crack * 0.10,
+  float roughness = clamp(
+    0.92 + (broadGrain - 0.5) * 0.10 + (detailShade - 1.0) * 0.12,
     0.74,
     1.0
   );
-  gMountainRoughness = mix(rough, 0.82, snowMask);
+  gMountainRoughness = mix(roughness, 0.82, snowMask);
 }
 `;
 
@@ -172,76 +187,164 @@ const FRAGMENT_ROUGHNESS = /* glsl */ `
 `;
 
 const FRAGMENT_NORMAL = /* glsl */ `
-{
-  vec3 n = normalize(vWorldNormal);
-  vec3 dpdx = dFdx(vWorldPos);
-  vec3 dpdy = dFdy(vWorldPos);
-  float dhdx = dFdx(gMountainBump);
-  float dhdy = dFdy(gMountainBump);
-  vec3 r1 = cross(dpdy, n);
-  vec3 r2 = cross(n, dpdx);
-  float det = dot(dpdx, r1);
-  vec3 bumped = n;
-  if (abs(det) > 1e-10) {
-    vec3 grad = sign(det) * (dhdx * r1 + dhdy * r2);
-    bumped = normalize(abs(det) * n - gMountainBumpScale * grad);
-    if (dot(bumped, n) < 0.2) bumped = normalize(mix(n, bumped, 0.5));
-  }
-  normal = normalize((viewMatrix * vec4(bumped, 0.0)).xyz);
+  normal = normalize((viewMatrix * vec4(normalize(gMountainNormal), 0.0)).xyz);
+`;
+
+const FRAGMENT_DITHER = /* glsl */ `
+if (uLodKeep <= 0.0001) {
+  discard;
+} else if (uLodKeep < 0.999) {
+  float dither = mountainBayer4(gl_FragCoord.xy);
+  dither = mix(dither, 1.0 - dither, uLodInvert);
+  if (dither > uLodKeep) discard;
 }
 `;
+
+function applyMountainShader(
+  material: THREE.MeshStandardMaterial,
+  uniforms: Record<string, THREE.IUniform>
+): void {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", `#include <common>\n${VERTEX_PARS}`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\n${VERTEX_BODY}`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", `#include <common>\n${FRAGMENT_PARS}`)
+      .replace("#include <color_fragment>", `#include <color_fragment>\n${FRAGMENT_COLOR}`)
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `#include <roughnessmap_fragment>\n${FRAGMENT_ROUGHNESS}`
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>\n${FRAGMENT_NORMAL}`
+      )
+      .replace(
+        "#include <dithering_fragment>",
+        `#include <dithering_fragment>\n${FRAGMENT_DITHER}`
+      );
+  };
+  material.customProgramCacheKey = () => "mountain-granite-v5";
+}
 
 /** Granite material for the smoothed mountain mesh and its vertical skirt. */
 export class MountainMaterial {
   public readonly material: THREE.MeshStandardMaterial;
   private readonly uniforms: Record<string, THREE.IUniform>;
+  private readonly detailTexture: THREE.DataTexture;
+  private albedoTexture: THREE.DataTexture;
+  private masksTexture: THREE.DataTexture;
+  private normalsTexture: THREE.DataTexture;
+  private textureCols = 1;
+  private textureRows = 1;
+  private hasFieldData = false;
 
   constructor() {
+    this.detailTexture = createMountainDetailTexture();
+    const emptyAlbedo = new Uint8Array([0, 0, 0, 0]);
+    const emptyMasks = new Uint8Array([0, 0, 0, 0]);
+    const emptyNormals = new Uint16Array([
+      THREE.DataUtils.toHalfFloat(0),
+      THREE.DataUtils.toHalfFloat(0),
+      THREE.DataUtils.toHalfFloat(1),
+      THREE.DataUtils.toHalfFloat(0)
+    ]);
+    this.albedoTexture = createFieldDataTexture(emptyAlbedo, 1, 1);
+    this.masksTexture = createFieldDataTexture(emptyMasks, 1, 1);
+    this.normalsTexture = createFieldNormalTexture(emptyNormals, 1, 1);
     this.uniforms = {
-      uGrassColor: { value: new THREE.Color(COLOR_GRASS) },
-      uSandColor: { value: new THREE.Color(COLOR_SAND) },
-      uRockLightColor: { value: new THREE.Color(COLOR_ROCK_LIGHT) },
-      uRockDarkColor: { value: new THREE.Color(COLOR_ROCK_DARK) },
-      uSnowColor: { value: new THREE.Color(COLOR_SNOW) },
-      uSnowLine: { value: SNOW_HEIGHT_FLOOR },
-      uLowlandTop: { value: LOWLAND_TOP_MIN }
+      uGrassColor: { value: MOUNTAIN_GRASS_COLOR },
+      uSandColor: { value: MOUNTAIN_SAND_COLOR },
+      uSnowColor: { value: MOUNTAIN_SNOW_COLOR },
+      uMountainAlbedo: { value: this.albedoTexture },
+      uMountainMasks: { value: this.masksTexture },
+      uMountainNormals: { value: this.normalsTexture },
+      uMountainDetail: { value: this.detailTexture },
+      uFieldOrigin: { value: new THREE.Vector2(0, 0) },
+      uFieldSize: { value: new THREE.Vector2(1, 1) },
+      uFieldStep: { value: MOUNTAIN_STEP },
+      uDetailScale: { value: 1 / MOUNTAIN_DETAIL_WORLD_SIZE },
+      uDetailNormalStrength: { value: 0.65 },
+      uLodKeep: { value: 1 },
+      uLodInvert: { value: 0 }
     };
-    this.material = new THREE.MeshStandardMaterial({
+    this.material = this.createStandardMaterial();
+    applyMountainShader(this.material, this.uniforms);
+  }
+
+  private createStandardMaterial(): THREE.MeshStandardMaterial {
+    return new THREE.MeshStandardMaterial({
       color: 0xffffff,
+      vertexColors: true,
       flatShading: false,
       roughness: 0.92,
       metalness: 0.0
     });
-    this.material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, this.uniforms);
-      shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", `#include <common>\n${VERTEX_PARS}`)
-        .replace("#include <begin_vertex>", `#include <begin_vertex>\n${VERTEX_BODY}`);
-      shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>\n${FRAGMENT_PARS}`)
-        .replace("#include <color_fragment>", `#include <color_fragment>\n${FRAGMENT_COLOR}`)
-        .replace(
-          "#include <roughnessmap_fragment>",
-          `#include <roughnessmap_fragment>\n${FRAGMENT_ROUGHNESS}`
-        )
-        .replace(
-          "#include <normal_fragment_maps>",
-          `#include <normal_fragment_maps>\n${FRAGMENT_NORMAL}`
-        );
-    };
-    this.material.customProgramCacheKey = () => "mountain-granite-v2";
   }
 
-  /** The 5.2 floor is kept, but the real snow line follows the summit height. */
-  public setSnowLine(maxHeight: number): void {
-    this.uniforms.uSnowLine.value = Math.max(
-      SNOW_HEIGHT_FLOOR,
-      maxHeight - SNOW_CAP_DEPTH
-    );
-    this.uniforms.uLowlandTop.value = mountainLowlandTop(maxHeight);
+  /**
+   * Material clone sharing the field/detail uniforms but with its own
+   * uLodKeep/uLodInvert. Fade clones never dispose the shared textures.
+   */
+  public createLodFadeMaterial(invertDither: boolean): {
+    material: THREE.MeshStandardMaterial;
+    keepUniform: THREE.IUniform;
+  } {
+    const keepUniform: THREE.IUniform = { value: 1 };
+    const uniforms: Record<string, THREE.IUniform> = {
+      ...this.uniforms,
+      uLodKeep: keepUniform,
+      uLodInvert: { value: invertDither ? 1 : 0 }
+    };
+    const material = this.createStandardMaterial();
+    applyMountainShader(material, uniforms);
+    return { material, keepUniform };
+  }
+
+  /** Rebinds the GPU field textures to the refreshed surface buffers. */
+  public setFieldData(field: MountainHeightField, surface: MountainSurfacing): void {
+    const cols = field.cols;
+    const rows = field.rows;
+    this.uniforms.uFieldOrigin.value.set(field.originX, field.originZ);
+    this.uniforms.uFieldSize.value.set(cols, rows);
+    this.uniforms.uFieldStep.value = MOUNTAIN_STEP;
+    const resized =
+      !this.hasFieldData || cols !== this.textureCols || rows !== this.textureRows;
+    this.textureCols = cols;
+    this.textureRows = rows;
+    if (resized) {
+      this.albedoTexture.dispose();
+      this.masksTexture.dispose();
+      this.normalsTexture.dispose();
+      this.albedoTexture = createFieldDataTexture(surface.albedo, cols, rows);
+      this.masksTexture = createFieldDataTexture(surface.masks, cols, rows);
+      this.normalsTexture = createFieldNormalTexture(surface.normals, cols, rows);
+      this.uniforms.uMountainAlbedo.value = this.albedoTexture;
+      this.uniforms.uMountainMasks.value = this.masksTexture;
+      this.uniforms.uMountainNormals.value = this.normalsTexture;
+      this.hasFieldData = true;
+    } else {
+      // Same backing arrays unless the surface was resized, handled above.
+      this.albedoTexture.needsUpdate = true;
+      this.masksTexture.needsUpdate = true;
+      this.normalsTexture.needsUpdate = true;
+    }
+  }
+
+  /** Marks the already-bound full-field buffers for re-upload after a local edit. */
+  public updateFieldData(): void {
+    if (!this.hasFieldData) return;
+    this.albedoTexture.needsUpdate = true;
+    this.masksTexture.needsUpdate = true;
+    this.normalsTexture.needsUpdate = true;
   }
 
   public dispose(): void {
     this.material.dispose();
+    this.albedoTexture.dispose();
+    this.masksTexture.dispose();
+    this.normalsTexture.dispose();
+    this.detailTexture.dispose();
   }
 }

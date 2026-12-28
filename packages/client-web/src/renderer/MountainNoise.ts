@@ -114,6 +114,48 @@ export function valueNoise2D(x: number, z: number, seed: number): number {
   return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
 }
 
+function fract(value: number): number {
+  return value - Math.floor(value);
+}
+
+/** CPU twin of the old mountain fragment hash; keeps baked colours close to the shader. */
+export function hash3D(x: number, y: number, z: number): number {
+  let px = fract(x * 0.1031);
+  let py = fract(y * 0.1031);
+  let pz = fract(z * 0.1031);
+  const dot = px * (py + 33.33) + py * (pz + 33.33) + pz * (px + 33.33);
+  px += dot;
+  py += dot;
+  pz += dot;
+  return fract((px + py) * pz);
+}
+
+/** Value noise on an integer lattice, roughly [0, 1]. */
+export function valueNoise3D(x: number, y: number, z: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fy = y - iy;
+  const fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const uz = fz * fz * (3 - 2 * fz);
+  const n000 = hash3D(ix, iy, iz);
+  const n100 = hash3D(ix + 1, iy, iz);
+  const n010 = hash3D(ix, iy + 1, iz);
+  const n110 = hash3D(ix + 1, iy + 1, iz);
+  const n001 = hash3D(ix, iy, iz + 1);
+  const n101 = hash3D(ix + 1, iy, iz + 1);
+  const n011 = hash3D(ix, iy + 1, iz + 1);
+  const n111 = hash3D(ix + 1, iy + 1, iz + 1);
+  const nx00 = n000 + (n100 - n000) * ux;
+  const nx10 = n010 + (n110 - n010) * ux;
+  const nx01 = n001 + (n101 - n001) * ux;
+  const nx11 = n011 + (n111 - n011) * ux;
+  return (nx00 + (nx10 - nx00) * uy) * (1 - uz) + (nx01 + (nx11 - nx01) * uy) * uz;
+}
+
 /**
  * Weighted ridged multifractal: each octave folds simplex noise at zero crossings
  * (the ridges), sharpens it, and lets strong ridges carry more fine detail into

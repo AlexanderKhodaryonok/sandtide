@@ -12,6 +12,7 @@ import {
   STONE,
   STONE_DARK,
   WOOD_DARK,
+  disableShadows,
   enableShadows,
   makeBarrel,
   part,
@@ -110,6 +111,9 @@ class DistilleryModel implements BuildingModel {
     }
 
     enableShadows(this.root);
+    // Stock indicators appear and disappear as buffers change; keep them out of shadows.
+    disableShadows(this.planks.root);
+    for (const barrel of this.barrels) disableShadows(barrel);
 
     // Smoke puffs are hidden until a batch is running; they never cast shadows.
     for (let i = 0; i < PUFFS; i++) {

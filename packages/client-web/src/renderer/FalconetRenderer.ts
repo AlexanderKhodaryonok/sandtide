@@ -60,7 +60,9 @@ export class FalconetRenderer {
     scene.add(this.group);
   }
 
-  public sync(buildings: readonly Building[]): void {
+  /** Returns true when a new tower was added and the cached shadow map needs an update. */
+  public sync(buildings: readonly Building[]): boolean {
+    let structureChanged = false;
     for (let i = 0; i < buildings.length; i++) {
       const building = buildings[i];
       if (building.type !== BuildingType.FalconetTurret) continue;
@@ -69,12 +71,14 @@ export class FalconetRenderer {
       if (view === undefined) {
         view = this.add(building);
         this.views.set(building.id, view);
+        structureChanged = true;
       }
       const charge = Math.round(building.getInputFill() * building.def.inputStorage);
       for (let ball = 0; ball < view.balls.length; ball++) {
         view.balls[ball].visible = ball < charge;
       }
     }
+    return structureChanged;
   }
 
   private add(building: Building): FalconetView {
@@ -153,6 +157,11 @@ export class FalconetRenderer {
         object.receiveShadow = true;
       }
     });
+    // Charge pips toggle with every shot/resupply; keep them out of the cached shadow map.
+    for (const ball of balls) {
+      ball.castShadow = false;
+      ball.receiveShadow = false;
+    }
     this.group.add(root);
     return { balls };
   }

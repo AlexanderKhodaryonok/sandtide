@@ -12,6 +12,7 @@ import {
   WOOD,
   WOOD_DARK,
   WOOD_PALE,
+  disableShadows,
   enableShadows,
   makeGableRoof,
   part,
@@ -100,6 +101,9 @@ class SawmillModel implements BuildingModel {
     this.root.add(this.planks.root);
 
     enableShadows(this.root);
+    // The spinning blade and the output indicator do not update the cached shadow map.
+    disableShadows(this.blade);
+    disableShadows(this.planks.root);
   }
 
   private buildBlade(): void {

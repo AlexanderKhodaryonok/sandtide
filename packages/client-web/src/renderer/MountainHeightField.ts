@@ -22,6 +22,10 @@ const CLIFF_DETAIL_MASK_RADIUS = 4.5;
 const FOOTPRINT_EDGE_FADE = 16.0;
 const PEAK_RADIUS_FACTOR = 1.75;
 const PEAK_WEIGHT_MIN = 0.55;
+// Overlapping visual cliff components are crossfaded over several coarse cells so
+// their meeting line does not become a vertical step in the height field.
+const COMPONENT_BLEND_RADIUS_CELLS = 3;
+const COMPONENT_BLEND_PASSES = 2;
 
 const RIDGE_AMPLITUDE = 5.4;
 const RIDGE_OCTAVES = 4;
@@ -145,6 +149,97 @@ function chamferDistance(
 export interface MountainSample {
   height: number;
   normalY: number;
+}
+
+/**
+ * Smooth normal at a full-resolution field node, accumulated from every incident
+ * full-resolution triangle of active cells (same diagonal split as the mesh and
+ * sampleSurface). Coarse LOD vertices reuse it so their shading matches LOD 4.
+ */
+export function writeFieldNormal(
+  field: MountainHeightField,
+  ix: number,
+  iz: number,
+  out: Float32Array,
+  offset: number
+): void {
+  const S = MOUNTAIN_SAMPLES_PER_CELL;
+  const cols = field.cols;
+  const heights = field.heights;
+  const cellsX = field.cellsX;
+  const cellsZ = field.cellsZ;
+  const active = field.cellActive;
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+  const cxFloor = Math.floor(ix / S);
+  const czFloor = Math.floor(iz / S);
+  const cx0 = Math.max(0, ix % S === 0 ? cxFloor - 1 : cxFloor);
+  const cx1 = Math.min(cellsX - 1, cxFloor);
+  const cz0 = Math.max(0, iz % S === 0 ? czFloor - 1 : czFloor);
+  const cz1 = Math.min(cellsZ - 1, czFloor);
+  for (let lcz = cz0; lcz <= cz1; lcz++) {
+    const lz = iz - lcz * S;
+    const qz0 = lz > 0 ? lz - 1 : 0;
+    const qz1 = lz < S ? lz : S - 1;
+    for (let lcx = cx0; lcx <= cx1; lcx++) {
+      if (active[lcz * cellsX + lcx] === 0) continue;
+      const lx = ix - lcx * S;
+      const qx0 = lx > 0 ? lx - 1 : 0;
+      const qx1 = lx < S ? lx : S - 1;
+      for (let qz = qz0; qz <= qz1; qz++) {
+        const az = lcz * S + qz;
+        const rowA = az * cols;
+        const rowD = rowA + cols;
+        const onTop = iz === az;
+        for (let qx = qx0; qx <= qx1; qx++) {
+          const ax = lcx * S + qx;
+          const dx = ax + 1;
+          const yA = heights[rowA + ax];
+          const yB = heights[rowA + dx];
+          const yC = heights[rowD + dx];
+          const yD = heights[rowD + ax];
+          // Face normals of triangles T1=(A,C,B) and T2=(A,D,C), divided by MOUNTAIN_STEP.
+          const t1x = yA - yB;
+          const t1y = MOUNTAIN_STEP;
+          const t1z = yB - yC;
+          const t2x = yD - yC;
+          const t2y = MOUNTAIN_STEP;
+          const t2z = yA - yD;
+          const onLeft = ix === ax;
+          if (onTop) {
+            if (onLeft) {
+              nx += t1x + t2x;
+              ny += t1y + t2y;
+              nz += t1z + t2z;
+            } else {
+              nx += t1x;
+              ny += t1y;
+              nz += t1z;
+            }
+          } else if (onLeft) {
+            nx += t2x;
+            ny += t2y;
+            nz += t2z;
+          } else {
+            nx += t1x + t2x;
+            ny += t1y + t2y;
+            nz += t1z + t2z;
+          }
+        }
+      }
+    }
+  }
+  const len = Math.hypot(nx, ny, nz);
+  if (len > 1e-12) {
+    out[offset] = nx / len;
+    out[offset + 1] = ny / len;
+    out[offset + 2] = nz / len;
+  } else {
+    out[offset] = 0;
+    out[offset + 1] = 1;
+    out[offset + 2] = 0;
+  }
 }
 
 /**
@@ -403,6 +498,39 @@ export class MountainHeightField {
       }
     }
 
+    // Fill enclosed inactive pockets inside the rendered footprint: otherwise the
+    // mountain mesh gets an internal hole ringed by skirt walls.
+    const exterior = new Uint8Array(total);
+    const floodQueue = new Int32Array(total);
+    let floodHead = 0;
+    let floodTail = 0;
+    const seedExterior = (x: number, z: number): void => {
+      const idx = z * W + x;
+      if (renderMask[idx] !== 0 || exterior[idx] !== 0) return;
+      exterior[idx] = 1;
+      floodQueue[floodTail++] = idx;
+    };
+    for (let x = 0; x < W; x++) {
+      seedExterior(x, 0);
+      seedExterior(x, D - 1);
+    }
+    for (let z = 0; z < D; z++) {
+      seedExterior(0, z);
+      seedExterior(W - 1, z);
+    }
+    while (floodHead < floodTail) {
+      const cur = floodQueue[floodHead++];
+      const cx = cur % W;
+      const cz = (cur / W) | 0;
+      if (cx > 0) seedExterior(cx - 1, cz);
+      if (cx < W - 1) seedExterior(cx + 1, cz);
+      if (cz > 0) seedExterior(cx, cz - 1);
+      if (cz < D - 1) seedExterior(cx, cz + 1);
+    }
+    for (let i = 0; i < total; i++) {
+      if (renderMask[i] === 0 && exterior[i] === 0) renderMask[i] = 1;
+    }
+
     let minX = W;
     let maxX = -1;
     let minZ = D;
@@ -599,7 +727,6 @@ export class MountainHeightField {
     const cliffDist = new Float32Array(nodeCount);
     const cliffRatio = new Float32Array(nodeCount);
     const oreRatio = new Float32Array(nodeCount);
-    const compAt = new Uint8Array(nodeCount);
     const used = new Uint8Array(nodeCount);
 
     for (let iz = 0; iz < rows; iz++) {
@@ -612,7 +739,6 @@ export class MountainHeightField {
         let rock = 0;
         let cliff = 0;
         let ore = 0;
-        let comp = 0;
         for (let cz = z0; cz <= z1; cz++) {
           const row = cz * cw;
           for (let cx = x0; cx <= x1; cx++) {
@@ -623,7 +749,6 @@ export class MountainHeightField {
             const cc = cellComp[local];
             if (cc !== 0) {
               cliff++;
-              if (comp === 0) comp = cc;
             } else if (oreCell[local] === 1) {
               ore++;
             }
@@ -632,7 +757,6 @@ export class MountainHeightField {
         if (rock === 0) continue;
         const idx = iz * cols + ix;
         used[idx] = 1;
-        compAt[idx] = comp;
         cliffRatio[idx] = cliff / rock;
         oreRatio[idx] = cliff === 0 ? ore / rock : 0;
         rockDist[idx] = rock === total ? INF : 0;
@@ -673,12 +797,132 @@ export class MountainHeightField {
       }
     }
 
+    // Blend overlapping visual cliff components over a coarse-cell neighbourhood so
+    // the line where one component takes over from another is continuous.
+    const scaledComps: number[] = [];
+    for (let ci = 1; ci < comps.length; ci++) {
+      if (comps[ci].scaled && compHeight[ci] > 0) scaledComps.push(ci);
+    }
+    const weightGrids: Float32Array[] = [];
+    if (scaledComps.length > 0) {
+      const coarseCountTotal = cw * ch;
+      const radius = COMPONENT_BLEND_RADIUS_CELLS;
+      const kernelSize = radius * 2 + 1;
+      const temp = new Float32Array(coarseCountTotal);
+      for (let si = 0; si < scaledComps.length; si++) {
+        const compId = scaledComps[si];
+        const grid = new Float32Array(coarseCountTotal);
+        for (let i = 0; i < coarseCountTotal; i++) {
+          if (cellComp[i] === compId) grid[i] = 1;
+        }
+        for (let pass = 0; pass < COMPONENT_BLEND_PASSES; pass++) {
+          for (let lz = 0; lz < ch; lz++) {
+            const row = lz * cw;
+            for (let lx = 0; lx < cw; lx++) {
+              let sum = 0;
+              for (let k = -radius; k <= radius; k++) {
+                const sx = lx + k;
+                if (sx >= 0 && sx < cw) sum += grid[row + sx];
+              }
+              temp[row + lx] = sum / kernelSize;
+            }
+          }
+          for (let lz = 0; lz < ch; lz++) {
+            const row = lz * cw;
+            for (let lx = 0; lx < cw; lx++) {
+              let sum = 0;
+              for (let k = -radius; k <= radius; k++) {
+                const sz = lz + k;
+                if (sz >= 0 && sz < ch) sum += temp[sz * cw + lx];
+              }
+              grid[row + lx] = sum / kernelSize;
+            }
+          }
+        }
+        weightGrids.push(grid);
+      }
+      for (let i = 0; i < coarseCountTotal; i++) {
+        let sum = 0;
+        for (let si = 0; si < weightGrids.length; si++) sum += weightGrids[si][i];
+        if (sum > 1e-6) {
+          for (let si = 0; si < weightGrids.length; si++) {
+            weightGrids[si][i] /= sum;
+          }
+        }
+      }
+    }
+
     const heights = new Float32Array(nodeCount);
     const groundSand = new Float32Array(nodeCount);
     const rockBase = new Float32Array(nodeCount);
     const relief = new Float32Array(nodeCount);
     const edgeArr = new Float32Array(nodeCount);
     const ridgeNoise = new SimplexNoise2D(MOUNTAIN_SEED + 301);
+    const nodeCompWeights = new Float32Array(scaledComps.length);
+
+    const computeCompRelief = (
+      comp: number,
+      wx: number,
+      wz: number,
+      edgeMask: number,
+      detailMask: number,
+      warpX: number,
+      warpZ: number,
+      factor: number
+    ): number => {
+      const peaks = compPeaks[comp];
+      let peakRelief = 0;
+      let fluteAccum = 0;
+      let fluteWeight = 0;
+      for (let pi = 0; pi < peaks.length; pi++) {
+        const pk = peaks[pi];
+        const dx = wx - pk.x;
+        const dz = wz - pk.z;
+        const q = Math.sqrt(dx * dx + dz * dz) / pk.radius;
+        if (q >= 1) continue;
+        const profile = 1 - smoothstep(0, 1, q);
+        const peakHeight = pk.amplitude * profile;
+        if (peakHeight > peakRelief) peakRelief = peakHeight;
+        if (detailMask > 0) {
+          const band = smoothstep(0.05, 0.16, q) * (1 - smoothstep(0.82, 0.98, q)) * detailMask;
+          if (band > 0) {
+            // The polar angle uses warped coordinates so folds snake downhill.
+            const angle = Math.atan2(dz + warpZ * 0.7, dx + warpX * 0.7);
+            const warp =
+              (valueNoise2D(wx * FLUTE_WARP_FREQ + 11.3, wz * FLUTE_WARP_FREQ - 4.7, MOUNTAIN_SEED + 81) - 0.5) * 1.4;
+            const warp2 =
+              (valueNoise2D(wx * 0.016 - 7.1, wz * 0.016 + 3.9, MOUNTAIN_SEED + 82) - 0.5) * 1.2;
+            const k = pk.fluteK;
+            const k2 = Math.max(2, Math.round(k * 0.5));
+            const grooves = Math.pow(1 - Math.abs(Math.sin((angle + warp) * k + warp2)), 1.3);
+            const broad = Math.pow(1 - Math.abs(Math.sin(angle * k2 - warp2 * 1.7)), 1.12);
+            const weight = peakHeight * band;
+            fluteAccum +=
+              ((grooves - 0.56) * FLUTE_AMPLITUDE + (broad - 0.58) * FLUTE_BROAD_AMPLITUDE) * weight;
+            fluteWeight += weight;
+          }
+        }
+      }
+      let compRelief = peakRelief;
+      if (detailMask > 0) {
+        const ridge = ridgedMultifractal(
+          ridgeNoise,
+          wx + warpX,
+          wz + warpZ,
+          RIDGE_OCTAVES,
+          RIDGE_BASE_FREQUENCY,
+          RIDGE_LACUNARITY,
+          RIDGE_GAIN
+        );
+        compRelief += ridge * RIDGE_AMPLITUDE * detailMask * factor;
+        if (fluteWeight > 0) {
+          const depthMod =
+            0.55 + 0.45 * valueNoise2D(wx * FLUTE_DEPTH_FREQ + 5.2, wz * FLUTE_DEPTH_FREQ - 9.4, MOUNTAIN_SEED + 83);
+          compRelief += (fluteAccum / fluteWeight) * depthMod * factor;
+        }
+      }
+      return compRelief * edgeMask;
+    };
     let maxHeight = -Infinity;
     for (let iz = 0; iz < rows; iz++) {
       const wz = originZ + iz * MOUNTAIN_STEP;
@@ -748,71 +992,49 @@ export class MountainHeightField {
         if (origType[c11] !== 0) rockWeight += w11;
         rockBase[idx] = rockWeight;
         let mountain = base;
-        const comp = compAt[idx];
-        if (comp !== 0) {
-          const factor = compHeight[comp] / CLIFF_DOME_HEIGHT;
-          const dCliff = cliffDist[idx];
-          const edgeMask = smoothstep(0, FOOTPRINT_EDGE_FADE, dCliff);
-          const detailMask = smoothstep(0, CLIFF_DETAIL_MASK_RADIUS, dCliff);
-          const warpX =
-            (valueNoise2D(wx * RIDGE_WARP_FREQ + 13.7, wz * RIDGE_WARP_FREQ - 6.2, MOUNTAIN_SEED + 91) - 0.5) *
-            RIDGE_WARP_AMPLITUDE;
-          const warpZ =
-            (valueNoise2D(wx * RIDGE_WARP_FREQ - 8.4, wz * RIDGE_WARP_FREQ + 12.6, MOUNTAIN_SEED + 92) - 0.5) *
-            RIDGE_WARP_AMPLITUDE;
-          const peaks = compPeaks[comp];
-          let peakRelief = 0;
-          let fluteAccum = 0;
-          let fluteWeight = 0;
-          for (let pi = 0; pi < peaks.length; pi++) {
-            const pk = peaks[pi];
-            const dx = wx - pk.x;
-            const dz = wz - pk.z;
-            const q = Math.sqrt(dx * dx + dz * dz) / pk.radius;
-            if (q >= 1) continue;
-            const profile = 1 - smoothstep(0, 1, q);
-            const peakHeight = pk.amplitude * profile;
-            if (peakHeight > peakRelief) peakRelief = peakHeight;
-            if (detailMask > 0) {
-              const band = smoothstep(0.05, 0.16, q) * (1 - smoothstep(0.82, 0.98, q)) * detailMask;
-              if (band > 0) {
-                // The polar angle uses warped coordinates so folds snake downhill.
-                const angle = Math.atan2(dz + warpZ * 0.7, dx + warpX * 0.7);
-                const warp =
-                  (valueNoise2D(wx * FLUTE_WARP_FREQ + 11.3, wz * FLUTE_WARP_FREQ - 4.7, MOUNTAIN_SEED + 81) - 0.5) * 1.4;
-                const warp2 =
-                  (valueNoise2D(wx * 0.016 - 7.1, wz * 0.016 + 3.9, MOUNTAIN_SEED + 82) - 0.5) * 1.2;
-                const k = pk.fluteK;
-                const k2 = Math.max(2, Math.round(k * 0.5));
-                const grooves = Math.pow(1 - Math.abs(Math.sin((angle + warp) * k + warp2)), 1.3);
-                const broad = Math.pow(1 - Math.abs(Math.sin(angle * k2 - warp2 * 1.7)), 1.12);
-                const weight = peakHeight * band;
-                fluteAccum +=
-                  ((grooves - 0.56) * FLUTE_AMPLITUDE + (broad - 0.58) * FLUTE_BROAD_AMPLITUDE) * weight;
-                fluteWeight += weight;
+        let componentRelief = 0;
+        let hasComponent = false;
+        if (weightGrids.length > 0) {
+          let weightSum = 0;
+          for (let si = 0; si < weightGrids.length; si++) {
+            const grid = weightGrids[si];
+            const w = grid[c00] * w00 + grid[c10] * w10 + grid[c01] * w01 + grid[c11] * w11;
+            nodeCompWeights[si] = w;
+            weightSum += w;
+          }
+          if (weightSum > 1e-5) {
+            hasComponent = true;
+            const dCliff = cliffDist[idx];
+            const edgeMask = smoothstep(0, FOOTPRINT_EDGE_FADE, dCliff);
+            const detailMask = smoothstep(0, CLIFF_DETAIL_MASK_RADIUS, dCliff);
+            if (edgeMask > 0) {
+              let warpX = 0;
+              let warpZ = 0;
+              if (detailMask > 0) {
+                warpX =
+                  (valueNoise2D(wx * RIDGE_WARP_FREQ + 13.7, wz * RIDGE_WARP_FREQ - 6.2, MOUNTAIN_SEED + 91) - 0.5) *
+                  RIDGE_WARP_AMPLITUDE;
+                warpZ =
+                  (valueNoise2D(wx * RIDGE_WARP_FREQ - 8.4, wz * RIDGE_WARP_FREQ + 12.6, MOUNTAIN_SEED + 92) - 0.5) *
+                  RIDGE_WARP_AMPLITUDE;
+              }
+              for (let si = 0; si < weightGrids.length; si++) {
+                const w = nodeCompWeights[si];
+                if (w <= 1e-4) continue;
+                const comp = scaledComps[si];
+                const factor = compHeight[comp] / CLIFF_DOME_HEIGHT;
+                const compRelief = computeCompRelief(
+                  comp, wx, wz, edgeMask, detailMask, warpX, warpZ, factor
+                );
+                if (compRelief > 0) {
+                  componentRelief += (w / weightSum) * compRelief;
+                }
               }
             }
           }
-          let relief = peakRelief;
-          if (detailMask > 0) {
-            const ridge = ridgedMultifractal(
-              ridgeNoise,
-              wx + warpX,
-              wz + warpZ,
-              RIDGE_OCTAVES,
-              RIDGE_BASE_FREQUENCY,
-              RIDGE_LACUNARITY,
-              RIDGE_GAIN
-            );
-            relief += ridge * RIDGE_AMPLITUDE * detailMask * factor;
-            if (fluteWeight > 0) {
-              const depthMod =
-                0.55 + 0.45 * valueNoise2D(wx * FLUTE_DEPTH_FREQ + 5.2, wz * FLUTE_DEPTH_FREQ - 9.4, MOUNTAIN_SEED + 83);
-              relief += (fluteAccum / fluteWeight) * depthMod * factor;
-            }
-          }
-          relief *= edgeMask;
-          if (relief > 0) mountain += relief;
+        }
+        if (hasComponent) {
+          if (componentRelief > 0) mountain += componentRelief;
         } else if (used[idx] === 1) {
           const slopeMask = (1 - cliffRatio[idx]) * smoothstep(0, 0.5, rockDist[idx]);
           if (slopeMask > 0) {
@@ -895,7 +1117,10 @@ export class MountainHeightField {
     topY: Int16Array,
     groundTopY: Int16Array,
     groundSandCells: Float32Array
-  ): { minCellX: number; maxCellX: number; minCellZ: number; maxCellZ: number } | null {
+  ): {
+    minCellX: number; maxCellX: number; minCellZ: number; maxCellZ: number;
+    nodeMinIx: number; nodeMaxIx: number; nodeMinIz: number; nodeMaxIz: number;
+  } | null {
     const W = grid.width;
     let touched = false;
     const baseChanged: number[] = [];
@@ -1141,7 +1366,11 @@ export class MountainHeightField {
       minCellX: Math.floor(this.originX + minIx * MOUNTAIN_STEP + 0.5) - 1,
       maxCellX: Math.floor(this.originX + maxIx * MOUNTAIN_STEP + 0.5) + 1,
       minCellZ: Math.floor(this.originZ + minIz * MOUNTAIN_STEP + 0.5) - 1,
-      maxCellZ: Math.floor(this.originZ + maxIz * MOUNTAIN_STEP + 0.5) + 1
+      maxCellZ: Math.floor(this.originZ + maxIz * MOUNTAIN_STEP + 0.5) + 1,
+      nodeMinIx: minIx,
+      nodeMaxIx: maxIx,
+      nodeMinIz: minIz,
+      nodeMaxIz: maxIz
     };
   }
 
@@ -1162,8 +1391,14 @@ export class MountainHeightField {
   /**
    * Height and slope of the rendered surface triangle at a world point. Uses the
    * same diagonal split as buildTerrainIndices, so props sit exactly on the mesh.
+   * `heights` optionally overrides the source grid with a renderer height buffer.
    */
-  public sampleSurface(wx: number, wz: number, out: MountainSample): boolean {
+  public sampleSurface(
+    wx: number,
+    wz: number,
+    out: MountainSample,
+    heights: Float32Array = this.heights
+  ): boolean {
     if (!this.covers(wx, wz)) return false;
     const fx = (wx - this.originX) / MOUNTAIN_STEP;
     const fz = (wz - this.originZ) / MOUNTAIN_STEP;
@@ -1175,10 +1410,10 @@ export class MountainHeightField {
     const v = clamp01(fz - j);
     const row0 = j * this.cols;
     const row1 = row0 + this.cols;
-    const y00 = this.heights[row0 + i];
-    const y10 = this.heights[row0 + i + 1];
-    const y01 = this.heights[row1 + i];
-    const y11 = this.heights[row1 + i + 1];
+    const y00 = heights[row0 + i];
+    const y10 = heights[row0 + i + 1];
+    const y01 = heights[row1 + i];
+    const y11 = heights[row1 + i + 1];
     let height: number;
     let dhdx: number;
     let dhdz: number;
