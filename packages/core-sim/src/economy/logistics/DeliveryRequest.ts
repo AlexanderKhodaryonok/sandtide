@@ -12,11 +12,14 @@ export class DeliveryRequest {
     public readonly amount: number
   ) {}
 
-  /** Whether the trip still makes sense: the goods are there, and there is room for them. */
+  /** Whether the trip still makes sense: both buildings exist, the goods are there and there is room. */
   public isValid(buildings: BuildingManager): boolean {
+    const from = buildings.tryGet(this.from);
+    const to = buildings.tryGet(this.to);
+    if (from === null || to === null) return false;
     return (
-      buildings.get(this.from).getGoodsCount(this.resource) >= this.amount &&
-      buildings.get(this.to).getReceiveRoom() >= this.amount
+      from.getGoodsCount(this.resource) >= this.amount &&
+      to.getReceiveRoom() >= this.amount
     );
   }
 }

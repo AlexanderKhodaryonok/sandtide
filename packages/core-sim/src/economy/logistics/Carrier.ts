@@ -1,65 +1,63 @@
 import unitsConfig from "../../../../shared-data/units.json";
+import roadsConfig from "../../../../shared-data/roads.json";
 import { Building } from "../buildings/Building";
 import { BuildingManager } from "../buildings/BuildingManager";
 import { ResourceType } from "../resources/Resources";
-import { GridPos, Pathfinder } from "../../grid/Pathfinder";
-import { VoxelGrid } from "../../grid/VoxelGrid";
-import { MoveStatus, Walker } from "../../units/Walker";
+import { RoadGraph } from "../../grid/RoadGraph";
+import { RoadPoint, RoadRoute } from "../../grid/RoadTypes";
 import { DeliveryEvent } from "./DeliveryEvent";
 import { DeliveryRequest } from "./DeliveryRequest";
+import { WaypointMover } from "./WaypointMover";
+
+const MS_PER_SECOND = 1000;
 
 export enum CarrierState {
-  /** Standing idle, waiting for a request. */
   Idle = 0,
-  /** On the way to the building the goods are taken from. */
   ToSource = 1,
-  /** At that building, taking the goods up. */
   Loading = 2,
-  /** Carrying the goods to the building they are brought to. */
   ToTarget = 3,
-  /** At that building, putting the goods down. */
   Unloading = 4
 }
 
-/** What the cargo getter returns while the carrier carries nothing. */
 export const NO_RESOURCE = -1;
 
-/** A cell a carrier can stand in to be at a building, with what decides which one it walks to. */
-interface AccessCell {
-  readonly index: number;
-  readonly distance: number;
-  readonly order: number;
-}
-
-/** Nearest first; cells equally far in the order they were listed. */
-function nearestFirst(a: AccessCell, b: AccessCell): number {
-  return a.distance - b.distance || a.order - b.order;
-}
-
 /**
- * A crab carrier: a Walker that sees to delivery requests. It walks to the building
- * the goods are taken from, loads for loadTicks ticks, walks them to the building
- * they are brought to, unloads for as long, and is idle again. Time only enters
- * through step(tickMs).
+ * A crab carrier that travels only on the RoadGraph. It leaves a building by its
+ * fixed door, follows its own spur to the lantern, then follows edge waypoints to
+ * the destination door. Positions are kept in deci-cells.
  */
-export class Carrier extends Walker {
+export class Carrier {
   public state: CarrierState = CarrierState.Idle;
 
   private job: DeliveryRequest | null = null;
-  private timerTicks: number = 0;
+  private timerTicks = 0;
   private readonly loadTicks: number = unitsConfig.carrier.loadTicks;
+  private readonly speedDeciPerMs: number =
+    unitsConfig.carrier.walkSpeedCellsPerSec * roadsConfig.deciPerCell / MS_PER_SECOND;
+  private currentNodeId: number;
+  private deciX: number;
+  private deciZ: number;
+  private prevDeciX: number;
+  private prevDeciZ: number;
+  private mover: WaypointMover | null = null;
+  private inside: boolean;
 
   constructor(
-    grid: VoxelGrid,
-    pathfinder: Pathfinder,
-    spawn: GridPos,
+    private readonly roads: RoadGraph,
+    private readonly buildings: BuildingManager,
+    doorNodeId: number,
+    door: RoadPoint,
     public readonly id: number,
-    private readonly buildings: BuildingManager
+    public readonly homeBuildingId: number = -1
   ) {
-    super(grid, pathfinder, spawn);
+    this.currentNodeId = doorNodeId;
+    this.deciX = door.x;
+    this.deciZ = door.z;
+    this.prevDeciX = door.x;
+    this.prevDeciZ = door.z;
+    this.inside = homeBuildingId >= 0;
   }
 
-  /** The resource on the carrier's back, NO_RESOURCE when it carries nothing. */
   public get cargo(): number {
     if (this.job === null || (this.state !== CarrierState.ToTarget && this.state !== CarrierState.Unloading)) {
       return NO_RESOURCE;
@@ -67,53 +65,96 @@ export class Carrier extends Walker {
     return this.job.resource;
   }
 
-  /** Whether the carrier has a job that brings goods to the building. */
   public bringsTo(buildingId: number): boolean {
     return this.job !== null && this.job.to === buildingId;
   }
 
-  /** Whether the carrier is still on its way to the source: the goods it will take are reserved there. */
   public reservesFrom(buildingId: number, resource: ResourceType): boolean {
     return (
-      this.job !== null &&
-      this.job.from === buildingId &&
-      this.job.resource === resource &&
+      this.job !== null && this.job.from === buildingId && this.job.resource === resource &&
       (this.state === CarrierState.ToSource || this.state === CarrierState.Loading)
     );
   }
 
-  /**
-   * Hands a request to the idle carrier and sends it off. False when the carrier is
-   * busy, or has no route to the goods.
-   */
+  public get isMoving(): boolean { return this.mover !== null; }
+  public get isIdle(): boolean { return this.job === null; }
+  /** True while the carrier waits inside the building that spawned it, before its first trip. */
+  public get isInside(): boolean { return this.inside; }
+  public get cellX(): number { return Math.round(this.deciX / roadsConfig.deciPerCell); }
+  public get cellZ(): number { return Math.round(this.deciZ / roadsConfig.deciPerCell); }
+  public renderDeciX(progress: number): number { return this.prevDeciX + (this.deciX - this.prevDeciX) * progress; }
+  public renderDeciZ(progress: number): number { return this.prevDeciZ + (this.deciZ - this.prevDeciZ) * progress; }
+  public get positionX(): number { return this.deciX / roadsConfig.deciPerCell; }
+  public get positionZ(): number { return this.deciZ / roadsConfig.deciPerCell; }
+
+  public usesBuilding(buildingId: number): boolean {
+    return this.job !== null && (this.job.from === buildingId || this.job.to === buildingId);
+  }
+
+  /** Drops the current trip, returning any carried goods so nothing is lost; yields the trip for requeueing. */
+  public releaseJob(): DeliveryRequest | null {
+    const job = this.job;
+    if (job === null) return null;
+    const carrying = this.state === CarrierState.ToTarget || this.state === CarrierState.Unloading;
+    this.finish();
+    if (!carrying) return job;
+    const source = this.buildings.tryGet(job.from);
+    if (source !== null) {
+      source.returnGoods(job.resource, job.amount);
+    } else {
+      const hub = this.buildings.hub;
+      if (hub !== null) hub.returnGoods(job.resource, job.amount);
+    }
+    return job;
+  }
+
   public take(request: DeliveryRequest): boolean {
     if (this.job !== null) return false;
-
-    const source = this.buildings.get(request.from);
+    const source = this.buildings.tryGet(request.from);
+    if (source === null) return false;
+    const wasInside = this.inside;
+    if (this.inside) this.exitHome();
     this.job = request;
     this.state = CarrierState.ToSource;
     if (this.isAt(source) || this.approach(source)) return true;
-
     this.finish();
+    if (wasInside) this.inside = true;
     return false;
   }
 
-  /** Advances the carrier by one tick; the event comes in the tick goods are put down. */
-  public advance(tickMs: number): DeliveryEvent | null {
-    const respawns = this.respawnCount;
-    super.step(tickMs);
-    if (this.respawnCount !== respawns) {
-      // The ground gave way under the carrier and it was put back elsewhere: the trip is off.
-      const dropped = this.job;
-      if (dropped !== null && this.cargo !== NO_RESOURCE) {
-        this.buildings.get(dropped.from).returnGoods(dropped.resource, dropped.amount);
-      }
-      this.finish();
-      return null;
+  /** Steps out of the home building onto its road access door before starting a trip. */
+  private exitHome(): void {
+    if (!this.inside) return;
+    const access = this.roads.getAccess(this.homeBuildingId);
+    if (access !== null) {
+      this.currentNodeId = access.doorNodeId;
+      this.deciX = access.door.x;
+      this.deciZ = access.door.z;
+      this.prevDeciX = access.door.x;
+      this.prevDeciZ = access.door.z;
     }
+    this.inside = false;
+  }
 
+  public advance(tickMs: number): DeliveryEvent | null {
+    this.prevDeciX = this.deciX;
+    this.prevDeciZ = this.deciZ;
     const job = this.job;
     if (job === null) return null;
+
+    if (this.mover !== null) {
+      if (!this.mover.routeValid(this.roads)) {
+        this.returnToLastNode();
+      } else {
+        this.mover.advance(tickMs * this.speedDeciPerMs);
+        this.deciX = this.mover.x;
+        this.deciZ = this.mover.z;
+        if (this.mover.isFinished) {
+          this.currentNodeId = this.mover.destinationNodeId;
+          this.mover = null;
+        }
+      }
+    }
 
     if (this.state === CarrierState.Loading) {
       if (--this.timerTicks > 0) return null;
@@ -125,83 +166,96 @@ export class Carrier extends Walker {
       return this.unload(job);
     }
 
-    if (this.isMoving) return null;
+    if (this.mover !== null) return null;
     const toSource = this.state === CarrierState.ToSource;
-    const target = this.buildings.get(toSource ? job.from : job.to);
+    const target = this.buildings.tryGet(toSource ? job.from : job.to);
+    if (target === null) {
+      this.releaseJob();
+      return null;
+    }
     if (this.isAt(target)) {
       this.state = toSource ? CarrierState.Loading : CarrierState.Unloading;
       this.timerTicks = this.loadTicks;
     } else if (toSource && !job.isValid(this.buildings)) {
-      // The route is broken, and the goods are gone or have nowhere to go: no use waiting.
       this.finish();
     } else {
-      // The route broke on the way: stand here and try again until one opens.
       this.approach(target);
     }
     return null;
   }
 
-  private isAt(building: Building): boolean {
-    return building.isAccessCell(this.x, this.y, this.z);
+  private returnToLastNode(): void {
+    const mover = this.mover;
+    if (mover === null) return;
+    const node = this.roads.getNode(mover.lastCompletedNodeId);
+    if (node !== null) {
+      this.currentNodeId = node.id;
+      this.deciX = node.x;
+      this.deciZ = node.z;
+    }
+    this.mover = null;
   }
 
-  /** Sets off for the access cell of the building nearest from here. False when none can be reached. */
-  private approach(building: Building): boolean {
-    const grid = this.grid;
-    const cells = building.getAccessCells(grid);
-    const candidates: AccessCell[] = [];
-    for (let i = 0; i < cells.length; i++) {
-      const index = cells[i];
-      candidates.push({
-        index,
-        distance: Math.abs(grid.getX(index) - this.x) + Math.abs(grid.getZ(index) - this.z),
-        order: i
-      });
-    }
-    candidates.sort(nearestFirst);
+  private isAt(building: Building): boolean {
+    const access = this.roads.getAccess(building.id);
+    return access !== null && this.mover === null && this.currentNodeId === access.doorNodeId;
+  }
 
-    const y = building.y;
-    for (let i = 0; i < candidates.length; i++) {
-      const index = candidates[i].index;
-      if (this.moveTo(grid.getX(index), y, grid.getZ(index)) !== MoveStatus.Rejected) return true;
+  /** Finds a graph route from the current node to the building's fixed door. */
+  private approach(building: Building): boolean {
+    const access = this.roads.getAccess(building.id);
+    if (access === null) return false;
+    if (this.currentNodeId === access.doorNodeId) {
+      this.mover = null;
+      return true;
     }
-    return false;
+    const route: RoadRoute | null = this.roads.findRoute(this.currentNodeId, access.doorNodeId);
+    if (route === null) return false;
+    this.mover = new WaypointMover(route, this.roads);
+    this.deciX = this.mover.x;
+    this.deciZ = this.mover.z;
+    if (this.mover.isFinished) {
+      this.currentNodeId = this.mover.destinationNodeId;
+      this.mover = null;
+    }
+    return true;
   }
 
   private load(job: DeliveryRequest): void {
-    if (!this.buildings.get(job.from).takeGoods(job.resource, job.amount)) {
-      // Another carrier got the goods first: a request can outlive what it was made for.
+    const source = this.buildings.tryGet(job.from);
+    const target = this.buildings.tryGet(job.to);
+    if (source === null || target === null || !source.takeGoods(job.resource, job.amount)) {
       this.finish();
       return;
     }
     this.state = CarrierState.ToTarget;
-    // Without a route the carrier waits here with the goods and looks for one every tick.
-    this.approach(this.buildings.get(job.to));
+    this.approach(target);
   }
 
   private unload(job: DeliveryRequest): DeliveryEvent | null {
-    if (!this.buildings.get(job.to).receiveGoods(job.resource, job.amount)) {
-      // Room is kept for every trip, so this does not happen; should it anyway, the goods go back.
-      this.buildings.get(job.from).returnGoods(job.resource, job.amount);
+    const target = this.buildings.tryGet(job.to);
+    if (target === null || !target.receiveGoods(job.resource, job.amount)) {
+      const source = this.buildings.tryGet(job.from);
+      if (source !== null) {
+        source.returnGoods(job.resource, job.amount);
+      } else if (this.buildings.hub !== null) {
+        this.buildings.hub.returnGoods(job.resource, job.amount);
+      }
       this.finish();
       return null;
     }
-
     const event: DeliveryEvent = {
-      type: "RESOURCE_DELIVERED",
-      carrier: this.id,
-      building: job.to,
-      resource: job.resource,
-      amount: job.amount
+      type: "RESOURCE_DELIVERED", carrier: this.id, building: job.to,
+      resource: job.resource, amount: job.amount
     };
     this.finish();
     return event;
   }
 
-  /** Drops the request. The buildings ask again next tick for whatever still needs moving. */
   private finish(): void {
     this.job = null;
     this.state = CarrierState.Idle;
     this.timerTicks = 0;
+    this.mover = null;
   }
 }

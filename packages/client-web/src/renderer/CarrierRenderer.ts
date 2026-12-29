@@ -1,9 +1,10 @@
 import { Carrier, NO_RESOURCE, ResourceType, Walker } from "@sandtide/core-sim";
 import * as THREE from "three";
+import { BlobShadowBatch } from "./BlobShadows";
 
-// Carriers: capsules ~0.34 cells wide with a crate on their back while they carry something.
 const CARRIER_RADIUS = 0.17;
 const CARRIER_BODY_HEIGHT = 0.3;
+const BLOB_RADIUS = 0.25;
 const CARRIER_COLOR = 0xf97316;
 const CRATE_SIZE = 0.32;
 const CRATE_COLORS: Record<number, number> = {
@@ -13,10 +14,7 @@ const CRATE_COLORS: Record<number, number> = {
 };
 const NO_COLOR = 0xffffff;
 
-/**
- * The centre of a walker's capsule inside its current step, as it stands on the floor
- * of its cell: where the walker is between its last two ticks.
- */
+/** World position of a cell-walking unit inside its current step. */
 export function readWalkerPosition(
   walker: Walker, radius: number, bodyHeight: number, target: THREE.Vector3
 ): void {
@@ -28,70 +26,113 @@ export function readWalkerPosition(
   );
 }
 
-/** Draws the crab carriers and the crates they carry, each between its last two ticks like the test unit. */
+/** Draws crab carriers on their road positions, with crates while carrying cargo. */
 export class CarrierRenderer {
-  private readonly bodies: THREE.InstancedMesh;
-  private readonly crates: THREE.InstancedMesh;
-  private readonly frames: { from: THREE.Vector3; to: THREE.Vector3 }[] = [];
+  private bodies: THREE.InstancedMesh;
+  private crates: THREE.InstancedMesh;
+  private readonly blobs: BlobShadowBatch;
   private readonly position = new THREE.Vector3();
   private readonly dummy = new THREE.Object3D();
   private readonly color = new THREE.Color();
-  private lastTick = -1;
+  private capacity: number;
+  private readonly bodyGeometry: THREE.CapsuleGeometry;
+  private readonly bodyMaterial: THREE.MeshStandardMaterial;
+  private readonly crateGeometry: THREE.BoxGeometry;
+  private readonly crateMaterial: THREE.MeshStandardMaterial;
 
-  constructor(scene: THREE.Scene, count: number) {
-    this.bodies = new THREE.InstancedMesh(
-      new THREE.CapsuleGeometry(CARRIER_RADIUS, CARRIER_BODY_HEIGHT, 6, 16),
-      new THREE.MeshStandardMaterial({ color: CARRIER_COLOR, roughness: 0.5 }),
-      count
-    );
-    this.bodies.castShadow = true;
-    this.crates = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(CRATE_SIZE, CRATE_SIZE, CRATE_SIZE),
-      new THREE.MeshStandardMaterial({ color: NO_COLOR, roughness: 0.6 }),
-      count
-    );
-    this.crates.castShadow = true;
-    for (let i = 0; i < count; i++) {
-      this.frames.push({ from: new THREE.Vector3(), to: new THREE.Vector3() });
-    }
+  constructor(private readonly scene: THREE.Scene, capacity: number) {
+    this.capacity = capacity;
+    this.bodyGeometry = new THREE.CapsuleGeometry(CARRIER_RADIUS, CARRIER_BODY_HEIGHT, 6, 16);
+    this.bodyMaterial = new THREE.MeshStandardMaterial({ color: CARRIER_COLOR, roughness: 0.5 });
+    this.crateGeometry = new THREE.BoxGeometry(CRATE_SIZE, CRATE_SIZE, CRATE_SIZE);
+    this.crateMaterial = new THREE.MeshStandardMaterial({ color: NO_COLOR, roughness: 0.6 });
+    this.bodies = this.createBodies(capacity);
+    this.crates = this.createCrates(capacity);
+    this.blobs = new BlobShadowBatch(scene, capacity);
     scene.add(this.bodies, this.crates);
   }
 
+  private createBodies(capacity: number): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(this.bodyGeometry, this.bodyMaterial, capacity);
+    mesh.castShadow = false;
+    mesh.count = 0;
+    return mesh;
+  }
+
+  private createCrates(capacity: number): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(this.crateGeometry, this.crateMaterial, capacity);
+    mesh.castShadow = false;
+    mesh.count = 0;
+    return mesh;
+  }
+
+  /** Rebuilds instance buffers at a larger power-of-two size only when the pool outgrows them. */
+  private grow(required: number): void {
+    let next = Math.max(1, this.capacity);
+    while (next < required) next *= 2;
+    this.capacity = next;
+    this.bodies.removeFromParent();
+    this.crates.removeFromParent();
+    this.bodies.dispose();
+    this.crates.dispose();
+    this.bodies = this.createBodies(next);
+    this.crates = this.createCrates(next);
+    this.scene.add(this.bodies, this.crates);
+    this.blobs.growTo(next);
+  }
+
   /** progress is how far the current tick has come, 0..1. */
-  public sync(carriers: readonly Carrier[], tick: number, progress: number): void {
-    if (tick !== this.lastTick) {
-      this.lastTick = tick;
-      for (let i = 0; i < carriers.length; i++) {
-        const frame = this.frames[i];
-        frame.from.copy(frame.to);
-        readWalkerPosition(carriers[i], CARRIER_RADIUS, CARRIER_BODY_HEIGHT, frame.to);
-        // Further than any step or fall of one cell moves it in a tick (a respawn): follow at once.
-        if (frame.from.distanceToSquared(frame.to) > 1) frame.from.copy(frame.to);
-      }
-    }
-
+  public sync(
+    carriers: readonly Carrier[], progress: number,
+    heightAt: (wx: number, wz: number) => number
+  ): void {
+    if (carriers.length > this.capacity) this.grow(carriers.length);
+    this.bodies.count = 0;
+    this.crates.count = 0;
+    this.blobs.begin();
+    let count = 0;
     for (let i = 0; i < carriers.length; i++) {
-      const frame = this.frames[i];
-      this.position.lerpVectors(frame.from, frame.to, progress);
-
+      const carrier = carriers[i];
+      if (carrier.isInside) continue;
+      const wx = carrier.renderDeciX(progress) / 10;
+      const wz = carrier.renderDeciZ(progress) / 10;
+      const ground = heightAt(wx, wz);
+      const y = Number.isFinite(ground) ? ground : 0;
+      this.blobs.add(wx, y, wz, BLOB_RADIUS);
+      this.position.set(wx, y + CARRIER_RADIUS + CARRIER_BODY_HEIGHT * 0.5, wz);
       this.dummy.position.copy(this.position);
       this.dummy.scale.set(1, 1, 1);
       this.dummy.updateMatrix();
-      this.bodies.setMatrixAt(i, this.dummy.matrix);
+      this.bodies.setMatrixAt(count, this.dummy.matrix);
 
-      const cargo = carriers[i].cargo;
+      const cargo = carrier.cargo;
       if (cargo === NO_RESOURCE) {
         this.dummy.scale.set(0, 0, 0);
       } else {
         this.dummy.position.y += CARRIER_BODY_HEIGHT * 0.5 + CARRIER_RADIUS + CRATE_SIZE * 0.5;
-        this.crates.setColorAt(i, this.color.setHex(CRATE_COLORS[cargo] ?? NO_COLOR));
+        this.crates.setColorAt(count, this.color.setHex(CRATE_COLORS[cargo] ?? NO_COLOR));
       }
       this.dummy.updateMatrix();
-      this.crates.setMatrixAt(i, this.dummy.matrix);
+      this.crates.setMatrixAt(count, this.dummy.matrix);
+      count++;
     }
-
+    this.bodies.count = count;
+    this.crates.count = count;
+    this.blobs.commit();
     this.bodies.instanceMatrix.needsUpdate = true;
     this.crates.instanceMatrix.needsUpdate = true;
     if (this.crates.instanceColor !== null) this.crates.instanceColor.needsUpdate = true;
+  }
+
+  public dispose(): void {
+    this.bodies.removeFromParent();
+    this.crates.removeFromParent();
+    this.bodies.dispose();
+    this.crates.dispose();
+    this.bodyGeometry.dispose();
+    this.bodyMaterial.dispose();
+    this.crateGeometry.dispose();
+    this.crateMaterial.dispose();
+    this.blobs.dispose();
   }
 }

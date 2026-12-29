@@ -1,6 +1,9 @@
 import gridConfig from "../../../shared-data/grid.json";
 import materialsConfig from "../../../shared-data/materials.json";
-import { BlockType, isClimbableBlock, isSolidBlock } from "./BlockType";
+import {
+  BlockType, isClimbableBlock, isNaturalGround, isSlopeOrCliffBlock, isSolidBlock
+} from "./BlockType";
+import { PropType, isBlockingProp } from "./PropType";
 
 /** Value of buildingId in a cell no building stands in. */
 export const NO_BUILDING = -1;
@@ -18,6 +21,21 @@ export class VoxelGrid {
   public readonly seaMask: Uint8Array;
   /** Id of the building that occupies the cell (the cell a unit would stand in), NO_BUILDING elsewhere. */
   public readonly buildingId: Int16Array;
+  /** Surface prop in the cell (PropType): 0 none, 1 palm, 2 forest tree, 3 boulder, 4 ore vein, 5 stone deposit. */
+  public readonly propType: Uint8Array;
+  /** Remaining hit points of the prop standing in the cell, 0 without a prop. */
+  public readonly propHp: Uint8Array;
+  /** Bumped whenever a prop is added, damaged or removed. */
+  private propChanges: number = 0;
+  /** Bumped whenever any cell's block type changes, for renderers that rebuild cached meshes. */
+  private terrainChanges: number = 0;
+  /** Bumped whenever blocks, props, buildings or water may have changed road obstacles. */
+  private obstacleChanges: number = 0;
+  private drySandCountValue: number = 0;
+
+  public get drySandCount(): number {
+    return this.drySandCountValue;
+  }
 
   constructor() {
     this.totalCells = this.width * this.depth * this.height;
@@ -27,6 +45,30 @@ export class VoxelGrid {
     this.erosionProgress = new Uint8Array(this.totalCells);
     this.seaMask = new Uint8Array(this.width * this.depth);
     this.buildingId = new Int16Array(this.totalCells).fill(NO_BUILDING);
+    this.propType = new Uint8Array(this.totalCells);
+    this.propHp = new Uint8Array(this.totalCells);
+  }
+
+  public get obstacleVersion(): number {
+    return this.obstacleChanges;
+  }
+
+  /** Lets systems that edit walkability or water directly notify road validation. */
+  public touchObstacles(): void {
+    this.obstacleChanges++;
+  }
+
+  public get propVersion(): number {
+    return this.propChanges;
+  }
+
+  public get terrainVersion(): number {
+    return this.terrainChanges;
+  }
+
+  /** Lets systems that edit blockType directly (e.g. sluice toggles) notify renderers. */
+  public touchTerrain(): void {
+    this.terrainChanges++;
   }
 
   public isInBounds(x: number, y: number, z: number): boolean {
@@ -35,6 +77,25 @@ export class VoxelGrid {
       y >= 0 && y < this.height &&
       z >= 0 && z < this.depth
     );
+  }
+
+  /**
+   * Fast generator-only write: bypasses support checks, gravity and column
+   * sanitisation. The generator rebuilds the whole grid from scratch and calls
+   * touchTerrain() once when done.
+   */
+  public setGeneratedBlock(x: number, y: number, z: number, type: BlockType): void {
+    if (!this.isInBounds(x, y, z)) return;
+    const idx = this.getIndex(x, y, z);
+    const previous = this.blockType[idx] as BlockType;
+    if (previous === type) return;
+    if (previous === BlockType.DrySand) this.drySandCountValue--;
+    if (type === BlockType.DrySand) this.drySandCountValue++;
+    this.blockType[idx] = type;
+    const key = String(type) as keyof typeof materialsConfig;
+    this.blockHp[idx] = materialsConfig[key]?.maxHp ?? 0;
+    this.erosionProgress[idx] = 0;
+    if (isSolidBlock(type)) this.waterLevel[idx] = 0;
   }
 
   public getIndex(x: number, y: number, z: number): number {
@@ -72,16 +133,25 @@ export class VoxelGrid {
     const idx = this.getIndex(x, y, z);
     // A building keeps its ground: nothing goes into its cells and the block it stands on stays.
     if (this.buildingId[idx] !== NO_BUILDING) return false;
-    if (type === BlockType.Air && y + 1 < this.height && this.buildingId[idx + this.width * this.depth] !== NO_BUILDING) {
-      return false;
+    if (type === BlockType.Air && y + 1 < this.height) {
+      const aboveIdx = idx + this.width * this.depth;
+      if (this.buildingId[aboveIdx] !== NO_BUILDING) return false;
     }
 
+    const previousType = this.blockType[idx] as BlockType;
+    // Mountain rock is permanent island terrain: it cannot be dug out or replaced.
+    if (isSlopeOrCliffBlock(previousType) && type !== previousType) return false;
+    if (this.propType[idx] !== 0 && type !== BlockType.Air) return false;
+    if (previousType === BlockType.DrySand && type !== BlockType.DrySand) this.drySandCountValue--;
+    if (previousType !== BlockType.DrySand && type === BlockType.DrySand) this.drySandCountValue++;
+    if (previousType !== type) this.terrainChanges++;
     this.blockType[idx] = type;
     this.erosionProgress[idx] = 0;
 
     if (isSolidBlock(type)) {
       this.waterLevel[idx] = 0;
     }
+    this.obstacleChanges++;
 
     const key = String(type) as keyof typeof materialsConfig;
     this.blockHp[idx] = materialsConfig[key]?.maxHp ?? 0;
@@ -89,6 +159,7 @@ export class VoxelGrid {
     if (type === BlockType.Air) {
       this.applyColumnGravity(x, y + 1, z);
     }
+    this.sanitizePropColumn(x, z);
     return true;
   }
 
@@ -97,19 +168,24 @@ export class VoxelGrid {
     for (let y = startY; y < this.height; y++) {
       const idx = this.getIndex(x, y, z);
       const current = this.blockType[idx] as BlockType;
-      if (current === BlockType.Air) continue;
+      if (current === BlockType.Air || isSlopeOrCliffBlock(current)) continue;
 
       const belowIdx = this.getIndex(x, y - 1, z);
       if (!isSolidBlock(this.blockType[belowIdx] as BlockType)) {
-        if (idx + this.width * this.depth < this.totalCells && this.buildingId[idx + this.width * this.depth] !== NO_BUILDING) {
+        const above = idx + this.width * this.depth;
+        if (above < this.totalCells && this.buildingId[above] !== NO_BUILDING) {
           continue;
         }
+        if (current === BlockType.DrySand) this.drySandCountValue--;
         this.blockType[idx] = BlockType.Air;
+        this.terrainChanges++;
         this.blockHp[idx] = 0;
         this.erosionProgress[idx] = 0;
         collapsedCount++;
       }
     }
+    if (collapsedCount > 0) this.obstacleChanges++;
+    this.sanitizePropColumn(x, z);
     return collapsedCount;
   }
 
@@ -119,6 +195,25 @@ export class VoxelGrid {
     return isSolidBlock(this.blockType[this.getIndex(x, y, z)] as BlockType);
   }
 
+  /** Subtracts damage from a block's hit points; true when the block was destroyed and removed. */
+  public damageBlock(x: number, y: number, z: number, amount: number): boolean {
+    if (!this.isInBounds(x, y, z) || y < 1 || amount <= 0) return false;
+    const idx = this.getIndex(x, y, z);
+    if (!isSolidBlock(this.blockType[idx] as BlockType)) return false;
+    if (isSlopeOrCliffBlock(this.blockType[idx] as BlockType)) return false;
+    if (this.buildingId[idx] !== NO_BUILDING) return false;
+    const above = idx + this.width * this.depth;
+    if (above < this.totalCells && this.buildingId[above] !== NO_BUILDING) {
+      return false;
+    }
+    if (this.blockHp[idx] > amount) {
+      this.blockHp[idx] -= amount;
+      return false;
+    }
+    const removed = this.setBlock(x, y, z, BlockType.Air);
+    return removed && !isSolidBlock(this.blockType[idx] as BlockType);
+  }
+
   /** Whether a building may stand in the cell: inside the grid, and holding no block, water or building. */
   public isCellVacant(x: number, y: number, z: number): boolean {
     if (!this.isInBounds(x, y, z)) return false;
@@ -126,7 +221,8 @@ export class VoxelGrid {
     return (
       this.blockType[idx] === BlockType.Air &&
       this.waterLevel[idx] === 0 &&
-      this.buildingId[idx] === NO_BUILDING
+      this.buildingId[idx] === NO_BUILDING &&
+      !isBlockingProp(this.propType[idx] as PropType)
     );
   }
 
@@ -135,14 +231,96 @@ export class VoxelGrid {
     const idx = this.getIndex(x, y, z);
     if (isSolidBlock(this.blockType[idx] as BlockType)) return false;
     if (this.buildingId[idx] !== NO_BUILDING) return false;
-    return isSolidBlock(this.blockType[this.getIndex(x, y - 1, z)] as BlockType);
+    if (isBlockingProp(this.propType[idx] as PropType)) return false;
+    const support = this.blockType[this.getIndex(x, y - 1, z)] as BlockType;
+    return support !== BlockType.CliffRock && isSolidBlock(support);
   }
 
-  /**
-   * Step between two horizontally adjacent cells. Same level is always walkable;
-   * one level up or down (climb/descend) requires the block under the upper cell
-   * to be climbable. Larger height differences are never passable.
-   */
+  /** Prop standing in the cell, PropType.None when there is none or the cell is out of bounds. */
+  public getPropType(x: number, y: number, z: number): PropType {
+    if (!this.isInBounds(x, y, z)) return PropType.None;
+    return this.propType[this.getIndex(x, y, z)] as PropType;
+  }
+
+  public hasProp(x: number, y: number, z: number): boolean {
+    return this.getPropType(x, y, z) !== PropType.None;
+  }
+
+  /** Whether a physical prop (tree or boulder) occupies the cell; ore veins do not block. */
+  public hasBlockingProp(x: number, y: number, z: number): boolean {
+    if (!this.isInBounds(x, y, z)) return false;
+    return isBlockingProp(this.propType[this.getIndex(x, y, z)] as PropType);
+  }
+
+  /** Places a prop in a free standable cell; false when the cell cannot hold one. */
+  public setProp(x: number, y: number, z: number, type: PropType, hp: number): boolean {
+    if (type === PropType.None) return this.clearProp(x, y, z);
+    if (hp < 1 || !this.isInBounds(x, y, z)) return false;
+    const idx = this.getIndex(x, y, z);
+    if (this.propType[idx] !== PropType.None) return false;
+    if (!this.isStandable(x, y, z)) return false;
+    if (this.waterLevel[idx] !== 0 || this.blockType[idx] !== BlockType.Air) return false;
+    const support = this.blockType[this.getIndex(x, y - 1, z)] as BlockType;
+    if (type === PropType.OreVein && support !== BlockType.SlopeRock) return false;
+    if (type === PropType.StoneDeposit && !isNaturalGround(support)) return false;
+    this.propType[idx] = type;
+    this.propHp[idx] = Math.max(1, Math.min(255, Math.floor(hp)));
+    this.propChanges++;
+    this.obstacleChanges++;
+    return true;
+  }
+
+  /** Removes the prop in the cell, leaving the cell free to walk through. */
+  public clearProp(x: number, y: number, z: number): boolean {
+    if (!this.isInBounds(x, y, z)) return false;
+    return this.clearPropIndex(this.getIndex(x, y, z));
+  }
+
+  /** Damages a prop; true when its hit points ran out and the cell was cleared. */
+  public damageProp(x: number, y: number, z: number, amount: number): boolean {
+    if (amount <= 0 || !this.isInBounds(x, y, z)) return false;
+    const idx = this.getIndex(x, y, z);
+    if (this.propType[idx] === PropType.None) return false;
+    if (this.propHp[idx] > amount) {
+      this.propHp[idx] -= amount;
+      this.propChanges++;
+      return false;
+    }
+    this.clearPropIndex(idx);
+    return true;
+  }
+
+  private clearPropIndex(idx: number): boolean {
+    if (this.propType[idx] === PropType.None) return false;
+    this.propType[idx] = PropType.None;
+    this.propHp[idx] = 0;
+    this.propChanges++;
+    this.obstacleChanges++;
+    return true;
+  }
+
+  /** Drops props whose supporting block or free cell disappeared. */
+  private sanitizePropColumn(x: number, z: number): void {
+    for (let y = 1; y < this.height; y++) {
+      const idx = this.getIndex(x, y, z);
+      const prop = this.propType[idx] as PropType;
+      if (prop === PropType.None) continue;
+      const support = this.blockType[this.getIndex(x, y - 1, z)] as BlockType;
+      const specialSupport =
+        prop === PropType.OreVein ? support === BlockType.SlopeRock :
+        prop === PropType.StoneDeposit ? isNaturalGround(support) : true;
+      const supported =
+        this.blockType[idx] === BlockType.Air &&
+        this.buildingId[idx] === NO_BUILDING &&
+        this.waterLevel[idx] === 0 &&
+        support !== BlockType.CliffRock &&
+        isSolidBlock(support) &&
+        specialSupport;
+      if (!supported) this.clearPropIndex(idx);
+    }
+  }
+
+  /** Same-level steps are free; climbing one level needs a climbable support block. */
   public canStep(
     fromX: number, fromY: number, fromZ: number,
     toX: number, toY: number, toZ: number
@@ -152,6 +330,12 @@ export class VoxelGrid {
     const dz = toZ - fromZ;
     if (Math.abs(dx) + Math.abs(dz) !== 1 || Math.abs(dy) > 1) return false;
     if (!this.isStandable(fromX, fromY, fromZ) || !this.isStandable(toX, toY, toZ)) return false;
+    if (
+      this.blockType[this.getIndex(fromX, fromY - 1, fromZ)] === BlockType.CliffRock ||
+      this.blockType[this.getIndex(toX, toY - 1, toZ)] === BlockType.CliffRock
+    ) {
+      return false;
+    }
     if (dy === 0) return true;
 
     const upperX = dy > 0 ? toX : fromX;

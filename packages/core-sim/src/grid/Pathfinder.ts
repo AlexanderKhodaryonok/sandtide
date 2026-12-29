@@ -1,5 +1,7 @@
 import pathfindingConfig from "../../../shared-data/pathfinding.json";
+import { BlockType } from "./BlockType";
 import { OpenList } from "./OpenList";
+import { PropType, isBlockingProp } from "./PropType";
 import { VoxelGrid } from "./VoxelGrid";
 
 export interface GridPos {
@@ -24,41 +26,29 @@ export class Pathfinder {
   private readonly minStepCost: number;
   private readonly gScore: Int32Array;
   private readonly cameFrom: Int32Array;
-  private readonly closed: Uint8Array;
+  // Generation stamps avoid clearing grid-sized buffers on every search.
+  private readonly gStamp: Uint16Array;
+  private readonly closedStamp: Uint16Array;
+  private searchGeneration = 0;
   private readonly open: OpenList;
 
   constructor(private readonly grid: VoxelGrid) {
-    this.minStepCost = Math.min(pathfindingConfig.walkStepCost, pathfindingConfig.climbStepCost);
+    const cfg = pathfindingConfig;
+    this.minStepCost = Math.min(cfg.walkStepCost, cfg.climbStepCost);
     this.gScore = new Int32Array(grid.totalCells);
     this.cameFrom = new Int32Array(grid.totalCells);
-    this.closed = new Uint8Array(grid.totalCells);
-    this.open = new OpenList(grid.totalCells);
+    this.gStamp = new Uint16Array(grid.totalCells);
+    this.closedStamp = new Uint16Array(grid.totalCells);
+    this.open = new OpenList(Math.min(grid.totalCells, 256));
   }
 
   /** Cell indices from start to goal inclusive, or null when there is no route. */
   public findPath(start: GridPos, goal: GridPos): Int32Array | null {
     if (!this.grid.isStandable(start.x, start.y, start.z)) return null;
     if (!this.grid.isStandable(goal.x, goal.y, goal.z)) return null;
-
-    this.gScore.fill(NONE);
-    this.cameFrom.fill(NONE);
-    this.closed.fill(0);
-    this.open.clear();
-
-    const startIdx = this.grid.getIndex(start.x, start.y, start.z);
-    const goalIdx = this.grid.getIndex(goal.x, goal.y, goal.z);
-    this.gScore[startIdx] = 0;
-    const startH = this.heuristic(start.x, start.z, goal);
-    this.open.push(startIdx, startH, startH);
-
-    while (this.open.count > 0) {
-      const current = this.open.pop();
-      if (this.closed[current] === 1) continue;
-      if (current === goalIdx) return this.reconstruct(goalIdx);
-      this.closed[current] = 1;
-      this.expand(current, goal);
-    }
-    return null;
+    if (this.grid.hasBlockingProp(start.x, start.y, start.z)) return null;
+    if (this.grid.hasBlockingProp(goal.x, goal.y, goal.z)) return null;
+    return this.search(start, goal);
   }
 
   /**
@@ -88,11 +78,41 @@ export class Pathfinder {
     return -1;
   }
 
-  private expand(current: number, goal: GridPos): void {
-    const x = this.grid.getX(current);
-    const y = this.grid.getY(current);
-    const z = this.grid.getZ(current);
+  private search(start: GridPos, goal: GridPos): Int32Array | null {
+    this.searchGeneration++;
+    if (this.searchGeneration > 0xffff) {
+      this.searchGeneration = 1;
+      this.gStamp.fill(0);
+      this.closedStamp.fill(0);
+    }
+    const generation = this.searchGeneration;
+    this.open.clear();
+
+    const startIdx = this.grid.getIndex(start.x, start.y, start.z);
+    const goalIdx = this.grid.getIndex(goal.x, goal.y, goal.z);
+    this.gStamp[startIdx] = generation;
+    this.gScore[startIdx] = 0;
+    this.cameFrom[startIdx] = NONE;
+    const startH = this.heuristic(start.x, start.z, goal);
+    this.open.push(startIdx, startH, startH);
+
+    while (this.open.count > 0) {
+      const current = this.open.pop();
+      if (this.closedStamp[current] === generation) continue;
+      if (current === goalIdx) return this.reconstruct(goalIdx);
+      this.closedStamp[current] = generation;
+      this.expand(current, goal, generation);
+    }
+    return null;
+  }
+
+  private expand(current: number, goal: GridPos, generation: number): void {
+    const grid = this.grid;
+    const x = grid.getX(current);
+    const y = grid.getY(current);
+    const z = grid.getZ(current);
     const g = this.gScore[current];
+    const cfg = pathfindingConfig;
 
     for (let d = 0; d < DIR_X.length; d++) {
       const nx = x + DIR_X[d];
@@ -102,13 +122,20 @@ export class Pathfinder {
       for (let s = 0; s < STEP_DY.length; s++) {
         const dy = STEP_DY[s];
         const ny = y + dy;
-        if (!this.grid.canStep(x, y, z, nx, ny, nz)) continue;
+        if (ny < 1 || ny >= grid.height) continue;
+        // Cliff rock is never traversable, even across a zero or one level step.
+        if (grid.blockType[grid.getIndex(nx, ny - 1, nz)] === BlockType.CliffRock) continue;
+        if (!grid.canStep(x, y, z, nx, ny, nz)) continue;
 
-        const nIdx = this.grid.getIndex(nx, ny, nz);
-        const gNew = g + (dy === 0 ? pathfindingConfig.walkStepCost : pathfindingConfig.climbStepCost);
-        const gOld = this.gScore[nIdx];
-        if (gOld !== NONE && gNew >= gOld) continue;
+        const nIdx = grid.getIndex(nx, ny, nz);
+        // Trees and boulders occupy the cell they stand in: walkers must route around them.
+        if (isBlockingProp(grid.propType[nIdx] as PropType)) continue;
 
+        const stepCost = dy === 0 ? cfg.walkStepCost : cfg.climbStepCost;
+        const gNew = g + stepCost;
+        if (this.gStamp[nIdx] === generation && gNew >= this.gScore[nIdx]) continue;
+
+        this.gStamp[nIdx] = generation;
         this.gScore[nIdx] = gNew;
         this.cameFrom[nIdx] = current;
         this.open.push(nIdx, gNew + h, h);

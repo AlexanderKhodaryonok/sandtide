@@ -2,9 +2,44 @@
   "carrier": {
     "walkSpeedCellsPerSec": 2.5,
     "climbSpeedCellsPerSec": 1.5,
-    "count": 3,
+    "initialCapacity": 3,
     "capacity": 1,
     "loadTicks": 5
   },
-  "testUnitSpawn": { "x": 11, "y": 1, "z": 11 }
+  "testUnitSpawn": { "x": 303, "y": 2, "z": 440 },
+  "squadRally": { "x": 303, "y": 2, "z": 460 },
+  "maxPlayerSquads": 2,
+  "playerSquads": {
+    "Shieldbearers": {
+      "unitCount": 6,
+      "unitHp": 50,
+      "damagePerSec": 12,
+      "speedCellsPerSec": 2.0,
+      "frontDamageBlock": 0.9,
+      "recruitCost": { "Planks": 8, "Rum": 4 }
+    },
+    "Sappers": {
+      "unitCount": 4,
+      "unitHp": 35,
+      "damagePerSec": 18,
+      "speedCellsPerSec": 2.8,
+      "digMs": 2500,
+      "recruitCost": { "Planks": 6, "Rum": 4 }
+    }
+  },
+  "enemySquads": {
+    "Musketeers": {
+      "unitCount": 6,
+      "unitHp": 30,
+      "damagePerSec": 15,
+      "speedCellsPerSec": 2.2,
+      "attackRangeCells": 3
+    },
+    "Bombers": {
+      "unitCount": 3,
+      "unitHp": 40,
+      "damagePerSec": 0,
+      "speedCellsPerSec": 2.5
+    }
+  }
 }
