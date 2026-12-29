@@ -2076,7 +2076,7 @@ export class VoxelScene {
     this.updateGhost();
     this.syncUnit(events);
     this.carrierRenderer.sync(
-      this.sim.logistics.carriers, this.sim.tickProgress,
+      this.sim.logistics.carriers, this.sim.tickProgress, timeTicks,
       (x, z) => this.getSurfaceHeightAt(x, z)
     );
     this.squadRenderer.sync(
