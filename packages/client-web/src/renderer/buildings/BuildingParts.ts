@@ -48,15 +48,20 @@ export const SLATE_LIGHT = flatMaterial(0x94a3b8, 0.9);
 export const IRON = standardMaterial(0x1e293b, 0.45, 0.5);
 export const IRON_LIGHT = standardMaterial(0x64748b, 0.4, 0.6);
 export const STEEL = standardMaterial(0xdbe4ee, 0.35, 0.45);
+export const STEEL_BLADE = metalMaterial(0x9aa3ab, 0.18);
 export const COPPER = metalMaterial(0xb45309, 0.16);
 export const COPPER_DARK = metalMaterial(0x7c2d12, 0.14);
 export const GOLD = metalMaterial(0xe8b923, 0.34);
 export const GOLD_DARK = metalMaterial(0xb8860b, 0.28);
 export const SCARLET = flatMaterial(0xc93b2b, 0.82);
 export const TURQUOISE = flatMaterial(0x2b9eb3, 0.78);
+export const OCHRE = flatMaterial(0xd49b4b, 0.8);
 export const ROPE = flatMaterial(0xc8a56a, 0.9);
-export const CANVAS = flatMaterial(0xe9dcc0, 0.86);
-export const CANVAS_DARK = flatMaterial(0xbfa77f, 0.9);
+// Sails are rendered as thin cloth sheets, so canvas needs both faces.
+export const CANVAS = flatMaterial(0xe9dcc0, 0.86, 0.02, true);
+export const CANVAS_DARK = flatMaterial(0xbfa77f, 0.9, 0.02, true);
+export const PALM_LEAF = flatMaterial(0x3f7d3a, 0.82);
+export const PALM_LEAF_DARK = flatMaterial(0x2c5e2e, 0.86);
 export const BONE = flatMaterial(0xf4ead2, 0.82);
 export const WINDOW_LIT = new THREE.MeshStandardMaterial({
   color: 0xffd27a,
@@ -104,29 +109,160 @@ export const UNIT_BOX_GEO = new THREE.BoxGeometry(1, 1, 1);
 // Shared low-poly board: the deck and other plank parts only scale this geometry.
 const DECK_BOARD_GEO = new RoundedBoxGeometry(1, 0.09, 1, 2, 0.025);
 
-/** A crooked plank foundation under a building: uneven boards with gaps and slight tilts. */
+/** Deterministic 0..1 wobble so deck boards can be irregular without random state. */
+function deckWobble(index: number, salt: number): number {
+  return Math.sin(index * 12.9898 + salt * 78.233) * 0.5 + 0.5;
+}
+
+/**
+ * A crooked plank foundation under a building: uneven boards with gaps and slight tilts.
+ * When `octagonal` is true the boards are clipped to a lopsided eight-sided platform
+ * with a dark core underlay and overhanging bevel planks.
+ */
 export function addCrookedDeck(
   parent: THREE.Object3D,
   boards: number,
   material: THREE.Material = WOOD,
   accent: THREE.Material = WOOD_PALE,
   width = 1.88,
-  depth = 1.88
+  depth = 1.88,
+  octagonal = false
 ): void {
-  // Hidden cross beams bridge gaps and keep the deck from looking like a floating mat.
-  for (const z of [-depth * 0.32, 0, depth * 0.32]) {
-    const beam = part(parent, UNIT_BOX_GEO, material, 0.015, 0.02, z, 0, 0.015, 0.01);
-    beam.scale.set(width * 0.88, 0.05, 0.075);
+  if (!octagonal) {
+    // Hidden cross beams bridge gaps and keep the deck from looking like a floating mat.
+    for (const z of [-depth * 0.32, 0, depth * 0.32]) {
+      const beam = part(parent, UNIT_BOX_GEO, material, 0.015, 0.02, z, 0, 0.015, 0.01);
+      beam.scale.set(width * 0.88, 0.05, 0.075);
+    }
+    for (let i = 0; i < boards; i++) {
+      const boardDepth = (depth / boards) * 0.86;
+      const board = part(
+        parent, DECK_BOARD_GEO, i % 2 === 0 ? material : accent,
+        ((i % 3) - 1) * 0.035, 0.045 + (i % 2) * 0.012,
+        -depth * 0.5 + (i + 0.5) * (depth / boards),
+        0.025 * ((i % 3) - 1), 0.03 * ((i % 2) * 2 - 1), 0.045 * ((i % 2) * 2 - 1)
+      );
+      board.scale.set(width * (0.94 + (i % 3) * 0.025), 1, boardDepth);
+    }
+    return;
   }
+
+  const halfW = width * 0.5;
+  const halfD = depth * 0.5;
+  const cut = Math.min(width, depth) * 0.165;
+  const rawCorners: readonly (readonly [number, number])[] = [
+    [-halfW + cut, -halfD], [halfW - cut, -halfD],
+    [halfW, -halfD + cut], [halfW, halfD - cut],
+    [halfW - cut, halfD], [-halfW + cut, halfD],
+    [-halfW, halfD - cut], [-halfW, -halfD + cut]
+  ];
+  const cornerJitter: readonly (readonly [number, number])[] = [
+    [0.012, 0.01], [-0.01, 0.015], [0.01, -0.012], [-0.008, 0.01],
+    [0.012, -0.01], [-0.01, -0.012], [0.008, 0.012], [-0.012, -0.008]
+  ];
+  const polygon = rawCorners.map(([x, z], i) =>
+    [x + cornerJitter[i][0], z + cornerJitter[i][1]] as [number, number]
+  );
+
+  // Dark octagonal underlay fills the gaps between the top boards.
+  const shape = new THREE.Shape();
+  polygon.forEach(([x, z], i) => {
+    if (i === 0) shape.moveTo(x, -z);
+    else shape.lineTo(x, -z);
+  });
+  shape.closePath();
+  const coreGeometry = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.045, bevelEnabled: true, bevelSize: 0.012,
+    bevelThickness: 0.008, bevelSegments: 1, steps: 1
+  });
+  coreGeometry.rotateX(-Math.PI / 2);
+  part(parent, coreGeometry, WOOD_DARK, 0, 0.006, 0);
+
+  const spanAtZ = (z: number): [number, number] => {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    for (let i = 0; i < polygon.length; i++) {
+      const a = polygon[i];
+      const b = polygon[(i + 1) % polygon.length];
+      if ((a[1] <= z && b[1] >= z) || (b[1] <= z && a[1] >= z)) {
+        const dz = b[1] - a[1];
+        if (Math.abs(dz) < 1e-5) continue;
+        const x = a[0] + ((b[0] - a[0]) * (z - a[1])) / dz;
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+      }
+    }
+    return [minX, maxX];
+  };
+
+  const rowDepth = depth / boards;
+  const addDeckBoard = (
+    x: number, y: number, z: number, length: number, boardDepth: number,
+    boardMaterial: THREE.Material, rx: number, ry: number, rz: number
+  ): void => {
+    const board = part(parent, DECK_BOARD_GEO, boardMaterial, x, y, z, rx, ry, rz);
+    board.scale.set(length, 1, boardDepth);
+  };
+
   for (let i = 0; i < boards; i++) {
-    const boardDepth = (depth / boards) * 0.86;
-    const board = part(
-      parent, DECK_BOARD_GEO, i % 2 === 0 ? material : accent,
-      ((i % 3) - 1) * 0.035, 0.045 + (i % 2) * 0.012,
-      -depth * 0.5 + (i + 0.5) * (depth / boards),
-      0.025 * ((i % 3) - 1), 0.03 * ((i % 2) * 2 - 1), 0.045 * ((i % 2) * 2 - 1)
+    const z = -halfD + (i + 0.5) * rowDepth + ((i % 3) - 1) * rowDepth * 0.035;
+    const gap = rowDepth * (0.13 + ((i * 3) % 3) * 0.025);
+    const boardDepth = rowDepth - gap;
+    const [minX, maxX] = spanAtZ(z);
+    const left = minX + (i % 3) * 0.025;
+    const protrusion = i % 4 === 0 ? 0.07 : i % 4 === 2 ? -0.045 : 0.015;
+    const right = maxX - ((i + 1) % 3) * 0.03 + protrusion;
+    const y = 0.043 + (i % 2) * 0.011 + (deckWobble(i, 1) - 0.5) * 0.012;
+    const roll = ((i % 3) - 1) * 0.03 + (deckWobble(i, 3) - 0.5) * 0.04;
+    const pitch = ((i % 2) * 2 - 1) * 0.02 + (deckWobble(i, 4) - 0.5) * 0.025;
+    const yaw = ((i % 5) - 2) * 0.012 + (deckWobble(i, 2) - 0.5) * 0.03;
+    const boardMaterial = i % 2 === 0 ? material : accent;
+    if (i % 4 === 1 && right - left > 0.55) {
+      const splitX = left + (right - left) * (0.42 + deckWobble(i, 5) * 0.16);
+      const splitGap = 0.05 + deckWobble(i, 6) * 0.03;
+      const leftLen = splitX - splitGap * 0.5 - left;
+      const rightLen = right - (splitX + splitGap * 0.5);
+      addDeckBoard(
+        left + leftLen * 0.5, y, z + (deckWobble(i, 7) - 0.5) * 0.02,
+        leftLen, boardDepth, boardMaterial, pitch, yaw, roll
+      );
+      addDeckBoard(
+        splitX + splitGap * 0.5 + rightLen * 0.5, y + (i % 2 === 0 ? 0.007 : -0.004),
+        z + (deckWobble(i, 8) - 0.5) * 0.03,
+        rightLen, boardDepth * 0.94, i % 2 === 0 ? accent : material,
+        -pitch * 0.8, -yaw * 0.6, -roll * 0.8
+      );
+      continue;
+    }
+    addDeckBoard((left + right) * 0.5, y, z, right - left, boardDepth, boardMaterial, pitch, yaw, roll);
+  }
+
+  // Four lopsided bevel planks straddle the octagon diagonals, overlapping the row
+  // boards inside and jutting slightly past the cut corners.
+  const bevels: readonly (readonly [number, number])[] = [[1, 2], [3, 4], [5, 6], [7, 0]];
+  for (let k = 0; k < bevels.length; k++) {
+    const a = polygon[bevels[k][0]];
+    const b = polygon[bevels[k][1]];
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const length = Math.hypot(dx, dz);
+    const mx = (a[0] + b[0]) * 0.5;
+    const mz = (a[1] + b[1]) * 0.5;
+    let nx = dz / length;
+    let nz = -dx / length;
+    if (nx * mx + nz * mz < 0) {
+      nx = -nx;
+      nz = -nz;
+    }
+    const boardDepth = rowDepth * (1.0 + (k % 2) * 0.08);
+    const offset = (k % 2) * 0.018;
+    addDeckBoard(
+      mx + nx * offset, 0.05 + (k % 2) * 0.014,
+      mz + nz * offset, length * (1.04 + deckWobble(k + 11, 1) * 0.18),
+      boardDepth, k % 2 === 0 ? accent : material,
+      0.03 * ((k % 2) * 2 - 1), -Math.atan2(dz, dx) + ((k % 2) * 2 - 1) * 0.03,
+      0.035 * ((k % 3) - 1)
     );
-    board.scale.set(width * (0.94 + (i % 3) * 0.025), 1, boardDepth);
   }
 }
 
