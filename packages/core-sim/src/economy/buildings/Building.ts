@@ -37,15 +37,15 @@ export abstract class Building {
 
   /** Fill of the buffer goods are brought into, 0..1. Zero for a building without one. */
   public getInputFill(): number {
-    return this.def.inputStorage > 0 ? 1 - this.getReceiveRoom() / this.def.inputStorage : 0;
+    return this.def.inputBufferMax > 0 ? 1 - this.getReceiveRoom() / this.def.inputBufferMax : 0;
   }
 
   /** Fill of the buffer goods are taken from, 0..1: for a warehouse, how full its storage is. */
   public getOutputFill(): number {
-    if (this.def.outputStorage <= 0) return 0;
+    if (this.def.outputBufferMax <= 0) return 0;
     let total = 0;
     for (let r = 0; r < RESOURCE_COUNT; r++) total += this.getGoodsCount(r as ResourceType);
-    return total / this.def.outputStorage;
+    return total / this.def.outputBufferMax;
   }
 
   /** Fixed door position of this building in deci-cells. */

@@ -7,6 +7,7 @@ import {
   CellOccupancy, SpawnCell, findCarrierSpawnCell, isAccessClear
 } from "./BuildingAccess";
 import { BuildRejectReason, BuildingType, getBuildingDef } from "./BuildingDef";
+import { terrainOfBlock } from "./Terrain";
 import { Distillery } from "./Distillery";
 import { FalconetTurret } from "./FalconetTurret";
 import { Quarry } from "./Quarry";
@@ -88,6 +89,9 @@ export class BuildingManager {
         if (!isSolidBlock(support) || support === BlockType.CliffRock) {
           return BuildRejectReason.NoGround;
         }
+        if (!def.allowsTerrain(terrainOfBlock(support))) {
+          return BuildRejectReason.TerrainNotAllowed;
+        }
         // The body needs its own cells and the ones above them free.
         if (!grid.isCellVacant(cx, y, cz) || !grid.isCellVacant(cx, y + 1, cz)) return BuildRejectReason.Obstructed;
       }
@@ -96,7 +100,7 @@ export class BuildingManager {
     if (!isAccessClear(grid, def, x, y, z)) return BuildRejectReason.AccessBlocked;
 
     for (let r = 0; r < RESOURCE_COUNT; r++) {
-      const cost = def.cost[r];
+      const cost = def.buildCost[r];
       if (cost === 0) continue;
       if (this.hubBuilding === null || this.hubBuilding.getGoodsCount(r as ResourceType) < cost) {
         return BuildRejectReason.NotEnoughResources;
@@ -121,7 +125,7 @@ export class BuildingManager {
     const hub = this.hubBuilding;
     if (hub !== null) {
       for (let r = 0; r < RESOURCE_COUNT; r++) {
-        if (def.cost[r] > 0) hub.takeGoods(r as ResourceType, def.cost[r]);
+        if (def.buildCost[r] > 0) hub.takeGoods(r as ResourceType, def.buildCost[r]);
       }
     }
     const building = this.create(type, this.nextId++, x, y, z);

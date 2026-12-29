@@ -1,10 +1,8 @@
 import unitsConfig from "../../../shared-data/units.json";
-import { AmountsJson, RESOURCE_COUNT, copyAmounts } from "../economy/resources/Resources";
+import { RESOURCE_COUNT } from "../economy/resources/Resources";
+import { getSquadRecruitDef, SquadType } from "../economy/RecruitmentConfig";
 
-export enum SquadType {
-  Shieldbearers = 0,
-  Sappers = 1
-}
+export { SquadType } from "../economy/RecruitmentConfig";
 
 /** Eight compass directions, clockwise from North (grid -Z). */
 export enum SquadFacing {
@@ -22,8 +20,6 @@ export enum SquadFacing {
 const FACING_X: readonly number[] = [0, Math.SQRT1_2, 1, Math.SQRT1_2, 0, -Math.SQRT1_2, -1, -Math.SQRT1_2];
 const FACING_Z: readonly number[] = [-1, -Math.SQRT1_2, 0, Math.SQRT1_2, 1, Math.SQRT1_2, 0, -Math.SQRT1_2];
 
-export const MAX_PLAYER_SQUADS: number = unitsConfig.maxPlayerSquads;
-
 /** Dry ground near the warehouse where newly hired squads muster. */
 export const SQUAD_RALLY: Readonly<{ x: number; y: number; z: number }> = unitsConfig.squadRally;
 
@@ -34,7 +30,6 @@ interface SquadJson {
   readonly speedCellsPerSec: number;
   readonly frontDamageBlock?: number;
   readonly digMs?: number;
-  readonly recruitCost: AmountsJson;
 }
 
 /** The balance stats of one player squad type, read from shared-data/units.json. */
@@ -100,7 +95,8 @@ function readDef(name: string, row: SquadJson): PlayerSquadDef {
     frontBlock,
     readNonNegative(row.digMs ?? 0, `digMs of ${name}`)
   );
-  copyAmounts(def.recruitCost, row.recruitCost);
+  const recruitCost = getSquadRecruitDef(def.type).cost;
+  for (let r = 0; r < RESOURCE_COUNT; r++) def.recruitCost[r] = recruitCost[r];
   return def;
 }
 

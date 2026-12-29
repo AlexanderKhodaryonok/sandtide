@@ -18,8 +18,8 @@ import {
   part
 } from "./BuildingParts";
 
-const INPUT_MAX = getBuildingDef(BuildingType.Quarry).inputStorage;
-const OUTPUT_MAX = getBuildingDef(BuildingType.Quarry).outputStorage;
+const INPUT_MAX = getBuildingDef(BuildingType.Quarry).inputBufferMax;
+const OUTPUT_MAX = getBuildingDef(BuildingType.Quarry).outputBufferMax;
 const BASE_HEIGHT = 0.14;
 const BARREL_SCALE = 0.75;
 const PORTAL_X = -0.34;

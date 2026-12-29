@@ -73,7 +73,7 @@ export class FalconetRenderer {
         this.views.set(building.id, view);
         structureChanged = true;
       }
-      const charge = Math.round(building.getInputFill() * building.def.inputStorage);
+      const charge = Math.round(building.getInputFill() * building.def.inputBufferMax);
       for (let ball = 0; ball < view.balls.length; ball++) {
         view.balls[ball].visible = ball < charge;
       }

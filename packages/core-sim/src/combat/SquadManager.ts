@@ -1,4 +1,5 @@
 import { BuildingManager } from "../economy/buildings/BuildingManager";
+import { getSquadRecruitDef, MAX_PLAYER_SQUADS } from "../economy/RecruitmentConfig";
 import { RESOURCE_COUNT, ResourceType } from "../economy/resources/Resources";
 import { GridPos, Pathfinder } from "../grid/Pathfinder";
 import { VoxelGrid } from "../grid/VoxelGrid";
@@ -12,9 +13,7 @@ import {
   SquadRecruitRejectReason
 } from "./SquadEvents";
 import {
-  getPlayerSquadDef,
   isSquadType,
-  MAX_PLAYER_SQUADS,
   SQUAD_RALLY,
   SquadFacing,
   SquadType
@@ -69,11 +68,11 @@ export class SquadManager {
       return { reason: SquadRecruitRejectReason.LimitReached, squad: null };
     }
 
-    const def = getPlayerSquadDef(type);
+    const cost = getSquadRecruitDef(type).cost;
     const hub = this.buildings.hub;
     if (hub === null) return { reason: SquadRecruitRejectReason.NotEnoughResources, squad: null };
     for (let r = 0; r < RESOURCE_COUNT; r++) {
-      if (hub.getGoodsCount(r as ResourceType) < def.recruitCost[r]) {
+      if (hub.getGoodsCount(r as ResourceType) < cost[r]) {
         return { reason: SquadRecruitRejectReason.NotEnoughResources, squad: null };
       }
     }
@@ -82,7 +81,7 @@ export class SquadManager {
     if (spawn === null) return { reason: SquadRecruitRejectReason.NoRoom, squad: null };
 
     for (let r = 0; r < RESOURCE_COUNT; r++) {
-      if (def.recruitCost[r] > 0) hub.takeGoods(r as ResourceType, def.recruitCost[r]);
+      if (cost[r] > 0) hub.takeGoods(r as ResourceType, cost[r]);
     }
 
     const squad = new PlayerSquad(

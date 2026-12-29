@@ -1,4 +1,6 @@
-import { Building, BuildingType, ResourceType, getBuildingDef } from "@sandtide/core-sim";
+import {
+  Building, BuildingType, RESOURCE_ORDER, ResourceType, getBuildingDef
+} from "@sandtide/core-sim";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { BuildingModel } from "./BuildingModel";
@@ -15,7 +17,7 @@ import {
   standardMaterial
 } from "./BuildingParts";
 
-const FREE_CAPACITY = getBuildingDef(BuildingType.Warehouse).outputStorage;
+const FREE_CAPACITY = getBuildingDef(BuildingType.Warehouse).outputBufferMax;
 const DECK_Y = 0.18;
 const EAVE_Y = 1.18;
 const ROOF_Z = -0.27;
@@ -24,7 +26,8 @@ const ROOF_WIDTH = 1.5;
 const ROOF_RISE = 0.4;
 const ROOF_THICKNESS = 0.08;
 const ROOF_ANGLE = Math.atan2(ROOF_RISE, ROOF_WIDTH * 0.5);
-const GAUGE_XS = [-0.34, 0, 0.34];
+const GAUGE_GAP = 0.24;
+const GAUGE_SPAN = 1.4;
 const GAUGE_LENGTH = 0.58;
 const GAUGE_WIDTH = 0.22;
 const GAUGE_THICKNESS = 0.03;
@@ -33,8 +36,15 @@ const GAUGE_FILL_WIDTH = 0.14;
 const GAUGE_FILL_HEIGHT = 0.04;
 const GAUGE_FILL_LENGTH = GAUGE_LENGTH - 2 * GAUGE_WALL;
 const GAUGE_MIN_SCALE = 0.001;
-const GAUGE_COLORS = [0xfde68a, 0xfb923c, 0xe2e8f0]; // planks, rum, cannonballs
-const RESOURCES = [ResourceType.Planks, ResourceType.Rum, ResourceType.Cannonballs];
+const GAUGE_COLORS: ReadonlyMap<ResourceType, number> = new Map<ResourceType, number>([
+  [ResourceType.Planks, 0xfde68a],
+  [ResourceType.Rum, 0xfb923c],
+  [ResourceType.Cannonballs, 0xe2e8f0],
+  [ResourceType.Fish, 0x38bdf8],
+  [ResourceType.Bread, 0xd6a35c],
+  [ResourceType.CrabMeat, 0xfb7185]
+]);
+const RESOURCES = RESOURCE_ORDER;
 
 const TEAL = standardMaterial(0x0f766e, 0.74);
 const TEAL_DARK = standardMaterial(0x115e59, 0.8);
@@ -81,8 +91,8 @@ class RoofGauge {
 /**
  * The warehouse: a timber deck under a teal gabled canopy, with cargo (crates, rum
  * barrels and a tray of cannonballs) on the open front deck and a small hoist mast on
- * the right. Three bars on the front roof slope show how much of each resource the
- * warehouse holds.
+ * the right. A row of bars on the front roof slope shows how much of each configured
+ * resource the warehouse holds.
  */
 class WarehouseModel implements BuildingModel {
   public readonly root = new THREE.Group();
@@ -135,13 +145,17 @@ class WarehouseModel implements BuildingModel {
     const lift = ROOF_THICKNESS * 0.5 + GAUGE_THICKNESS * 0.5 + 0.003;
     const y = slopeMidY + lift * Math.cos(ROOF_ANGLE);
     const z = slopeMidZ + lift * Math.sin(ROOF_ANGLE);
-    for (let i = 0; i < GAUGE_XS.length; i++) {
-      const color = GAUGE_COLORS[i];
+    const spacing = RESOURCES.length > 1
+      ? Math.min(GAUGE_GAP, GAUGE_SPAN / (RESOURCES.length - 1))
+      : 0;
+    for (let i = 0; i < RESOURCES.length; i++) {
+      const color = GAUGE_COLORS.get(RESOURCES[i]) ?? 0xffffff;
+      const gaugeX = (i - (RESOURCES.length - 1) / 2) * spacing;
       const material = new THREE.MeshStandardMaterial({
         color, emissive: color, emissiveIntensity: 0.2, roughness: 0.5
       });
       const gauge = new RoofGauge(material);
-      gauge.group.position.set(GAUGE_XS[i], y, z);
+      gauge.group.position.set(gaugeX, y, z);
       gauge.group.rotation.x = ROOF_ANGLE;
       roof.add(gauge.group);
       this.gauges.push(gauge);

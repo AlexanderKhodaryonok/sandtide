@@ -1,15 +1,16 @@
 import roadsConfig from "../../../../shared-data/roads.json";
-import unitsConfig from "../../../../shared-data/units.json";
 import { RoadGraph } from "../../grid/RoadGraph";
 import { Building } from "../buildings/Building";
 import { BuildingManager } from "../buildings/BuildingManager";
-import { RESOURCE_COUNT, ResourceType } from "../resources/Resources";
+import { ResourceType } from "../resources/Resources";
 import { Carrier } from "./Carrier";
 import { DeliveryEvent } from "./DeliveryEvent";
 import { DeliveryRequest } from "./DeliveryRequest";
-
+import {
+  CARRIER_CONFIG, RESOURCE_PRIORITY_ORDER, getResourcePriority
+} from "./LogisticsConfig";
 /** Initial renderer capacity for carriers; the simulation pool grows with every building. */
-export const INITIAL_CARRIER_CAPACITY: number = unitsConfig.carrier.initialCapacity;
+export const INITIAL_CARRIER_CAPACITY: number = CARRIER_CONFIG.initialCapacity;
 
 /**
  * The island's transport: delivery requests are dispatched to carriers that walk
@@ -21,7 +22,7 @@ export class LogisticsManager {
 
   private readonly queue: DeliveryRequest[] = [];
   private readonly deliveries: DeliveryEvent[] = [];
-  private readonly tripAmount: number = unitsConfig.carrier.capacity;
+  private readonly tripAmount: number = CARRIER_CONFIG.capacity;
   private readonly spawnedByBuilding: Map<number, number> = new Map<number, number>();
   private readonly retiredBuildings: Set<number> = new Set<number>();
   private nextCarrierId = 0;
@@ -41,6 +42,7 @@ export class LogisticsManager {
     this.deliveries.length = 0;
     this.ensureCarriers();
     this.collectRequests();
+    this.sortRequestsByPriority();
     this.dispatch();
 
     for (let i = 0; i < this.carriers.length; i++) {
@@ -150,12 +152,12 @@ export class LogisticsManager {
     for (let i = 0; i < this.buildings.count; i++) {
       const from = this.buildings.get(i);
       if (from === hub) continue;
-      for (let r = 0; r < RESOURCE_COUNT; r++) {
-        const resource = r as ResourceType;
+      for (let p = 0; p < RESOURCE_PRIORITY_ORDER.length; p++) {
+        const resource = RESOURCE_PRIORITY_ORDER[p];
         if (from.def.outputs[resource] <= 0) continue;
         for (let j = 0; j < this.buildings.count; j++) {
           const to = this.buildings.get(j);
-          if (to === hub || to === from || to.def.inputs[resource] <= 0) continue;
+          if (to === hub || to === from || !to.def.acceptsInput(resource)) continue;
           const needed = Math.min(from.getGoodsCount(resource), to.getReceiveRoom());
           this.request(from, to, resource, needed);
         }
@@ -165,9 +167,9 @@ export class LogisticsManager {
     for (let i = 0; i < this.buildings.count; i++) {
       const building = this.buildings.get(i);
       if (building === hub) continue;
-      for (let r = 0; r < RESOURCE_COUNT; r++) {
-        const resource = r as ResourceType;
-        if (building.def.inputs[resource] <= 0) continue;
+      for (let p = 0; p < RESOURCE_PRIORITY_ORDER.length; p++) {
+        const resource = RESOURCE_PRIORITY_ORDER[p];
+        if (!building.def.acceptsInput(resource)) continue;
         const missing = Math.min(building.getReceiveRoom(), hub.getGoodsCount(resource));
         this.request(hub, building, resource, missing);
       }
@@ -176,8 +178,8 @@ export class LogisticsManager {
     for (let i = 0; i < this.buildings.count; i++) {
       const building = this.buildings.get(i);
       if (building === hub) continue;
-      for (let r = 0; r < RESOURCE_COUNT; r++) {
-        const resource = r as ResourceType;
+      for (let p = 0; p < RESOURCE_PRIORITY_ORDER.length; p++) {
+        const resource = RESOURCE_PRIORITY_ORDER[p];
         if (building.def.outputs[resource] <= 0) continue;
         this.request(building, hub, resource, building.getGoodsCount(resource));
       }
@@ -193,7 +195,6 @@ export class LogisticsManager {
       this.queue.push(new DeliveryRequest(from.id, to.id, resource, amount));
     }
   }
-
   private countToward(buildingId: number): number {
     let count = 0;
     for (let i = 0; i < this.queue.length; i++) {
@@ -216,6 +217,19 @@ export class LogisticsManager {
     }
     return count;
   }
+  /** Stable sort by configured resource priority; equal ranks keep collection order. */
+  private sortRequestsByPriority(): void {
+    for (let i = 1; i < this.queue.length; i++) {
+      const current = this.queue[i];
+      const rank = getResourcePriority(current.resource);
+      let j = i - 1;
+      while (j >= 0 && getResourcePriority(this.queue[j].resource) > rank) {
+        this.queue[j + 1] = this.queue[j];
+        j--;
+      }
+      this.queue[j + 1] = current;
+    }
+  }
 
   private dispatch(): void {
     for (let i = 0; i < this.queue.length; ) {
@@ -224,7 +238,6 @@ export class LogisticsManager {
         this.queue.splice(i, 1);
         continue;
       }
-
       let taken = false;
       for (let c = 0; c < this.carriers.length && !taken; c++) {
         taken = this.carriers[c].take(request);

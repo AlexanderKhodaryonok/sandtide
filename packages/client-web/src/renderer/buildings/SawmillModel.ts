@@ -19,7 +19,7 @@ import {
   standardMaterial
 } from "./BuildingParts";
 
-const OUTPUT_MAX = getBuildingDef(BuildingType.Sawmill).outputStorage;
+const OUTPUT_MAX = getBuildingDef(BuildingType.Sawmill).outputBufferMax;
 const TABLE_X = -0.45;
 const TABLE_Z = 0.22;
 const BLADE_Y = 0.88;

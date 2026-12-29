@@ -10,7 +10,10 @@ const CRATE_SIZE = 0.32;
 const CRATE_COLORS: Record<number, number> = {
   [ResourceType.Planks]: 0xf5e0c0,
   [ResourceType.Rum]: 0x7c2d12,
-  [ResourceType.Cannonballs]: 0x1e293b
+  [ResourceType.Cannonballs]: 0x1e293b,
+  [ResourceType.Fish]: 0x38bdf8,
+  [ResourceType.Bread]: 0xd6a35c,
+  [ResourceType.CrabMeat]: 0xfb7185
 };
 const NO_COLOR = 0xffffff;
 

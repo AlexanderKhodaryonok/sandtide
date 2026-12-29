@@ -14,8 +14,14 @@ export * from "./math/SeededRandom";
 export * from "./units/Walker";
 export * from "./units/TestUnit";
 export * from "./water/WaterSystem";
+export * from "./economy/EconomyConfig";
 export * from "./economy/resources/Resources";
+export * from "./economy/buildings/Terrain";
 export * from "./economy/buildings/BuildingDef";
+export * from "./economy/logistics/LogisticsConfig";
+export {
+  MAX_PLAYER_SQUADS, SQUAD_ORDER, SquadRecruitDef, getSquadRecruitDef
+} from "./economy/RecruitmentConfig";
 export * from "./economy/buildings/BuildingAccess";
 export * from "./economy/buildings/Building";
 export * from "./economy/buildings/Workshop";

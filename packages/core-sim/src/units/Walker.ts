@@ -1,5 +1,5 @@
-import unitsConfig from "../../../shared-data/units.json";
 import { BlockType } from "../grid/BlockType";
+import { CARRIER_CONFIG } from "../economy/logistics/LogisticsConfig";
 import { GridPos, Pathfinder } from "../grid/Pathfinder";
 import { VoxelGrid } from "../grid/VoxelGrid";
 
@@ -27,7 +27,7 @@ export interface WalkerSpeed {
 
 /**
  * A unit that walks the surfaces of a VoxelGrid along Pathfinder routes. It moves
- * one cell per step, timed by the speed profile from shared-data/units.json. Where
+ * one cell per step, timed by the carrier speed profile from economy.json. Where
  * it is inside the current step is stepElapsedMs / stepDurationMs; time only enters
  * through step(tickMs), so the result depends on the ticks alone.
  */
@@ -69,9 +69,9 @@ export class Walker {
     speed?: WalkerSpeed
   ) {
     this.walkMsPerCell = speed?.walkMsPerCell ??
-      Math.round(MS_PER_SECOND / unitsConfig.carrier.walkSpeedCellsPerSec);
+      Math.round(MS_PER_SECOND / CARRIER_CONFIG.walkSpeedCellsPerSec);
     this.climbMsPerCell = speed?.climbMsPerCell ??
-      Math.round(MS_PER_SECOND / unitsConfig.carrier.climbSpeedCellsPerSec);
+      Math.round(MS_PER_SECOND / CARRIER_CONFIG.climbSpeedCellsPerSec);
     this.spawnX = spawn.x;
     this.spawnY = spawn.y;
     this.spawnZ = spawn.z;

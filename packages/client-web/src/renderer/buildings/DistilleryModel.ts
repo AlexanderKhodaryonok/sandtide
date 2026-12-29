@@ -19,8 +19,8 @@ import {
   standardMaterial
 } from "./BuildingParts";
 
-const INPUT_MAX = getBuildingDef(BuildingType.Distillery).inputStorage;
-const OUTPUT_MAX = getBuildingDef(BuildingType.Distillery).outputStorage;
+const INPUT_MAX = getBuildingDef(BuildingType.Distillery).inputBufferMax;
+const OUTPUT_MAX = getBuildingDef(BuildingType.Distillery).outputBufferMax;
 const BASE_HEIGHT = 0.12;
 const STILL_X = -0.45;
 const STILL_Z = -0.3;

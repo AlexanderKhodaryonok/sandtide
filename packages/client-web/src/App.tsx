@@ -1,20 +1,28 @@
 import {
+  BUILDING_ORDER,
   BlockType,
   BuildingType,
-  getBuildingDef,
-  getPlayerSquadDef,
-  MAX_PLAYER_SQUADS,
-  ResourceType,
+  RESOURCE_ORDER,
+  RESOURCE_TYPES,
   SIEGE_CONFIG,
+  SQUAD_ORDER,
   SiegeOutcome,
   SiegePhase,
   SimulationEngine,
-  SquadType
+  SquadType,
+  getBuildingDef,
+  getPlayerSquadDef,
+  getResourceDef,
+  getSquadRecruitDef,
+  MAX_PLAYER_SQUADS
 } from "@sandtide/core-sim";
 import { CSSProperties, useEffect, useRef, useState } from "react";
 import { VoxelScene } from "./renderer/VoxelScene";
 import { SiegeHud, SquadHud, useGameStore } from "./store/useGameStore";
 import { DefeatOverlay } from "./ui/DefeatOverlay";
+import {
+  canAfford, formatBuildCost, formatRecipe, formatResourceCost, hasBuildCost
+} from "./utils/economyText";
 
 const DOUBLOON_COST = SIEGE_CONFIG.doubloon.costPlanks;
 
@@ -26,49 +34,16 @@ const TOOLS: { label: string; type: BlockType; note?: string }[] = [
   { label: "Дублон", type: BlockType.Doubloon, note: `${DOUBLOON_COST} досок` }
 ];
 
-const BUILDINGS: { label: string; type: BuildingType; note?: string }[] = [
-  { label: "Склад", type: BuildingType.Warehouse, note: "главный склад" },
-  { label: "Ратуша", type: BuildingType.TownHall, note: "цель обороны" },
-  { label: "Лесопилка", type: BuildingType.Sawmill },
-  { label: "Винокурня", type: BuildingType.Distillery },
-  { label: "Каменоломня", type: BuildingType.Quarry },
-  { label: "Фальконет", type: BuildingType.FalconetTurret }
-];
-
-const RESOURCES: { label: string; costLabel: string; type: ResourceType }[] = [
-  { label: "Доски", costLabel: "Досок", type: ResourceType.Planks },
-  { label: "Ром", costLabel: "Рома", type: ResourceType.Rum },
-  { label: "Ядра", costLabel: "Ядер", type: ResourceType.Cannonballs }
-];
-
-const SQUAD_TYPES: { label: string; note: string; type: SquadType }[] = [
-  { label: "Абордажники", note: "6 · павезы", type: SquadType.Shieldbearers },
-  { label: "Крабы-сапёры", note: "4 · подкоп", type: SquadType.Sappers }
-];
-
 function squadLabel(type: SquadType): string {
-  for (const squad of SQUAD_TYPES) {
-    if (squad.type === type) return squad.label;
-  }
-  return "Отряд";
+  return getSquadRecruitDef(type).label;
 }
 
 function squadCost(type: SquadType): string {
-  const def = getPlayerSquadDef(type);
-  const parts: string[] = [];
-  for (const resource of RESOURCES) {
-    const amount = def.recruitCost[resource.type];
-    if (amount > 0) parts.push(`${amount} ${resource.costLabel}`);
-  }
-  return parts.join(" + ");
+  return formatResourceCost(getSquadRecruitDef(type).cost);
 }
 
 function squadAffordable(type: SquadType, stock: number[]): boolean {
-  const def = getPlayerSquadDef(type);
-  for (const resource of RESOURCES) {
-    if ((stock[resource.type] ?? 0) < def.recruitCost[resource.type]) return false;
-  }
-  return true;
+  return canAfford(getSquadRecruitDef(type).cost, stock);
 }
 
 // The HUD mirrors the warehouse this often; the 3D scene reads the sim every frame.
@@ -246,7 +221,7 @@ export function App() {
 
     const syncHud = (): void => {
       setEconomy(
-        RESOURCES.map((r) => sim.buildings.getStock(r.type)),
+        RESOURCE_TYPES.map((type) => sim.buildings.getStock(type)),
         sim.logistics.carriers.length,
         sim.buildings.hub !== null,
         sim.buildings.townHall !== null
@@ -393,44 +368,53 @@ export function App() {
           </button>
         </div>
         <div style={toolbarStyle}>
-          {BUILDINGS.map((b) => {
-            const cost = getBuildingDef(b.type).cost[ResourceType.Planks];
+          {BUILDING_ORDER.map((type) => {
+            const def = getBuildingDef(type);
             const alreadyBuilt =
-              (b.type === BuildingType.Warehouse && hasWarehouse) ||
-              (b.type === BuildingType.TownHall && hasTownHall);
-            const affordable = !alreadyBuilt && (stock[ResourceType.Planks] ?? 0) >= cost;
-            const note = cost > 0 ? `${cost} досок` : b.note ?? "бесплатно";
+              (type === BuildingType.Warehouse && hasWarehouse) ||
+              (type === BuildingType.TownHall && hasTownHall);
+            const affordable = !alreadyBuilt && canAfford(def.buildCost, stock);
+            const costNote = hasBuildCost(def.buildCost)
+              ? formatBuildCost(def.buildCost)
+              : def.note.length > 0 ? def.note : "бесплатно";
+            const recipeNote = def.hasRecipe ? formatRecipe(def) : undefined;
             return (
               <button
-                key={b.type}
+                key={type}
                 disabled={!affordable}
-                title={alreadyBuilt ? "Уже построено" : undefined}
-                onClick={() => setSelectedBuilding(selectedBuilding === b.type ? null : b.type)}
-                style={buttonStyle(selectedBuilding === b.type, !affordable)}
+                title={alreadyBuilt ? "Уже построено" : def.note}
+                onClick={() => setSelectedBuilding(selectedBuilding === type ? null : type)}
+                style={buttonStyle(selectedBuilding === type, !affordable)}
               >
-                <span>{b.label}</span>
-                <small style={{ fontWeight: 400, opacity: 0.8 }}>{note}</small>
+                <span>{def.label}</span>
+                <small style={{ fontWeight: 400, opacity: 0.8 }}>{costNote}</small>
+                {recipeNote !== undefined && (
+                  <small style={{ fontWeight: 400, opacity: 0.7 }}>{recipeNote}</small>
+                )}
               </button>
             );
           })}
         </div>
         <div style={toolbarStyle}>
           <span style={sectionLabelStyle}>Армия {squads.length}/{MAX_PLAYER_SQUADS}</span>
-          {SQUAD_TYPES.map((s) => {
-            const canPay = squadAffordable(s.type, stock);
+          {SQUAD_ORDER.map((type) => {
+            const recruitDef = getSquadRecruitDef(type);
+            const canPay = squadAffordable(type, stock);
             const disabled = armyFull || !canPay;
             const reason = armyFull ? "Достигнут лимит отрядов" : !canPay ? "Не хватает ресурсов" : "Нанять отряд у Склада";
             return (
               <button
-                key={s.type}
+                key={type}
                 disabled={disabled}
                 title={reason}
-                onClick={() => recruit(s.type)}
+                onClick={() => recruit(type)}
                 style={buttonStyle(false, disabled)}
               >
-                <span>{s.label}</span>
-                <small style={{ fontWeight: 400, opacity: 0.82 }}>{s.note}</small>
-                <small style={{ fontWeight: 400, opacity: 0.82 }}>{squadCost(s.type)}</small>
+                <span>{recruitDef.label}</span>
+                {recruitDef.note.length > 0 && (
+                  <small style={{ fontWeight: 400, opacity: 0.82 }}>{recruitDef.note}</small>
+                )}
+                <small style={{ fontWeight: 400, opacity: 0.82 }}>{squadCost(type)}</small>
               </button>
             );
           })}
@@ -455,8 +439,8 @@ export function App() {
           )}
         </div>
         <div style={resourcesStyle}>
-          {RESOURCES.map((r) => (
-            <span key={r.type}>{r.label} <b>{stock[r.type] ?? 0}</b></span>
+          {RESOURCE_ORDER.map((type) => (
+            <span key={type}>{getResourceDef(type).label} <b>{stock[type] ?? 0}</b></span>
           ))}
           <span>Носильщики <b>{carriers}</b></span>
         </div>

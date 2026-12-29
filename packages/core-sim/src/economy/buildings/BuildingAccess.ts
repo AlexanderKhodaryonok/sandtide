@@ -1,7 +1,7 @@
 import roadsConfig from "../../../../shared-data/roads.json";
 import { RoadPoint } from "../../grid/RoadTypes";
 import { VoxelGrid } from "../../grid/VoxelGrid";
-import { BuildingAccessSide, BuildingDef } from "./BuildingDef";
+import { BuildingAccessSide, BuildingDef } from "./BuildingTypes";
 
 export interface BuildingAccessLayout {
   readonly door: RoadPoint;

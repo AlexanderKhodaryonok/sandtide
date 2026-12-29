@@ -1,11 +1,120 @@
 {
-  "startStock": { "Planks": 25, "Rum": 10, "Cannonballs": 10 },
+  "categories": {
+    "Food": { "label": "Еда" }
+  },
+  "resources": {
+    "Planks": { "label": "Доски", "costLabel": "досок" },
+    "Rum": { "label": "Ром", "costLabel": "рома" },
+    "Cannonballs": { "label": "Ядра", "costLabel": "ядер" },
+    "Fish": { "label": "Рыба", "costLabel": "рыбы", "category": "Food", "nutrition": 1 },
+    "Bread": { "label": "Хлеб", "costLabel": "хлеба", "category": "Food", "nutrition": 1 },
+    "CrabMeat": { "label": "Крабовое мясо", "costLabel": "крабового мяса", "category": "Food", "nutrition": 2 }
+  },
+  "startStock": { "Planks": 25, "Rum": 10, "Cannonballs": 10, "Fish": 6, "Bread": 4, "CrabMeat": 2 },
+  "logistics": {
+    "carrier": {
+      "walkSpeedCellsPerSec": 2.5,
+      "climbSpeedCellsPerSec": 1.5,
+      "initialCapacity": 3,
+      "capacity": 1,
+      "loadTicks": 5
+    },
+    "priorityOrder": ["Cannonballs", "Fish", "Bread", "CrabMeat", "Rum", "Planks"]
+  },
+  "recruitment": {
+    "maxSquads": 2,
+    "squads": {
+      "Shieldbearers": {
+        "label": "Абордажники",
+        "note": "6 · павезы",
+        "recruitCost": { "Planks": 8, "Rum": 4 }
+      },
+      "Sappers": {
+        "label": "Крабы-сапёры",
+        "note": "4 · подкоп",
+        "recruitCost": { "Planks": 6, "Rum": 4 }
+      }
+    }
+  },
   "buildings": {
-    "Warehouse": { "size": 2, "storage": 100, "unique": true, "spawnsCarrier": true, "carrierCount": 3, "access": { "side": "south", "offset": 0, "spur": 0.9 } },
-    "TownHall": { "size": 3, "maxHp": 300, "unique": true, "spawnsCarrier": true, "access": { "side": "south", "offset": 0, "spur": 0.9 } },
-    "Sawmill": { "size": 2, "cost": { "Planks": 6 }, "spawnsCarrier": true, "access": { "side": "south", "offset": 0, "spur": 0.9 }, "cycleTicks": 40, "inputStorage": 0, "outputStorage": 8, "inputs": {}, "outputs": { "Planks": 1 } },
-    "Distillery": { "size": 2, "cost": { "Planks": 8 }, "spawnsCarrier": true, "access": { "side": "south", "offset": 0, "spur": 0.9 }, "cycleTicks": 50, "inputStorage": 6, "outputStorage": 6, "inputs": { "Planks": 1 }, "outputs": { "Rum": 1 } },
-    "Quarry": { "size": 2, "cost": { "Planks": 10 }, "spawnsCarrier": true, "access": { "side": "south", "offset": 0, "spur": 0.9 }, "cycleTicks": 60, "inputStorage": 4, "outputStorage": 10, "inputs": { "Rum": 1 }, "outputs": { "Cannonballs": 2 } },
-    "FalconetTurret": { "size": 2, "cost": { "Planks": 12 }, "spawnsCarrier": true, "access": { "side": "south", "offset": 0, "spur": 0.9 }, "cycleTicks": 30, "inputStorage": 5, "outputStorage": 0, "inputs": { "Cannonballs": 1 }, "outputs": {} }
+    "Warehouse": {
+      "label": "Склад",
+      "note": "главный склад",
+      "size": 2,
+      "outputBufferMax": 100,
+      "allowedTerrains": ["Beach", "Grove", "Rock"],
+      "unique": true,
+      "spawnsCarrier": true,
+      "carrierCount": 3,
+      "access": { "side": "south", "offset": 0, "spur": 0.9 }
+    },
+    "TownHall": {
+      "label": "Ратуша",
+      "note": "цель обороны",
+      "size": 3,
+      "maxHp": 300,
+      "outputBufferMax": 0,
+      "allowedTerrains": ["Beach", "Grove", "Rock"],
+      "unique": true,
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": { "side": "south", "offset": 0, "spur": 0.9 }
+    },
+    "Sawmill": {
+      "label": "Лесопилка",
+      "size": 2,
+      "buildCost": { "Planks": 6 },
+      "allowedTerrains": ["Beach", "Grove"],
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": { "side": "south", "offset": 0, "spur": 0.9 },
+      "cycleSec": 4,
+      "inputBufferMax": 0,
+      "outputBufferMax": 8,
+      "inputs": {},
+      "outputs": { "Planks": 1 }
+    },
+    "Distillery": {
+      "label": "Винокурня",
+      "size": 2,
+      "buildCost": { "Planks": 8 },
+      "allowedTerrains": ["Beach", "Grove"],
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": { "side": "south", "offset": 0, "spur": 0.9 },
+      "cycleSec": 5,
+      "inputBufferMax": 6,
+      "outputBufferMax": 6,
+      "inputs": { "Planks": 1 },
+      "outputs": { "Rum": 1 }
+    },
+    "Quarry": {
+      "label": "Каменоломня",
+      "size": 2,
+      "buildCost": { "Planks": 10 },
+      "allowedTerrains": ["Rock"],
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": { "side": "south", "offset": 0, "spur": 0.9 },
+      "cycleSec": 9,
+      "inputBufferMax": 4,
+      "outputBufferMax": 10,
+      "inputCategories": { "Food": 1 },
+      "boostInput": { "resource": "Rum", "amount": 1, "speedMultiplier": 1.5 },
+      "outputs": { "Cannonballs": 2 }
+    },
+    "FalconetTurret": {
+      "label": "Фальконет",
+      "size": 2,
+      "buildCost": { "Planks": 12 },
+      "allowedTerrains": ["Beach", "Grove", "Rock"],
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": { "side": "south", "offset": 0, "spur": 0.9 },
+      "inputBufferMax": 5,
+      "outputBufferMax": 0,
+      "inputs": { "Cannonballs": 1 },
+      "outputs": {}
+    }
   }
 }

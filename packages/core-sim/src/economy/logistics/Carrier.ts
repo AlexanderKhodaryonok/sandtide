@@ -1,4 +1,3 @@
-import unitsConfig from "../../../../shared-data/units.json";
 import roadsConfig from "../../../../shared-data/roads.json";
 import { Building } from "../buildings/Building";
 import { BuildingManager } from "../buildings/BuildingManager";
@@ -8,6 +7,7 @@ import { RoadPoint, RoadRoute } from "../../grid/RoadTypes";
 import { DeliveryEvent } from "./DeliveryEvent";
 import { DeliveryRequest } from "./DeliveryRequest";
 import { WaypointMover } from "./WaypointMover";
+import { CARRIER_CONFIG } from "./LogisticsConfig";
 
 const MS_PER_SECOND = 1000;
 
@@ -31,9 +31,9 @@ export class Carrier {
 
   private job: DeliveryRequest | null = null;
   private timerTicks = 0;
-  private readonly loadTicks: number = unitsConfig.carrier.loadTicks;
+  private readonly loadTicks: number = CARRIER_CONFIG.loadTicks;
   private readonly speedDeciPerMs: number =
-    unitsConfig.carrier.walkSpeedCellsPerSec * roadsConfig.deciPerCell / MS_PER_SECOND;
+    CARRIER_CONFIG.walkSpeedCellsPerSec * roadsConfig.deciPerCell / MS_PER_SECOND;
   private currentNodeId: number;
   private deciX: number;
   private deciZ: number;

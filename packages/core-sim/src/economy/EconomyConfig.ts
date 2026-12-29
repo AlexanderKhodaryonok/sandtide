@@ -1,0 +1,131 @@
+/**
+ * Strict shape of shared-data/economy.json. The JSON is the single source of truth
+ * for resources, recipes, building prices, carrier logistics and squad hiring.
+ * Interfaces use explicit named keys (no dynamic dictionaries) so the parser stays
+ * straightforward to port to C#.
+ */
+
+export interface CategoryJson {
+  readonly label: string;
+}
+
+export interface CategoryTableJson {
+  readonly Food: CategoryJson;
+}
+
+export interface ResourceJson {
+  readonly label: string;
+  /** Genitive form used by the HUD in cost phrases, e.g. "6 досок". */
+  readonly costLabel: string;
+  /** Optional resource category tag, e.g. "Food". */
+  readonly category?: string;
+  /** How many production cycles one unit satisfies in its category. */
+  readonly nutrition?: number;
+}
+
+export interface ResourceTableJson {
+  readonly Planks: ResourceJson;
+  readonly Rum: ResourceJson;
+  readonly Cannonballs: ResourceJson;
+  readonly Fish: ResourceJson;
+  readonly Bread: ResourceJson;
+  readonly CrabMeat: ResourceJson;
+}
+
+/** Per-resource amounts keyed by resource name; omitted resources mean zero. */
+export interface AmountsJson {
+  readonly Planks?: number;
+  readonly Rum?: number;
+  readonly Cannonballs?: number;
+  readonly Fish?: number;
+  readonly Bread?: number;
+  readonly CrabMeat?: number;
+}
+
+/** Per-category amounts for recipes that accept any resource in a category. */
+export interface CategoryAmountsJson {
+  readonly Food?: number;
+}
+
+export interface CarrierJson {
+  readonly walkSpeedCellsPerSec: number;
+  readonly climbSpeedCellsPerSec: number;
+  readonly initialCapacity: number;
+  readonly capacity: number;
+  readonly loadTicks: number;
+}
+
+export interface LogisticsJson {
+  readonly carrier: CarrierJson;
+  /** Resource names ordered from most to least urgent for delivery dispatch. */
+  readonly priorityOrder: readonly string[];
+}
+
+export interface SquadRecruitJson {
+  readonly label: string;
+  readonly note?: string;
+  readonly recruitCost: AmountsJson;
+}
+
+export interface RecruitmentSquadsJson {
+  readonly Shieldbearers: SquadRecruitJson;
+  readonly Sappers: SquadRecruitJson;
+}
+
+export interface RecruitmentJson {
+  readonly maxSquads: number;
+  readonly squads: RecruitmentSquadsJson;
+}
+
+export interface AccessJson {
+  readonly side: string;
+  readonly offset?: number;
+  readonly spur?: number;
+}
+
+/** Alternative input that replaces the base recipe inputs and speeds up the cycle. */
+export interface BoostInputJson {
+  readonly resource: string;
+  readonly amount: number;
+  /** Cycle speed multiplier, e.g. 1.5 means the cycle takes 1 / 1.5 as long. */
+  readonly speedMultiplier: number;
+}
+
+export interface BuildingJson {
+  readonly label: string;
+  readonly note?: string;
+  readonly size: number;
+  readonly maxHp?: number;
+  readonly buildCost?: AmountsJson;
+  readonly allowedTerrains: readonly string[];
+  readonly spawnsCarrier?: boolean;
+  readonly carrierCount?: number;
+  readonly unique?: boolean;
+  readonly buildable?: boolean;
+  readonly access: AccessJson;
+  readonly cycleSec?: number;
+  readonly inputBufferMax?: number;
+  readonly outputBufferMax?: number;
+  readonly inputs?: AmountsJson;
+  readonly inputCategories?: CategoryAmountsJson;
+  readonly outputs?: AmountsJson;
+  readonly boostInput?: BoostInputJson;
+}
+
+export interface BuildingsJson {
+  readonly Warehouse: BuildingJson;
+  readonly TownHall: BuildingJson;
+  readonly Sawmill: BuildingJson;
+  readonly Distillery: BuildingJson;
+  readonly Quarry: BuildingJson;
+  readonly FalconetTurret: BuildingJson;
+}
+
+export interface EconomyJson {
+  readonly categories: CategoryTableJson;
+  readonly resources: ResourceTableJson;
+  readonly startStock: AmountsJson;
+  readonly logistics: LogisticsJson;
+  readonly recruitment: RecruitmentJson;
+  readonly buildings: BuildingsJson;
+}

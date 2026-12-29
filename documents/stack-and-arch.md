@@ -83,6 +83,8 @@ Ascii. sandtide/, docs/, GDD.md, # Игровой дизайн-документ 
 
 Никаких «магических чисел» в коде логики. Все параметры лежат в `packages/shared-data/*.json`. При переезде в Unity эти JSON-файлы копируются в папку `Assets/Resources/Data/` и парсятся через `System.Text.Json` или `Newtonsoft.Json` без изменений.
 
+Экономика собрана в `packages/shared-data/economy.json`: ресурсы и их подписи, категории ресурсов (например, `Food` с тегом `category` и `nutrition` у конкретных продуктов `Fish`, `Bread`, `CrabMeat`), `startStock`, цены и рецепты зданий (`buildCost`, `inputs`, `inputCategories`, `outputs`, `cycleSec`, `allowedTerrains`, `inputBufferMax`, `outputBufferMax`, `boostInput`), параметры носильщиков и `priorityOrder`, а также найм отрядов. Конкретные ресурсы остаются отдельными позициями склада и грузами носильщиков; категория используется только для подбора допустимых входов (например, шахта принимает любую `Food`). Строгие TypeScript-интерфейсы и валидация структуры находятся в `packages/core-sim/src/economy/EconomyConfig.ts`; `client-web` читает скомпилированную конфигурацию через `core-sim`, не дублируя подписи и цены. В `units.json` остаются только боевые и скоростные параметры юнитов и врагов.
+
 ---
 
 **5. План миграции на Unity (Когда прототип подтвердит успех)**

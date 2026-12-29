@@ -25,24 +25,24 @@ export class FalconetTurret extends Building {
   }
 
   public getReceiveRoom(): number {
-    return Math.max(0, this.def.inputStorage - this.getAmmoCount());
+    return Math.max(0, this.def.inputBufferMax - this.getAmmoCount());
   }
 
   public takeGoods(resource: ResourceType, amount: number): boolean {
-    if (resource !== ResourceType.Cannonballs || this.ammo[resource] < amount) return false;
+    if (this.def.inputs[resource] <= 0 || this.ammo[resource] < amount) return false;
     this.ammo[resource] -= amount;
     return true;
   }
 
   public receiveGoods(resource: ResourceType, amount: number): boolean {
-    if (resource !== ResourceType.Cannonballs) return false;
+    if (!this.def.acceptsInput(resource)) return false;
     if (this.getReceiveRoom() < amount) return false;
     this.ammo[resource] += amount;
     return true;
   }
 
   public returnGoods(resource: ResourceType, amount: number): boolean {
-    if (resource !== ResourceType.Cannonballs) return false;
+    if (!this.def.acceptsInput(resource)) return false;
     this.ammo[resource] += amount;
     return true;
   }

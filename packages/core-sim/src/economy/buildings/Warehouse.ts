@@ -20,7 +20,7 @@ export class Warehouse extends Building {
   public getReceiveRoom(): number {
     let total = 0;
     for (let r = 0; r < RESOURCE_COUNT; r++) total += this.storage[r];
-    return this.def.outputStorage - total;
+    return this.def.outputBufferMax - total;
   }
 
   public takeGoods(resource: ResourceType, amount: number): boolean {
