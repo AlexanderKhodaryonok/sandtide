@@ -1,33 +1,46 @@
 import { BlockType, isSolidBlock } from "../../grid/BlockType";
+import { PropGrowthSystem } from "../../grid/PropGrowthSystem";
 import { PropType } from "../../grid/PropType";
+import { RoadGraph } from "../../grid/RoadGraph";
 import { NO_BUILDING, VoxelGrid } from "../../grid/VoxelGrid";
+import { SeededRandom } from "../../math/SeededRandom";
 import { RESOURCE_COUNT, ResourceType, createStartStock } from "../resources/Resources";
 import { Building } from "./Building";
 import {
-  CellOccupancy, SpawnCell, findCarrierSpawnCell, isAccessClear
+  CellOccupancy, SpawnCell, findCarrierSpawnCell, getAccessCells, isAccessClear
 } from "./BuildingAccess";
-import { BuildRejectReason, BuildingType, getBuildingDef } from "./BuildingDef";
+import { BuildRejectReason, BuildingRotation, BuildingType, getBuildingDef } from "./BuildingDef";
+import { BuildingWorld } from "./BuildingWorld";
 import { terrainOfBlock } from "./Terrain";
 import { Distillery } from "./Distillery";
 import { FalconetTurret } from "./FalconetTurret";
+import { FishermanHut } from "./FishermanHut";
+import { ForesterHut } from "./ForesterHut";
+import { checkPlacementRules } from "./PlacementRules";
 import { Quarry } from "./Quarry";
 import { Sawmill } from "./Sawmill";
 import { TownHall } from "./TownHall";
 import { Warehouse } from "./Warehouse";
+import { WoodcutterHut } from "./WoodcutterHut";
 
-/**
- * The buildings standing on the island, by id, and the rules for putting up another
- * one: it needs free cells on solid ground, and the warehouse pays for it. The island
- * starts empty; the player places the warehouse and the town hall themselves.
- */
+/** The buildings standing on the island, by id, and the rules for placing them. */
 export class BuildingManager {
   private readonly buildings: Building[] = [];
   private readonly byId: Map<number, Building> = new Map<number, Building>();
   private hubBuilding: Warehouse | null = null;
   private townHallBuilding: TownHall | null = null;
   private nextId = 0;
+  private readonly growth: PropGrowthSystem;
+  private readonly world: BuildingWorld;
 
-  constructor(private readonly grid: VoxelGrid) {}
+  constructor(
+    private readonly grid: VoxelGrid,
+    rng: SeededRandom = new SeededRandom(1),
+    roads: RoadGraph = new RoadGraph()
+  ) {
+    this.growth = new PropGrowthSystem(grid);
+    this.world = { grid, rng, roads, buildings: this, growth: this.growth };
+  }
 
   /** The warehouse every delivery starts or ends at, or null until the player builds one. */
   public get hub(): Warehouse | null {
@@ -41,6 +54,11 @@ export class BuildingManager {
 
   public get count(): number {
     return this.buildings.length;
+  }
+
+  /** Shared world services for buildings and tests that exercise one building directly. */
+  public get worldContext(): BuildingWorld {
+    return this.world;
   }
 
   public getAll(): readonly Building[] {
@@ -62,16 +80,14 @@ export class BuildingManager {
     return this.hubBuilding === null ? 0 : this.hubBuilding.getGoodsCount(resource);
   }
 
-  /**
-   * Whether a building of the type can go with its corner on the cell, and if not, why.
-   * isCellOccupied tells whether a unit stands in a footprint cell.
-   */
+  /** Whether the building can go with its corner on the cell, and if not, why. */
   public canPlace(
     type: BuildingType,
     x: number,
     y: number,
     z: number,
-    isCellOccupied?: CellOccupancy
+    isCellOccupied?: CellOccupancy,
+    rotation: BuildingRotation = BuildingRotation.None
   ): BuildRejectReason {
     const def = getBuildingDef(type);
     const grid = this.grid;
@@ -92,12 +108,17 @@ export class BuildingManager {
         if (!def.allowsTerrain(terrainOfBlock(support))) {
           return BuildRejectReason.TerrainNotAllowed;
         }
-        // The body needs its own cells and the ones above them free.
-        if (!grid.isCellVacant(cx, y, cz) || !grid.isCellVacant(cx, y + 1, cz)) return BuildRejectReason.Obstructed;
+        // The body needs its own cells and the ones above them free; trees are cleared on build.
+        if (!grid.isCellVacant(cx, y, cz, true) || !grid.isCellVacant(cx, y + 1, cz, true)) {
+          return BuildRejectReason.Obstructed;
+        }
       }
     }
 
-    if (!isAccessClear(grid, def, x, y, z)) return BuildRejectReason.AccessBlocked;
+    const special = checkPlacementRules(grid, def, x, z);
+    if (special !== BuildRejectReason.None) return special;
+
+    if (!isAccessClear(grid, def, x, y, z, rotation)) return BuildRejectReason.AccessBlocked;
 
     for (let r = 0; r < RESOURCE_COUNT; r++) {
       const cost = def.buildCost[r];
@@ -118,8 +139,11 @@ export class BuildingManager {
   }
 
   /** Puts the building on the cell (its corner nearest the grid origin) and pays its cost from the warehouse. */
-  public place(type: BuildingType, x: number, y: number, z: number): Building | null {
-    if (this.canPlace(type, x, y, z) !== BuildRejectReason.None) return null;
+  public place(
+    type: BuildingType, x: number, y: number, z: number,
+    rotation: BuildingRotation = BuildingRotation.None
+  ): Building | null {
+    if (this.canPlace(type, x, y, z, undefined, rotation) !== BuildRejectReason.None) return null;
 
     const def = getBuildingDef(type);
     const hub = this.hubBuilding;
@@ -128,7 +152,7 @@ export class BuildingManager {
         if (def.buildCost[r] > 0) hub.takeGoods(r as ResourceType, def.buildCost[r]);
       }
     }
-    const building = this.create(type, this.nextId++, x, y, z);
+    const building = this.create(type, this.nextId++, x, y, z, rotation);
     this.register(building);
     if (building instanceof Warehouse) {
       this.hubBuilding = building;
@@ -145,7 +169,7 @@ export class BuildingManager {
   /** Nearest free passable cell on the building's level, near its entrance and perimeter. */
   public findCarrierSpawnCell(building: Building, isOccupied?: CellOccupancy): SpawnCell | null {
     return findCarrierSpawnCell(
-      this.grid, building.def, building.x, building.y, building.z, isOccupied
+      this.grid, building.def, building.x, building.y, building.z, isOccupied, building.rotation
     );
   }
 
@@ -172,6 +196,7 @@ export class BuildingManager {
   }
 
   public step(): void {
+    this.growth.step();
     for (let i = 0; i < this.buildings.length; i++) {
       this.buildings[i].step();
     }
@@ -184,26 +209,44 @@ export class BuildingManager {
     return false;
   }
 
-  private create(type: BuildingType, id: number, x: number, y: number, z: number): Building {
+  private create(
+    type: BuildingType, id: number, x: number, y: number, z: number, rotation: BuildingRotation
+  ): Building {
     switch (type) {
       case BuildingType.Warehouse:
-        return new Warehouse(id, x, y, z);
+        return new Warehouse(id, x, y, z, rotation);
+      case BuildingType.ForesterHut:
+        return new ForesterHut(id, x, y, z, this.world, rotation);
+      case BuildingType.WoodcutterHut:
+        return new WoodcutterHut(id, x, y, z, this.world, rotation);
       case BuildingType.Sawmill:
-        return new Sawmill(id, x, y, z);
-      case BuildingType.Distillery:
-        return new Distillery(id, x, y, z);
+        return new Sawmill(id, x, y, z, rotation);
+      case BuildingType.FishermanHut:
+        return new FishermanHut(id, x, y, z, rotation);
       case BuildingType.Quarry:
-        return new Quarry(id, x, y, z);
+        return new Quarry(id, x, y, z, this.world, rotation);
+      case BuildingType.Distillery:
+        return new Distillery(id, x, y, z, rotation);
       case BuildingType.FalconetTurret:
-        return new FalconetTurret(id, x, y, z);
+        return new FalconetTurret(id, x, y, z, rotation);
       case BuildingType.TownHall:
-        return new TownHall(id, x, y, z);
+        return new TownHall(id, x, y, z, rotation);
     }
   }
 
   /** Marks both levels of the body as the building's and adds it to the list. */
   private register(building: Building): void {
     const size = building.def.size;
+    // Trees are not construction obstacles: clear them under the body and its access.
+    for (let dz = 0; dz < size; dz++) {
+      for (let dx = 0; dx < size; dx++) {
+        this.grid.clearTreeColumn(building.x + dx, building.z + dz);
+      }
+    }
+    const access = getAccessCells(building.def, building.x, building.z, building.rotation);
+    for (let i = 0; i < access.length; i++) {
+      this.grid.clearTreeColumn(access[i].x, access[i].z);
+    }
     for (let dy = 0; dy <= 1; dy++) {
       for (let dz = 0; dz < size; dz++) {
         for (let dx = 0; dx < size; dx++) {
@@ -211,7 +254,7 @@ export class BuildingManager {
           const cy = building.y + dy;
           const cz = building.z + dz;
           const prop = this.grid.getPropType(cx, cy, cz);
-          if (prop === PropType.OreVein || prop === PropType.StoneDeposit) {
+          if (prop === PropType.OreVein) {
             this.grid.clearProp(cx, cy, cz);
           }
           this.grid.buildingId[this.grid.getIndex(cx, cy, cz)] = building.id;

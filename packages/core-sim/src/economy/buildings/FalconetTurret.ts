@@ -1,6 +1,6 @@
 import { RESOURCE_COUNT, ResourceType } from "../resources/Resources";
 import { Building } from "./Building";
-import { BuildingType } from "./BuildingDef";
+import { BuildingRotation, BuildingType } from "./BuildingDef";
 
 /**
  * A fixed gun on a 1×1 cell. It holds a buffer of cannonballs brought in by
@@ -10,8 +10,11 @@ import { BuildingType } from "./BuildingDef";
 export class FalconetTurret extends Building {
   private readonly ammo: Uint8Array = new Uint8Array(RESOURCE_COUNT);
 
-  constructor(id: number, x: number, y: number, z: number) {
-    super(id, BuildingType.FalconetTurret, x, y, z);
+  constructor(
+    id: number, x: number, y: number, z: number,
+    rotation: BuildingRotation = BuildingRotation.None
+  ) {
+    super(id, BuildingType.FalconetTurret, x, y, z, rotation);
   }
 
   /** Cannonballs in the gun's buffer. */

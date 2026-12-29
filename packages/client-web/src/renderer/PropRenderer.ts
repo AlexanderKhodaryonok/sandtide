@@ -1,4 +1,4 @@
-import { PropType, VoxelGrid } from "@sandtide/core-sim";
+import { PropType, VoxelGrid, getPropMaxHp } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
@@ -19,6 +19,9 @@ const STEEP_NORMAL_Y = 0.8;
 // Roots sit a hair below the sampled surface so no trunk or rock base floats.
 const ROOT_SINK = 0.04;
 const STEEP_STONE_SINK = 0.1;
+const SAPLING_MIN_SCALE = 0.3;
+const GROWTH_SCALE_SPAN = 0.7;
+const GRANITE_MAX_HP = getPropMaxHp(PropType.GraniteDeposit);
 
 interface PropCell {
   readonly x: number;
@@ -295,7 +298,7 @@ export class PropRenderer {
     const probe: SurfaceProbe = { height: 0, normalY: 1, rock: false };
 
     const prepare = (
-      x: number, y: number, z: number, tall: boolean
+      x: number, y: number, z: number, tall: boolean, scaleMultiplier = 1
     ): PreparedProp | null => {
       const offsetX = (cellHash(x, z, 101) - 0.5) * OFFSET_RANGE;
       const offsetZ = (cellHash(x, z, 211) - 0.5) * OFFSET_RANGE;
@@ -321,25 +324,32 @@ export class PropRenderer {
         y: surfaceY - sink,
         z: wz,
         yaw: cellHash(x, z, 307) * FULL_TURN,
-        scale: SCALE_MIN + cellHash(x, z, 401) * SCALE_SPAN
+        scale: (SCALE_MIN + cellHash(x, z, 401) * SCALE_SPAN) * scaleMultiplier
       };
     };
 
     for (let y = 1; y < grid.height; y++) {
       for (let z = z0; z <= z1; z++) {
         for (let x = x0; x <= x1; x++) {
-          const type = grid.propType[grid.getIndex(x, y, z)] as PropType;
+          const idx = grid.getIndex(x, y, z);
+          const type = grid.propType[idx] as PropType;
           if (type === PropType.PalmTree) {
-            const prop = prepare(x, y, z, true);
+            const growthScale = SAPLING_MIN_SCALE +
+              GROWTH_SCALE_SPAN * (grid.propGrowth[idx] / 100);
+            const prop = prepare(x, y, z, true, growthScale);
             if (prop !== null) palms.push(prop);
           } else if (type === PropType.ForestTree) {
-            const prop = prepare(x, y, z, true);
+            const growthScale = SAPLING_MIN_SCALE +
+              GROWTH_SCALE_SPAN * (grid.propGrowth[idx] / 100);
+            const prop = prepare(x, y, z, true, growthScale);
             if (prop !== null) forests.push(prop);
           } else if (type === PropType.Boulder) {
             const prop = prepare(x, y, z, true);
             if (prop !== null) boulders.push(prop);
-          } else if (type === PropType.StoneDeposit) {
-            const prop = prepare(x, y, z, false);
+          } else if (type === PropType.GraniteDeposit) {
+            const hp = grid.propHp[idx];
+            if (hp <= 0 || GRANITE_MAX_HP <= 0) continue;
+            const prop = prepare(x, y, z, false, hp / GRANITE_MAX_HP);
             if (prop !== null) stones.push(prop);
           }
         }

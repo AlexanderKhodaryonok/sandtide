@@ -1,6 +1,6 @@
 import { RESOURCE_COUNT, ResourceType } from "../resources/Resources";
 import { Building } from "./Building";
-import { BuildingType } from "./BuildingDef";
+import { BuildingRotation, BuildingType } from "./BuildingDef";
 
 /**
  * The island's hub. It keeps the player's stock: everything the island makes is carried
@@ -9,8 +9,11 @@ import { BuildingType } from "./BuildingDef";
 export class Warehouse extends Building {
   private readonly storage: Uint8Array = new Uint8Array(RESOURCE_COUNT);
 
-  constructor(id: number, x: number, y: number, z: number) {
-    super(id, BuildingType.Warehouse, x, y, z);
+  constructor(
+    id: number, x: number, y: number, z: number,
+    rotation: BuildingRotation = BuildingRotation.None
+  ) {
+    super(id, BuildingType.Warehouse, x, y, z, rotation);
   }
 
   public getGoodsCount(resource: ResourceType): number {

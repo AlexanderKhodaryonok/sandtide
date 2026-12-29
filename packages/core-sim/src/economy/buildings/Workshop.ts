@@ -2,7 +2,7 @@ import {
   RESOURCE_CATEGORY_COUNT, RESOURCE_COUNT, ResourceCategory, ResourceType, getResourceDef
 } from "../resources/Resources";
 import { Building } from "./Building";
-import { BuildingType } from "./BuildingDef";
+import { BuildingRotation, BuildingType } from "./BuildingDef";
 
 /**
  * Universal production building. Every cycle is described entirely by its
@@ -19,8 +19,11 @@ export class Workshop extends Building {
   private cycleTicksDone: number = 0;
   private cycleTicksTotal: number = 0;
 
-  constructor(id: number, type: BuildingType, x: number, y: number, z: number) {
-    super(id, type, x, y, z);
+  constructor(
+    id: number, type: BuildingType, x: number, y: number, z: number,
+    rotation: BuildingRotation = BuildingRotation.None
+  ) {
+    super(id, type, x, y, z, rotation);
   }
 
   /** Whether a production cycle is running. */
@@ -56,6 +59,14 @@ export class Workshop extends Building {
     return true;
   }
 
+  /** Subclasses may veto a cycle before any inputs are consumed (e.g. missing deposit). */
+  protected canStartCycle(): boolean {
+    return true;
+  }
+
+  /** Subclasses may consume world resources atomically with the recipe inputs. */
+  protected onCycleStarted(): void {}
+
   /** The tick a cycle starts in counts as its first; on the last, the outputs come out. */
   public step(): void {
     if (this.def.cycleTicks <= 0) return;
@@ -85,10 +96,12 @@ export class Workshop extends Building {
     let outputTotal = this.getTotal(this.output);
     for (let r = 0; r < RESOURCE_COUNT; r++) outputTotal += this.def.outputs[r];
     if (outputTotal > this.def.outputBufferMax) return 0;
+    if (!this.canStartCycle()) return 0;
 
     const boost = this.def.boostInput;
     if (boost !== null && this.input[boost.resource] >= boost.amount) {
       this.input[boost.resource] -= boost.amount;
+      this.onCycleStarted();
       return this.def.getBoostedCycleTicks();
     }
 
@@ -100,6 +113,7 @@ export class Workshop extends Building {
       this.input[r] -= this.def.inputs[r];
     }
     this.consumeCategoryInputs();
+    this.onCycleStarted();
     return this.def.cycleTicks;
   }
 

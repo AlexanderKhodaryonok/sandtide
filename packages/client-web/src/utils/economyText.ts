@@ -51,14 +51,15 @@ export function formatRecipe(def: BuildingDef): string {
   if (specifics.length > 0) intakeParts.push(specifics);
   if (categories.length > 0) intakeParts.push(categories);
   const inputs = intakeParts.length > 0 ? intakeParts.join(" + ") : "авто";
-  const outputs = formatAmounts(def.outputs, false) || "—";
+  const outputs = formatAmounts(def.outputs, false);
+  if (inputs === "авто" && outputs.length === 0) return `цикл ${def.cycleSec} с`;
   let intake = inputs;
   if (def.boostInput !== null) {
     const boost = def.boostInput;
     const boostLabel = getResourceDef(boost.resource).label;
     intake = `${inputs} / ${boost.amount} ${boostLabel} ×${boost.speedMultiplier}`;
   }
-  return `${intake} → ${outputs} · ${def.cycleSec} с`;
+  return `${intake} → ${outputs || "—"} · ${def.cycleSec} с`;
 }
 
 export function hasBuildCost(amounts: Uint8Array): boolean {

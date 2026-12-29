@@ -1,5 +1,6 @@
 import { Carrier, NO_RESOURCE, ResourceType, Walker } from "@sandtide/core-sim";
 import * as THREE from "three";
+import { resourceColorHex } from "../utils/resourceColors";
 import { BlobShadowBatch } from "./BlobShadows";
 
 const CARRIER_RADIUS = 0.17;
@@ -7,14 +8,6 @@ const CARRIER_BODY_HEIGHT = 0.3;
 const BLOB_RADIUS = 0.25;
 const CARRIER_COLOR = 0xf97316;
 const CRATE_SIZE = 0.32;
-const CRATE_COLORS: Record<number, number> = {
-  [ResourceType.Planks]: 0xf5e0c0,
-  [ResourceType.Rum]: 0x7c2d12,
-  [ResourceType.Cannonballs]: 0x1e293b,
-  [ResourceType.Fish]: 0x38bdf8,
-  [ResourceType.Bread]: 0xd6a35c,
-  [ResourceType.CrabMeat]: 0xfb7185
-};
 const NO_COLOR = 0xffffff;
 
 /** World position of a cell-walking unit inside its current step. */
@@ -113,7 +106,9 @@ export class CarrierRenderer {
         this.dummy.scale.set(0, 0, 0);
       } else {
         this.dummy.position.y += CARRIER_BODY_HEIGHT * 0.5 + CARRIER_RADIUS + CRATE_SIZE * 0.5;
-        this.crates.setColorAt(count, this.color.setHex(CRATE_COLORS[cargo] ?? NO_COLOR));
+        this.crates.setColorAt(
+          count, this.color.setHex(cargo === NO_RESOURCE ? NO_COLOR : resourceColorHex(cargo))
+        );
       }
       this.dummy.updateMatrix();
       this.crates.setMatrixAt(count, this.dummy.matrix);

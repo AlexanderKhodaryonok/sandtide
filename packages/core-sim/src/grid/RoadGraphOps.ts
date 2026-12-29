@@ -139,8 +139,31 @@ function planarize(roads: RoadGraph, initialEdgeId: number): void {
   }
 }
 
+/** Trees along a road route disappear so the road never stays blocked by them. */
+export function clearTreesAlongWaypoints(grid: VoxelGrid, points: readonly RoadPoint[]): void {
+  const deci = roadsConfig.deciPerCell;
+  const reach = deci * 0.75;
+  const reachSq = reach * reach;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    const minX = Math.max(0, Math.floor((Math.min(a.x, b.x) - reach) / deci));
+    const maxX = Math.min(grid.width - 1, Math.ceil((Math.max(a.x, b.x) + reach) / deci));
+    const minZ = Math.max(0, Math.floor((Math.min(a.z, b.z) - reach) / deci));
+    const maxZ = Math.min(grid.depth - 1, Math.ceil((Math.max(a.z, b.z) + reach) / deci));
+    for (let z = minZ; z <= maxZ; z++) {
+      for (let x = minX; x <= maxX; x++) {
+        const d2 = pointSegmentDistanceSq(x * deci, z * deci, a.x, a.z, b.x, b.z);
+        if (d2 <= reachSq) grid.clearTreeColumn(x, z);
+      }
+    }
+  }
+}
+
 /** Commits a valid plan, snapping endpoints, splitting edges and creating junctions. */
-export function applyRoadPlan(roads: RoadGraph, plan: RoadPlan): RoadEdge | null {
+export function applyRoadPlan(
+  roads: RoadGraph, plan: RoadPlan, grid?: VoxelGrid
+): RoadEdge | null {
   if (!plan.isValid) return null;
   const startId = resolveSnap(roads, plan.startSnap, { x: plan.waypoints[0].x, z: plan.waypoints[0].z });
   const endId = resolveSnap(roads, plan.endSnap, {
@@ -151,6 +174,7 @@ export function applyRoadPlan(roads: RoadGraph, plan: RoadPlan): RoadEdge | null
   const edge = roads.addEdge(startId, endId, plan.waypoints);
   if (edge === null) return null;
   planarize(roads, edge.id);
+  if (grid !== undefined) clearTreesAlongWaypoints(grid, plan.waypoints);
   return edge;
 }
 

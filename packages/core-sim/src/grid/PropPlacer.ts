@@ -72,7 +72,8 @@ function scatterProps(
     if (standY < 1) continue;
     const ground = groundBlockAt(grid, x, standY, z);
     if (!accept(ground, standY)) continue;
-    if (!grid.setProp(x, standY, z, type, hp)) continue;
+    const growth = type === PropType.PalmTree || type === PropType.ForestTree ? 100 : 0;
+    if (!grid.setProp(x, standY, z, type, hp, growth)) continue;
     ctx.used[flat] = 1;
     placed++;
   }

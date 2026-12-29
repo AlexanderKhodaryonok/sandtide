@@ -3,25 +3,14 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { BuildingModel } from "./BuildingModel";
 import {
-  BALL,
-  BallPile,
-  IRON,
-  SLATE,
-  SLATE_DARK,
-  SLATE_LIGHT,
-  TUNNEL_DARK,
-  WOOD_DARK,
-  WOOD_PALE,
-  disableShadows,
-  enableShadows,
-  makeBarrel,
-  part
+  IRON, SLATE, SLATE_DARK, SLATE_LIGHT, TUNNEL_DARK, WOOD_DARK, WOOD_PALE,
+  disableShadows, enableShadows, makeCrate, part
 } from "./BuildingParts";
+import { GranitePile } from "./ResourceProps";
 
 const INPUT_MAX = getBuildingDef(BuildingType.Quarry).inputBufferMax;
 const OUTPUT_MAX = getBuildingDef(BuildingType.Quarry).outputBufferMax;
 const BASE_HEIGHT = 0.14;
-const BARREL_SCALE = 0.75;
 const PORTAL_X = -0.34;
 const CART_Z = 0.12;
 
@@ -38,27 +27,29 @@ const WHEEL_GEO = new THREE.CylinderGeometry(0.06, 0.06, 0.04, 12);
 const CART_FLOOR_GEO = new THREE.BoxGeometry(0.3, 0.04, 0.34);
 const CART_WALL_X_GEO = new THREE.BoxGeometry(0.035, 0.2, 0.34);
 const CART_WALL_Z_GEO = new THREE.BoxGeometry(0.32, 0.2, 0.035);
-const CART_BALL_GEO = new THREE.SphereGeometry(0.06, 12, 8);
+const CART_ROCK_GEO = new RoundedBoxGeometry(0.13, 0.09, 0.12, 1, 0.02);
 const CUT_BLOCK_GEO = new RoundedBoxGeometry(0.44, 0.3, 0.4, 2, 0.04);
 const CUT_BLOCK_TOP_GEO = new RoundedBoxGeometry(0.34, 0.24, 0.32, 2, 0.04);
-const PICK_HANDLE_GEO = new THREE.BoxGeometry(0.04, 0.5, 0.04);
-const PICK_HEAD_GEO = new THREE.BoxGeometry(0.22, 0.055, 0.055);
+const PICK_HANDLE_GEO = new THREE.BoxGeometry(0.07, 0.95, 0.07);
+const PICK_HEAD_GEO = new THREE.BoxGeometry(0.62, 0.12, 0.12);
+const PICK_TIP_GEO = new THREE.ConeGeometry(0.08, 0.2, 5);
 
 /**
- * The quarry: a slate rock face with a timber-framed tunnel mouth, rails and a
- * minecart run out to the front, cut stone blocks on the right and a pickaxe leaning
- * by them. Rum barrels by the tunnel show the input buffer; the pile of cannonballs
- * out front grows with the output buffer.
+ * The quarry: a slate rock face with a timber-framed tunnel, rails and a
+ * minecart, cut granite blocks, food crates for the input buffer and a granite
+ * pile for the output buffer. A giant pickaxe swings while a cycle runs.
  */
 class QuarryModel implements BuildingModel {
   public readonly root = new THREE.Group();
-  private readonly barrels: THREE.Group[] = [];
-  private readonly balls = new BallPile();
+  private readonly crates: THREE.Group[] = [];
+  private readonly granite = new GranitePile(OUTPUT_MAX);
+  private readonly pick = new THREE.Group();
+  private phase = 0;
+  private lastTime: number | null = null;
 
   public constructor() {
     part(this.root, BASE_GEO, SLATE_DARK, 0, BASE_HEIGHT * 0.5, 0);
 
-    // Rock face with the dark tunnel mouth and its timber portal.
     part(this.root, CLIFF_GEO, SLATE, -0.24, BASE_HEIGHT + 0.425, -0.6);
     part(this.root, CLIFF_TOP_GEO, SLATE_LIGHT, -0.48, BASE_HEIGHT + 0.97, -0.6, 0, 0.3, 0);
     part(this.root, CLIFF_TOP2_GEO, SLATE, 0.1, BASE_HEIGHT + 0.94, -0.62, 0, -0.25, 0);
@@ -68,7 +59,6 @@ class QuarryModel implements BuildingModel {
     }
     part(this.root, PORTAL_LINTEL_GEO, WOOD_DARK, PORTAL_X, 0.815, -0.255);
 
-    // Sleepers and rails running out of the tunnel.
     for (const z of [-0.22, 0, 0.22, 0.44]) {
       part(this.root, SLEEPER_GEO, WOOD_DARK, PORTAL_X, BASE_HEIGHT + 0.015, z);
     }
@@ -77,38 +67,41 @@ class QuarryModel implements BuildingModel {
     }
     this.addMinecart();
 
-    // Cut stone blocks at the back right, with a pickaxe leaning beside them.
     part(this.root, CUT_BLOCK_GEO, SLATE_LIGHT, 0.64, BASE_HEIGHT + 0.15, -0.58, 0, 0.15, 0);
     part(
       this.root, CUT_BLOCK_TOP_GEO, SLATE, 0.62, BASE_HEIGHT + 0.3 + 0.1, -0.56, 0, -0.2, 0
     );
-    const pick = new THREE.Group();
-    pick.position.set(0.84, BASE_HEIGHT, -0.3);
-    pick.rotation.set(0, 0.2, 0.3);
-    this.root.add(pick);
-    part(pick, PICK_HANDLE_GEO, WOOD_PALE, 0, 0.25, 0);
-    part(pick, PICK_HEAD_GEO, IRON, 0, 0.46, 0);
 
-    // Input buffer: four rum barrels at the front left.
+    // Giant pickaxe on a pivot at the rock face.
+    this.pick.position.set(0.5, 0.9, -0.27);
+    this.root.add(this.pick);
+    part(this.pick, PICK_HANDLE_GEO, WOOD_PALE, 0.23, 0.15, 0.05, 0, 0, -0.55);
+    part(this.pick, PICK_HEAD_GEO, IRON, 0.52, 0.47, 0.05, 0, 0, -0.55);
+    part(this.pick, PICK_TIP_GEO, IRON, 0.82, 0.25, 0.05, 0, 0, -0.55 - Math.PI / 2);
+    part(this.pick, PICK_TIP_GEO, IRON, 0.22, 0.69, 0.05, 0, 0, -0.55 + Math.PI / 2);
+
+    // Input buffer: food crates at the front left.
     for (let i = 0; i < INPUT_MAX; i++) {
-      const barrel = makeBarrel(true);
-      barrel.scale.setScalar(BARREL_SCALE);
+      const crate = makeCrate();
+      crate.scale.setScalar(0.7);
       const column = i % 2;
       const row = Math.floor(i / 2);
-      barrel.position.set(-0.83 + column * 0.24, BASE_HEIGHT, 0.58 + row * 0.23);
-      barrel.visible = false;
-      this.root.add(barrel);
-      this.barrels.push(barrel);
+      crate.position.set(-0.78 + column * 0.26, BASE_HEIGHT, 0.58 + row * 0.25);
+      crate.rotation.y = (i - 1) * 0.08;
+      crate.visible = false;
+      this.root.add(crate);
+      this.crates.push(crate);
     }
 
-    // Output buffer: the cannonball pile at the front right.
-    this.balls.root.position.set(0.53, BASE_HEIGHT, 0.5);
-    this.root.add(this.balls.root);
+    // Output buffer: rough granite blocks at the front right.
+    this.granite.root.position.set(0.56, BASE_HEIGHT, 0.43);
+    this.granite.root.scale.setScalar(0.72);
+    this.root.add(this.granite.root);
 
     enableShadows(this.root);
-    // Stock indicators appear and disappear as buffers change; keep them out of shadows.
-    for (const barrel of this.barrels) disableShadows(barrel);
-    disableShadows(this.balls.root);
+    for (const crate of this.crates) disableShadows(crate);
+    disableShadows(this.granite.root);
+    disableShadows(this.pick);
   }
 
   private addMinecart(): void {
@@ -127,21 +120,24 @@ class QuarryModel implements BuildingModel {
     for (const dz of [-0.155, 0.155]) {
       part(cart, CART_WALL_Z_GEO, WOOD_DARK, 0, 0.3, dz);
     }
-    part(cart, CART_BALL_GEO, BALL, -0.07, 0.27, -0.04);
-    part(cart, CART_BALL_GEO, BALL, 0.07, 0.27, -0.04);
-    part(cart, CART_BALL_GEO, BALL, 0, 0.27, 0.07);
+    part(cart, CART_ROCK_GEO, SLATE_LIGHT, -0.07, 0.26, -0.04, 0, 0.3, 0);
+    part(cart, CART_ROCK_GEO, SLATE, 0.07, 0.26, 0.04, 0, -0.2, 0.1);
   }
 
   public sync(building: Building): void {
     const inputs = Math.round(building.getInputFill() * INPUT_MAX);
-    for (let i = 0; i < this.barrels.length; i++) {
-      this.barrels[i].visible = i < inputs;
+    for (let i = 0; i < this.crates.length; i++) {
+      this.crates[i].visible = i < inputs;
     }
-    this.balls.setCount(building.getOutputFill() * OUTPUT_MAX);
+    this.granite.setCount(building.getOutputFill() * OUTPUT_MAX);
   }
 
-  public animate(): void {
-    // The quarry is static.
+  public animate(timeTicks: number, working: boolean): void {
+    if (this.lastTime === null) this.lastTime = timeTicks;
+    const elapsed = Math.max(0, timeTicks - this.lastTime);
+    this.lastTime = timeTicks;
+    if (working) this.phase += elapsed * 0.16;
+    this.pick.rotation.x = working ? Math.sin(this.phase * 2.8) * 0.42 - 0.1 : -0.1;
   }
 }
 

@@ -1,7 +1,7 @@
 import { RoadPoint } from "../../grid/RoadTypes";
 import { RESOURCE_COUNT, ResourceType } from "../resources/Resources";
 import { computeBuildingAccess } from "./BuildingAccess";
-import { BuildingDef, BuildingType, getBuildingDef } from "./BuildingDef";
+import { BuildingDef, BuildingRotation, BuildingType, getBuildingDef } from "./BuildingDef";
 
 /**
  * A building on the island: a size×size footprint of cells on one level, with buffers
@@ -17,7 +17,9 @@ export abstract class Building {
     public readonly x: number,
     /** Level of the cells the building occupies: the ones a unit would stand in. */
     public readonly y: number,
-    public readonly z: number
+    public readonly z: number,
+    /** Quarter turns around the footprint centre; the default keeps the base access side. */
+    public readonly rotation: BuildingRotation = BuildingRotation.None
   ) {
     this.def = getBuildingDef(type);
   }
@@ -50,12 +52,17 @@ export abstract class Building {
 
   /** Fixed door position of this building in deci-cells. */
   public getDoorPoint(): RoadPoint {
-    return computeBuildingAccess(this.def, this.x, this.z).door;
+    return computeBuildingAccess(this.def, this.x, this.z, this.rotation).door;
   }
 
   /** Fixed lantern position outside the building in deci-cells. */
   public getLanternPoint(): RoadPoint {
-    return computeBuildingAccess(this.def, this.x, this.z).lantern;
+    return computeBuildingAccess(this.def, this.x, this.z, this.rotation).lantern;
+  }
+
+  /** Whether the building is actively running its production animation. */
+  public get isWorking(): boolean {
+    return false;
   }
 
   /** Advances the building by one tick. */

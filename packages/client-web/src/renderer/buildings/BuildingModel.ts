@@ -1,4 +1,4 @@
-import { Building, Workshop } from "@sandtide/core-sim";
+import { Building } from "@sandtide/core-sim";
 import * as THREE from "three";
 
 /** A procedural model for one placed building; its root sits on the footprint floor at the centre. */
@@ -10,7 +10,7 @@ export interface BuildingModel {
   animate(timeTicks: number, working: boolean): void;
 }
 
-/** Whether a building is in the middle of a production cycle. */
+/** Whether a building is in the middle of a production/work cycle. */
 export function isBuildingWorking(building: Building): boolean {
-  return building instanceof Workshop && building.isWorking;
+  return building.isWorking;
 }

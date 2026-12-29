@@ -1,6 +1,7 @@
 import {
   BlockType,
   BuildRejectReason,
+  BuildingRotation,
   BuildingType,
   GridPos,
   INITIAL_CARRIER_CAPACITY,
@@ -8,6 +9,8 @@ import {
   SiegePhase,
   SimulationEngine,
   SquadFacing,
+  getBuildingDef,
+  isAccessClear,
   isSolidBlock,
   squadFacingFromVector
 } from "@sandtide/core-sim";
@@ -347,6 +350,8 @@ export class VoxelScene {
     private readonly sim: SimulationEngine,
     private readonly getSelectedBlock: () => BlockType,
     private readonly getSelectedBuilding: () => BuildingType | null,
+    private readonly getPlacementRotation: () => BuildingRotation,
+    private readonly rotatePlacement: (delta: number) => void,
     private readonly cancelBuilding: () => void,
     private readonly getSelectedSquadId: () => number | null,
     private readonly selectSquad: (id: number | null) => void,
@@ -861,7 +866,9 @@ export class VoxelScene {
       const target = this.frontCell(cell, hit.face.normal);
       const building = this.getSelectedBuilding();
       if (building !== null) {
-        this.sim.executeCommand({ type: "BUILD", building, ...target });
+        this.sim.executeCommand({
+          type: "BUILD", building, ...target, rotation: this.getPlacementRotation()
+        });
         // The ghost stays off until the pointer moves again: it would lie right over what was just built.
         this.ghostAt = null;
       } else {
@@ -1002,6 +1009,14 @@ export class VoxelScene {
     if (e.code === "Space") {
       if (this.sim.squadManager.count > 0) e.preventDefault();
       this.spaceHeld = true;
+      return;
+    }
+    if (
+      e.code === "KeyR" && !e.ctrlKey && !e.metaKey && !e.altKey &&
+      this.getSelectedBuilding() !== null
+    ) {
+      e.preventDefault();
+      this.rotatePlacement(e.shiftKey ? -1 : 1);
       return;
     }
     if (e.repeat) return;
@@ -1765,8 +1780,14 @@ export class VoxelScene {
       return;
     }
     const cell = this.frontCell(this.terrainCell(hit), hit.face.normal);
-    const ok = this.sim.canBuild(building, cell.x, cell.y, cell.z) === BuildRejectReason.None;
-    this.buildingRenderer.showGhost(building, cell.x, cell.y, cell.z, ok);
+    const rotation = this.getPlacementRotation();
+    const ok = this.sim.canBuild(building, cell.x, cell.y, cell.z, rotation) === BuildRejectReason.None;
+    const accessClear = isAccessClear(
+      this.sim.grid, getBuildingDef(building), cell.x, cell.y, cell.z, rotation
+    );
+    this.buildingRenderer.showGhost(
+      building, cell.x, cell.y, cell.z, rotation, ok, accessClear
+    );
   }
 
   /** Aims the shared raycaster through a point given in client pixels. */

@@ -30,6 +30,7 @@ describe("RoadGraph", () => {
     const sawmill = buildings.place(BuildingType.Sawmill, 14, 1, 3) as Sawmill;
     expect(warehouse).not.toBeNull();
     expect(sawmill).not.toBeNull();
+    expect(sawmill.receiveGoods(ResourceType.Logs, 1)).toBe(true);
 
     const roads = new RoadGraph();
     roads.attachBuilding(warehouse.id, warehouse.getDoorPoint(), warehouse.getLanternPoint());

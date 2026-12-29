@@ -1,6 +1,10 @@
 export * from "./grid/BlockType";
 export * from "./grid/PropType";
 export * from "./grid/IslandGenerator";
+export * from "./grid/GraniteDepositPlacer";
+export * from "./grid/PropConfig";
+export * from "./grid/PropGrowthSystem";
+export * from "./grid/GridQuery";
 export * from "./grid/VoxelGrid";
 export * from "./grid/Pathfinder";
 export * from "./grid/RoadTypes";
@@ -24,9 +28,13 @@ export {
 } from "./economy/RecruitmentConfig";
 export * from "./economy/buildings/BuildingAccess";
 export * from "./economy/buildings/Building";
+export * from "./economy/buildings/BuildingWorld";
 export * from "./economy/buildings/Workshop";
 export * from "./economy/buildings/Warehouse";
+export * from "./economy/buildings/ForesterHut";
+export * from "./economy/buildings/WoodcutterHut";
 export * from "./economy/buildings/Sawmill";
+export * from "./economy/buildings/FishermanHut";
 export * from "./economy/buildings/Distillery";
 export * from "./economy/buildings/Quarry";
 export * from "./economy/buildings/FalconetTurret";

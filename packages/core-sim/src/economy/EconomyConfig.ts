@@ -25,8 +25,10 @@ export interface ResourceJson {
 
 export interface ResourceTableJson {
   readonly Planks: ResourceJson;
+  readonly Logs: ResourceJson;
   readonly Rum: ResourceJson;
   readonly Cannonballs: ResourceJson;
+  readonly Granite: ResourceJson;
   readonly Fish: ResourceJson;
   readonly Bread: ResourceJson;
   readonly CrabMeat: ResourceJson;
@@ -35,8 +37,10 @@ export interface ResourceTableJson {
 /** Per-resource amounts keyed by resource name; omitted resources mean zero. */
 export interface AmountsJson {
   readonly Planks?: number;
+  readonly Logs?: number;
   readonly Rum?: number;
   readonly Cannonballs?: number;
+  readonly Granite?: number;
   readonly Fish?: number;
   readonly Bread?: number;
   readonly CrabMeat?: number;
@@ -110,14 +114,27 @@ export interface BuildingJson {
   readonly inputCategories?: CategoryAmountsJson;
   readonly outputs?: AmountsJson;
   readonly boostInput?: BoostInputJson;
+  /** Radius in cells for world-interacting buildings (forester, woodcutter, quarry). */
+  readonly workRadius?: number;
+  /** Seconds a planted sapling needs to reach mature growth. */
+  readonly treeGrowSec?: number;
+  /** Buildings that must stand near water check this distance from the footprint. */
+  readonly requiresShoreDistanceMax?: number;
+  /** Prop type that must exist within workRadius for placement (e.g. GraniteDeposit). */
+  readonly requiresDeposit?: string;
+  /** Hit points removed from the nearest deposit per production cycle. */
+  readonly depositDamage?: number;
 }
 
 export interface BuildingsJson {
   readonly Warehouse: BuildingJson;
   readonly TownHall: BuildingJson;
+  readonly ForesterHut: BuildingJson;
+  readonly WoodcutterHut: BuildingJson;
   readonly Sawmill: BuildingJson;
-  readonly Distillery: BuildingJson;
+  readonly FishermanHut: BuildingJson;
   readonly Quarry: BuildingJson;
+  readonly Distillery: BuildingJson;
   readonly FalconetTurret: BuildingJson;
 }
 

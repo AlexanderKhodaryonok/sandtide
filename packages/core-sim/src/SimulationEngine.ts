@@ -1,6 +1,6 @@
 import gridConfig from "../../shared-data/grid.json";
 import unitsConfig from "../../shared-data/units.json";
-import { BuildRejectReason, BuildingType } from "./economy/buildings/BuildingDef";
+import { BuildRejectReason, BuildingRotation, BuildingType } from "./economy/buildings/BuildingDef";
 import { BuildingManager } from "./economy/buildings/BuildingManager";
 import { TownHall } from "./economy/buildings/TownHall";
 import { DeliveryEvent } from "./economy/logistics/DeliveryEvent";
@@ -37,7 +37,7 @@ export type SimCommand =
   | { type: "PLACE_BLOCK"; x: number; y: number; z: number; block: BlockType }
   | { type: "BUILD_ROAD"; fromX: number; fromZ: number; toX: number; toZ: number }
   | { type: "REMOVE_ROAD"; edgeId: number }
-  | { type: "BUILD"; building: BuildingType; x: number; y: number; z: number }
+  | { type: "BUILD"; building: BuildingType; x: number; y: number; z: number; rotation?: BuildingRotation }
   | { type: "TOGGLE_SLUICES" }
   | { type: "START_ASSAULT" }
   | { type: "MOVE_TEST_UNIT"; x: number; y: number; z: number }
@@ -53,8 +53,14 @@ export type SimEvent =
   | { type: "TEST_UNIT_MOVE_STARTED"; x: number; y: number; z: number }
   | { type: "TEST_UNIT_ARRIVED"; x: number; y: number; z: number }
   | { type: "TEST_UNIT_PATH_FAILED"; x: number; y: number; z: number }
-  | { type: "BUILDING_PLACED"; building: BuildingType; x: number; y: number; z: number }
-  | { type: "BUILD_REJECTED"; building: BuildingType; x: number; y: number; z: number; reason: BuildRejectReason }
+  | {
+    type: "BUILDING_PLACED"; building: BuildingType; x: number; y: number; z: number;
+    rotation: BuildingRotation;
+  }
+  | {
+    type: "BUILD_REJECTED"; building: BuildingType; x: number; y: number; z: number;
+    rotation: BuildingRotation; reason: BuildRejectReason;
+  }
   | DeliveryEvent
   | SquadEvent
   | CombatEvent
@@ -99,7 +105,7 @@ export class SimulationEngine {
     const siege = SIEGE_CONFIG;
     this.roads = new RoadGraph();
     this.roadPlanner = new RoadPlanner();
-    this.buildings = new BuildingManager(this.grid);
+    this.buildings = new BuildingManager(this.grid, this.rng, this.roads);
     this.logistics = new LogisticsManager(this.buildings, this.roads);
     this.squadManager = new SquadManager(this.grid, this.pathfinder, this.buildings);
     this.testUnit = new TestUnit(this.grid, this.pathfinder, unitsConfig.testUnitSpawn);
@@ -160,11 +166,11 @@ export class SimulationEngine {
       const plan = this.roadPlanner.plan(
         this.grid, this.roads, { x: cmd.fromX, z: cmd.fromZ }, { x: cmd.toX, z: cmd.toZ }
       );
-      applyRoadPlan(this.roads, plan);
+      applyRoadPlan(this.roads, plan, this.grid);
     } else if (cmd.type === "REMOVE_ROAD") {
       this.roads.removePublicEdge(cmd.edgeId);
     } else if (cmd.type === "BUILD") {
-      this.build(cmd.building, cmd.x, cmd.y, cmd.z);
+      this.build(cmd.building, cmd.x, cmd.y, cmd.z, cmd.rotation ?? BuildingRotation.None);
     } else if (cmd.type === "TOGGLE_SLUICES") {
       for (let i = 0; i < this.grid.totalCells; i++) {
         if (this.grid.blockType[i] === BlockType.SluiceClosed) {
@@ -205,9 +211,14 @@ export class SimulationEngine {
   }
 
   /** Whether a building of the type can go with its corner on the cell, and if not, why. */
-  public canBuild(type: BuildingType, x: number, y: number, z: number): BuildRejectReason {
+  public canBuild(
+    type: BuildingType, x: number, y: number, z: number,
+    rotation: BuildingRotation = BuildingRotation.None
+  ): BuildRejectReason {
     // Nothing may be built over a unit's feet: it would end up inside the walls.
-    return this.buildings.canPlace(type, x, y, z, (cx, cy, cz) => this.isUnitInCell(cx, cy, cz));
+    return this.buildings.canPlace(
+      type, x, y, z, (cx, cy, cz) => this.isUnitInCell(cx, cy, cz), rotation
+    );
   }
 
   /** Events raised since the last call, oldest first. */
@@ -390,16 +401,20 @@ export class SimulationEngine {
     this.logistics.onBuildingRemoved(hall.id);
   }
 
-  private build(type: BuildingType, x: number, y: number, z: number): void {
-    const reason = this.canBuild(type, x, y, z);
-    const building = reason === BuildRejectReason.None ? this.buildings.place(type, x, y, z) : null;
+  private build(
+    type: BuildingType, x: number, y: number, z: number, rotation: BuildingRotation
+  ): void {
+    const reason = this.canBuild(type, x, y, z, rotation);
+    const building = reason === BuildRejectReason.None
+      ? this.buildings.place(type, x, y, z, rotation)
+      : null;
     if (building !== null) {
       this.roads.attachBuilding(building.id, building.getDoorPoint(), building.getLanternPoint());
       this.syncRoads();
       this.logistics.ensureCarriers();
-      this.events.push({ type: "BUILDING_PLACED", building: type, x, y, z });
+      this.events.push({ type: "BUILDING_PLACED", building: type, x, y, z, rotation });
     } else {
-      this.events.push({ type: "BUILD_REJECTED", building: type, x, y, z, reason });
+      this.events.push({ type: "BUILD_REJECTED", building: type, x, y, z, rotation, reason });
     }
   }
 

@@ -6,7 +6,7 @@ import { MOUNTAIN_CLIFF, MOUNTAIN_SLOPE, MountainField } from "./MountainGenerat
 import {
   markMountainTreeBuffer, placeBeachProps, placeBoulders, placeForestTrees, placeOreVeins
 } from "./PropPlacer";
-import { placeStoneDeposits } from "./StoneDepositPlacer";
+import { placeGraniteDeposits } from "./GraniteDepositPlacer";
 import { GenerationContext, createGenerationContext } from "./TerrainContext";
 import { valueNoise } from "./TerrainNoise";
 import { VoxelGrid } from "./VoxelGrid";
@@ -27,7 +27,7 @@ export class IslandGenerator {
     fillBiomes(ctx, rng.nextInt(1, 0x7fffffff));
     markMountainTreeBuffer(ctx);
     placeOreVeins(ctx);
-    placeStoneDeposits(ctx);
+    placeGraniteDeposits(ctx);
     placeForestTrees(ctx);
     placeBeachProps(ctx);
     placeBoulders(ctx);

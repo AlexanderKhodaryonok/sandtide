@@ -84,17 +84,28 @@
     "clusterMinCells": 50,
     "clusterCenterSpacingCells": 52,
     "attemptsPerCluster": 120,
-    "minCoastCells": 4
+    "minCoastCells": 4,
+    "flatLandShare": 0.5,
+    "minFlatClusters": 2,
+    "minRockClusters": 2
   },
   "exclusions": {
     "centerRadiusRatio": 0.16,
     "spawnRadiusCells": 6
+  },
+  "forestry": {
+    "landingZoneMaxX": 7,
+    "entranceClearanceCells": 1,
+    "minFreeNeighbors": 2,
+    "saplingGrowth": 20,
+    "matureGrowth": 100,
+    "defaultTreeGrowSec": 20
   },
   "props": {
     "PalmTree": { "maxHp": 30 },
     "ForestTree": { "maxHp": 40 },
     "Boulder": { "maxHp": 120 },
     "OreVein": { "maxHp": 80 },
-    "StoneDeposit": { "maxHp": 85 }
+    "GraniteDeposit": { "maxHp": 85 }
   }
 }

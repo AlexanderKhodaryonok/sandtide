@@ -1,6 +1,6 @@
 import roadsConfig from "../../../shared-data/roads.json";
 import { BlockType, isSolidBlock } from "./BlockType";
-import { PropType, isBlockingProp } from "./PropType";
+import { PropType, isBlockingProp, isTreeProp } from "./PropType";
 import { RoadPoint } from "./RoadTypes";
 import { VoxelGrid, NO_BUILDING } from "./VoxelGrid";
 
@@ -53,10 +53,10 @@ export class RoadTerrain {
       const idx = grid.getIndex(cx, y, cz);
       if (grid.buildingId[idx] !== NO_BUILDING) buildingId = grid.buildingId[idx];
       const prop = grid.propType[idx] as PropType;
-      if (isBlockingProp(prop)) hasProp = true;
+      if (isBlockingProp(prop) && !isTreeProp(prop)) hasProp = true;
       const support = grid.blockType[grid.getIndex(cx, y - 1, cz)] as BlockType;
       if (support === BlockType.CliffRock) hasCliff = true;
-      if (surfaceY < 0 && grid.isStandable(cx, y, cz)) surfaceY = y;
+      if (surfaceY < 0 && grid.isStandable(cx, y, cz, true)) surfaceY = y;
     }
     if (buildingId !== NO_BUILDING) {
       return { kind: RoadCellKind.Building, y: -1, buildingId };

@@ -1,6 +1,8 @@
 import {
   BlockType,
+  BuildingRotation,
   BuildingType,
+  RESOURCE_COUNT,
   getBuildingDef,
   SIEGE_CONFIG,
   SiegeOutcome,
@@ -9,6 +11,7 @@ import {
   SquadType
 } from "@sandtide/core-sim";
 import { create } from "zustand";
+import { stepBuildingRotation } from "../utils/buildingRotation";
 
 /** One squad as mirrored into the HUD at 4 Hz. */
 export interface SquadHud {
@@ -36,6 +39,8 @@ interface GameState {
   selectedBlock: BlockType;
   /** The building the next left click puts up; null while a block tool is in hand. */
   selectedBuilding: BuildingType | null;
+  /** Quarter turns applied to the building ghost until it is placed. */
+  placementRotation: BuildingRotation;
   /** The squad taking move orders; null while in build mode. */
   selectedSquadId: number | null;
   /** Player squads working the island. */
@@ -57,6 +62,7 @@ interface GameState {
   roadTool: boolean;
   setSelectedBlock: (b: BlockType) => void;
   setSelectedBuilding: (b: BuildingType | null) => void;
+  rotatePlacement: (delta: number) => void;
   selectSquad: (id: number | null) => void;
   setRoadTool: (on: boolean) => void;
   syncSquads: (squads: SquadHud[]) => void;
@@ -69,6 +75,10 @@ interface GameState {
 }
 
 const TOWN_HALL_MAX_HP = getBuildingDef(BuildingType.TownHall).maxHp;
+
+function emptyStock(): number[] {
+  return new Array<number>(RESOURCE_COUNT).fill(0);
+}
 
 const INITIAL_SIEGE: SiegeHud = {
   phase: SiegePhase.Build,
@@ -83,9 +93,10 @@ const INITIAL_SIEGE: SiegeHud = {
 export const useGameStore = create<GameState>((set) => ({
   selectedBlock: BlockType.DrySand,
   selectedBuilding: null,
+  placementRotation: BuildingRotation.None,
   selectedSquadId: null,
   squads: [],
-  stock: [0, 0, 0],
+  stock: emptyStock(),
   carriers: 0,
   hasWarehouse: false,
   hasTownHall: false,
@@ -95,26 +106,34 @@ export const useGameStore = create<GameState>((set) => ({
   roadTool: false,
   setSelectedBlock: (selectedBlock) =>
     set({
-      selectedBlock, selectedBuilding: null, selectedSquadId: null, linkMode: false, roadTool: false
+      selectedBlock, selectedBuilding: null, placementRotation: BuildingRotation.None,
+      selectedSquadId: null, linkMode: false, roadTool: false
     }),
   setSelectedBuilding: (selectedBuilding) =>
     set((s) => ({
       selectedBuilding,
+      placementRotation: BuildingRotation.None,
       roadTool: false,
       linkMode: selectedBuilding !== null ? false : s.linkMode,
       selectedSquadId: selectedBuilding !== null ? null : s.selectedSquadId
     })),
+  rotatePlacement: (delta) =>
+    set((s) => s.selectedBuilding === null
+      ? {}
+      : { placementRotation: stepBuildingRotation(s.placementRotation, delta) }),
   selectSquad: (selectedSquadId) =>
     set((s) => ({
       selectedSquadId,
       roadTool: selectedSquadId !== null ? false : s.roadTool,
       selectedBuilding: selectedSquadId !== null ? null : s.selectedBuilding,
+      placementRotation: selectedSquadId !== null ? BuildingRotation.None : s.placementRotation,
       linkMode: selectedSquadId !== null ? false : s.linkMode
     })),
   setRoadTool: (roadTool) =>
     set((s) => ({
       roadTool,
       selectedBuilding: roadTool ? null : s.selectedBuilding,
+      placementRotation: roadTool ? BuildingRotation.None : s.placementRotation,
       selectedSquadId: roadTool ? null : s.selectedSquadId,
       linkMode: roadTool ? false : s.linkMode
     })),
@@ -135,15 +154,17 @@ export const useGameStore = create<GameState>((set) => ({
       linkMode,
       roadTool: linkMode ? false : s.roadTool,
       selectedBuilding: linkMode ? null : s.selectedBuilding,
+      placementRotation: linkMode ? BuildingRotation.None : s.placementRotation,
       selectedSquadId: linkMode ? null : s.selectedSquadId
     })),
   resetGame: () =>
     set({
       selectedBlock: BlockType.DrySand,
       selectedBuilding: null,
+      placementRotation: BuildingRotation.None,
       selectedSquadId: null,
       squads: [],
-      stock: [0, 0, 0],
+      stock: emptyStock(),
       carriers: 0,
       hasWarehouse: false,
       hasTownHall: false,

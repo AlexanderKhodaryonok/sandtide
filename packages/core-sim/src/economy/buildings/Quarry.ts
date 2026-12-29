@@ -1,9 +1,44 @@
-import { BuildingType } from "./BuildingDef";
+import { findNearestProp, PropMatch } from "../../grid/GridQuery";
+import { PropType } from "../../grid/PropType";
+import { VoxelGrid } from "../../grid/VoxelGrid";
+import { BuildingRotation, BuildingType } from "./BuildingDef";
+import { BuildingWorld } from "./BuildingWorld";
 import { Workshop } from "./Workshop";
 
-/** Digs cannonballs for the island's guns, two for every barrel of rum it burns. */
+/** Quarries granite out of a real deposit, fed by any Food resource or Rum boost. */
 export class Quarry extends Workshop {
-  constructor(id: number, x: number, y: number, z: number) {
-    super(id, BuildingType.Quarry, x, y, z);
+  private readonly grid: VoxelGrid | null;
+
+  constructor(
+    id: number, x: number, y: number, z: number,
+    source?: BuildingWorld | VoxelGrid,
+    rotation: BuildingRotation = BuildingRotation.None
+  ) {
+    super(id, BuildingType.Quarry, x, y, z, rotation);
+    this.grid = source === undefined ? null : source instanceof VoxelGrid ? source : source.grid;
+  }
+
+  protected canStartCycle(): boolean {
+    if (this.def.requiresDeposit === PropType.None) return true;
+    return this.findDeposit() !== null;
+  }
+
+  protected onCycleStarted(): void {
+    const grid = this.grid;
+    const damage = this.def.depositDamage;
+    if (grid === null || damage <= 0) return;
+    const deposit = this.findDeposit();
+    if (deposit === null) return;
+    grid.damageProp(deposit.x, deposit.y, deposit.z, damage);
+  }
+
+  private findDeposit(): PropMatch | null {
+    const grid = this.grid;
+    const required = this.def.requiresDeposit;
+    if (grid === null || required === PropType.None || this.def.workRadius <= 0) return null;
+    return findNearestProp(
+      grid, this.x, this.z, this.def.size, this.def.workRadius,
+      (type, hp) => type === required && hp > 0
+    );
   }
 }

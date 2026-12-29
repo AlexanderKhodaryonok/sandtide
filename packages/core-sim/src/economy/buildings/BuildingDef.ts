@@ -1,5 +1,6 @@
 import economyConfig from "../../../../shared-data/economy.json";
 import gridConfig from "../../../../shared-data/grid.json";
+import { PropType } from "../../grid/PropType";
 import {
   BuildingJson, BuildingsJson, BoostInputJson
 } from "../EconomyConfig";
@@ -13,22 +14,34 @@ import {
 import { TerrainType, terrainFromName } from "./Terrain";
 
 export {
-  BoostInputDef, BuildRejectReason, BuildingAccessSide, BuildingDef, BuildingType
+  BoostInputDef, BuildRejectReason, BuildingAccessSide, BuildingDef, BuildingRotation, BuildingType
 } from "./BuildingTypes";
 
 type BuildingName = keyof BuildingsJson;
 
 const BUILDING_NAMES: readonly BuildingName[] = [
-  "Warehouse", "TownHall", "Sawmill", "Distillery", "Quarry", "FalconetTurret"
+  "Warehouse", "TownHall", "ForesterHut", "WoodcutterHut", "Sawmill",
+  "FishermanHut", "Quarry", "Distillery", "FalconetTurret"
 ];
 
 const BUILDING_TYPE_BY_NAME: ReadonlyMap<string, BuildingType> = new Map<string, BuildingType>([
   ["Warehouse", BuildingType.Warehouse],
   ["TownHall", BuildingType.TownHall],
+  ["ForesterHut", BuildingType.ForesterHut],
+  ["WoodcutterHut", BuildingType.WoodcutterHut],
   ["Sawmill", BuildingType.Sawmill],
-  ["Distillery", BuildingType.Distillery],
+  ["FishermanHut", BuildingType.FishermanHut],
   ["Quarry", BuildingType.Quarry],
+  ["Distillery", BuildingType.Distillery],
   ["FalconetTurret", BuildingType.FalconetTurret]
+]);
+
+const PROP_TYPE_BY_NAME: ReadonlyMap<string, PropType> = new Map<string, PropType>([
+  ["PalmTree", PropType.PalmTree],
+  ["ForestTree", PropType.ForestTree],
+  ["Boulder", PropType.Boulder],
+  ["OreVein", PropType.OreVein],
+  ["GraniteDeposit", PropType.GraniteDeposit]
 ]);
 
 const TICKS_PER_SECOND = 1000 / gridConfig.economyTickMs;
@@ -112,6 +125,16 @@ function readBoost(row: BuildingJson, name: string, inputBufferMax: number): Boo
   return new BoostInputDef(resource, raw.amount, raw.speedMultiplier);
 }
 
+function readDeposit(row: BuildingJson, name: string): PropType {
+  const raw = row.requiresDeposit;
+  if (raw === undefined) return PropType.None;
+  const type = PROP_TYPE_BY_NAME.get(raw);
+  if (type === undefined || type === PropType.None) {
+    throw new Error(`Unknown requiresDeposit "${raw}" of ${name}`);
+  }
+  return type;
+}
+
 function readDef(name: BuildingName, row: BuildingJson): BuildingDef {
   const type = BUILDING_TYPE_BY_NAME.get(name);
   if (type === undefined) throw new Error(`Unknown building "${name}"`);
@@ -144,12 +167,27 @@ function readDef(name: BuildingName, row: BuildingJson): BuildingDef {
   }
   const inputBufferMax = readCount(row.inputBufferMax ?? 0, `inputBufferMax of ${name}`);
   const outputBufferMax = readCount(row.outputBufferMax ?? 0, `outputBufferMax of ${name}`);
+  const workRadius = readCount(row.workRadius ?? 0, `workRadius of ${name}`);
+  const treeGrowSec = row.treeGrowSec ?? 0;
+  if (!Number.isFinite(treeGrowSec) || treeGrowSec < 0) {
+    throw new Error(`Bad treeGrowSec of ${name}: ${treeGrowSec}`);
+  }
+  const requiresShore = row.requiresShoreDistanceMax;
+  if (requiresShore !== undefined && (!Number.isInteger(requiresShore) || requiresShore < 0)) {
+    throw new Error(`Bad requiresShoreDistanceMax of ${name}: ${requiresShore}`);
+  }
+  const requiresDeposit = readDeposit(row, name);
+  const depositDamage = readCount(row.depositDamage ?? 0, `depositDamage of ${name}`);
+  if (requiresDeposit !== PropType.None && (workRadius <= 0 || depositDamage <= 0)) {
+    throw new Error(`requiresDeposit of ${name} requires workRadius and depositDamage`);
+  }
   const access = readAccess(name, row, size);
   const def = new BuildingDef(
     type, row.label, row.note ?? "", size, inputBufferMax, outputBufferMax,
     cycleSec, TICKS_PER_SECOND, maxHp, buildable, unique, spawnsCarrier,
     spawnsCarrier ? carrierCount : 0, access.side, access.offset, access.spur,
-    readTerrains(name, row), readBoost(row, name, inputBufferMax)
+    readTerrains(name, row), readBoost(row, name, inputBufferMax),
+    workRadius, treeGrowSec, requiresShore ?? -1, requiresDeposit, depositDamage
   );
   copyAmounts(def.buildCost, row.buildCost ?? {});
   copyAmounts(def.inputs, row.inputs ?? {});

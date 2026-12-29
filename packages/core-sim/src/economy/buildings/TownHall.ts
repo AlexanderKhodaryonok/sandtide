@@ -1,6 +1,6 @@
 import { ResourceType } from "../resources/Resources";
 import { Building } from "./Building";
-import { BuildingType } from "./BuildingDef";
+import { BuildingRotation, BuildingType } from "./BuildingDef";
 
 /**
  * The island's main building and siege objective: a size×size hall whose roof
@@ -9,8 +9,11 @@ import { BuildingType } from "./BuildingDef";
 export class TownHall extends Building {
   private hpValue: number;
 
-  constructor(id: number, x: number, y: number, z: number) {
-    super(id, BuildingType.TownHall, x, y, z);
+  constructor(
+    id: number, x: number, y: number, z: number,
+    rotation: BuildingRotation = BuildingRotation.None
+  ) {
+    super(id, BuildingType.TownHall, x, y, z, rotation);
     this.hpValue = this.def.maxHp;
   }
 

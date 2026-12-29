@@ -136,6 +136,28 @@ export class RoadGraph {
     return out;
   }
 
+  /** Whether a cell's center lies on or within half a cell of any road node or edge. */
+  public isCellOnRoad(x: number, z: number): boolean {
+    const deci = roadsConfig.deciPerCell;
+    const px = x * deci;
+    const pz = z * deci;
+    const reach = deci * 0.75;
+    const reachSq = reach * reach;
+    for (const node of this.nodes.values()) {
+      const dx = node.x - px;
+      const dz = node.z - pz;
+      if (dx * dx + dz * dz <= reachSq) return true;
+    }
+    for (const edge of this.edges.values()) {
+      for (let i = 0; i + 1 < edge.waypoints.length; i++) {
+        const a = edge.waypoints[i];
+        const b = edge.waypoints[i + 1];
+        if (pointSegmentDistanceSq(px, pz, a.x, a.z, b.x, b.z) <= reachSq) return true;
+      }
+    }
+    return false;
+  }
+
   /** Nearest public node or normal edge within the snap radius of a deci-point. */
   public findSnap(x: number, z: number): RoadSnap | null {
     let best: RoadSnap | null = null;

@@ -5,16 +5,22 @@ export type ChangedCellCallback = (x: number, z: number) => void;
 /**
  * Detects the cells whose block or prop data changed since the previous
  * sync. core-sim does not emit events for every mutation (water erosion, gravity,
- * player placement), so the renderer keeps a compact byte snapshot and diffs it
- * word-wise whenever the corresponding grid version is bumped.
+ * player placement, prop growth/damage), so the renderer keeps compact byte
+ * snapshots and diffs them word-wise whenever the grid version is bumped.
  */
 export class GridChangeTracker {
   private readonly blockSnapshot: Uint8Array;
   private readonly propSnapshot: Uint8Array;
+  private readonly propHpSnapshot: Uint8Array;
+  private readonly propGrowthSnapshot: Uint8Array;
   private readonly blockWords: BigUint64Array | null;
   private readonly blockSnapshotWords: BigUint64Array | null;
   private readonly propWords: BigUint64Array | null;
   private readonly propSnapshotWords: BigUint64Array | null;
+  private readonly propHpWords: BigUint64Array | null;
+  private readonly propHpSnapshotWords: BigUint64Array | null;
+  private readonly propGrowthWords: BigUint64Array | null;
+  private readonly propGrowthSnapshotWords: BigUint64Array | null;
   private lastTerrainVersion: number;
   private lastPropVersion: number;
   private readonly width: number;
@@ -26,19 +32,25 @@ export class GridChangeTracker {
     this.plane = grid.width * grid.depth;
     this.blockSnapshot = new Uint8Array(total);
     this.propSnapshot = new Uint8Array(total);
+    this.propHpSnapshot = new Uint8Array(total);
+    this.propGrowthSnapshot = new Uint8Array(total);
     this.blockSnapshot.set(grid.blockType);
     this.propSnapshot.set(grid.propType);
+    this.propHpSnapshot.set(grid.propHp);
+    this.propGrowthSnapshot.set(grid.propGrowth);
     const words = total >>> 3;
     const aligned = (view: Uint8Array): boolean =>
       (view.byteOffset & 7) === 0 && (view.byteLength & 7) === 0 && words > 0;
-    this.blockWords = aligned(grid.blockType)
-      ? new BigUint64Array(grid.blockType.buffer, grid.blockType.byteOffset, words) : null;
-    this.blockSnapshotWords = aligned(this.blockSnapshot)
-      ? new BigUint64Array(this.blockSnapshot.buffer, this.blockSnapshot.byteOffset, words) : null;
-    this.propWords = aligned(grid.propType)
-      ? new BigUint64Array(grid.propType.buffer, grid.propType.byteOffset, words) : null;
-    this.propSnapshotWords = aligned(this.propSnapshot)
-      ? new BigUint64Array(this.propSnapshot.buffer, this.propSnapshot.byteOffset, words) : null;
+    const view = (array: Uint8Array): BigUint64Array | null =>
+      aligned(array) ? new BigUint64Array(array.buffer, array.byteOffset, words) : null;
+    this.blockWords = view(grid.blockType);
+    this.blockSnapshotWords = view(this.blockSnapshot);
+    this.propWords = view(grid.propType);
+    this.propSnapshotWords = view(this.propSnapshot);
+    this.propHpWords = view(grid.propHp);
+    this.propHpSnapshotWords = view(this.propHpSnapshot);
+    this.propGrowthWords = view(grid.propGrowth);
+    this.propGrowthSnapshotWords = view(this.propGrowthSnapshot);
     this.lastTerrainVersion = grid.terrainVersion;
     this.lastPropVersion = grid.propVersion;
   }
@@ -77,10 +89,19 @@ export class GridChangeTracker {
   public syncProps(onChange: ChangedCellCallback): boolean {
     if (this.grid.propVersion === this.lastPropVersion) return false;
     this.lastPropVersion = this.grid.propVersion;
-    return this.diff(
+    let changed = this.diff(
       this.grid.propType, this.propSnapshot,
       this.propWords, this.propSnapshotWords, onChange
     );
+    if (this.diff(
+      this.grid.propHp, this.propHpSnapshot,
+      this.propHpWords, this.propHpSnapshotWords, onChange
+    )) changed = true;
+    if (this.diff(
+      this.grid.propGrowth, this.propGrowthSnapshot,
+      this.propGrowthWords, this.propGrowthSnapshotWords, onChange
+    )) changed = true;
+    return changed;
   }
 
   /** Diffs current against snapshot, reports changed cell x/z, then updates the snapshot. */

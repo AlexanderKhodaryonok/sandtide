@@ -1,6 +1,7 @@
 import { Building, BuildingType } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { buildingYaw } from "../utils/buildingRotation";
 
 // A falconet on a stone bastion tower: a tapering shaft with a flared corbel,
 // a battlemented top deck and the gun peeking through the embrasure facing +Z.
@@ -90,6 +91,7 @@ export class FalconetRenderer {
       building.y - 0.5,
       building.z + (size - 1) * 0.5
     );
+    root.rotation.y = buildingYaw(building.rotation);
 
     // The tower structure is built at 1× scale and doubled as a whole to fill the
     // 2×2 footprint and stand twice as tall; the gun below is added unscaled.

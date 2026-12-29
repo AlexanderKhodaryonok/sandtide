@@ -1,5 +1,6 @@
 import { TownHall } from "@sandtide/core-sim";
 import * as THREE from "three";
+import { buildingYaw } from "../utils/buildingRotation";
 
 const BANNER_WIDTH = 0.62;
 const BANNER_HEIGHT = 0.38;
@@ -137,12 +138,17 @@ export class TownHallRenderer {
     const x = townHall.x + (size - 1) * 0.5;
     const y = townHall.y - 0.5;
     const z = townHall.z + (size - 1) * 0.5;
+    const yaw = buildingYaw(townHall.rotation);
     const changed = !this.group.visible ||
       this.group.position.x !== x ||
       this.group.position.y !== y ||
-      this.group.position.z !== z;
+      this.group.position.z !== z ||
+      this.group.rotation.y !== yaw;
     this.group.visible = true;
-    if (changed) this.group.position.set(x, y, z);
+    if (changed) {
+      this.group.position.set(x, y, z);
+      this.group.rotation.y = yaw;
+    }
     this.banner.visible = townHall.isAlive;
     if (!townHall.isAlive) {
       this.bannerMaterial.color.setHex(BANNER_DEAD_COLOR);

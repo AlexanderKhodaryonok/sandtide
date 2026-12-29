@@ -18,7 +18,9 @@ import {
   part,
   standardMaterial
 } from "./BuildingParts";
+import { LogPile } from "./ResourceProps";
 
+const INPUT_MAX = getBuildingDef(BuildingType.Sawmill).inputBufferMax;
 const OUTPUT_MAX = getBuildingDef(BuildingType.Sawmill).outputBufferMax;
 const TABLE_X = -0.45;
 const TABLE_Z = 0.22;
@@ -39,7 +41,6 @@ const BLADE_GEO = new THREE.CylinderGeometry(0.24, 0.24, 0.035, 20);
 const TOOTH_GEO = new THREE.BoxGeometry(0.06, 0.045, 0.04);
 const HUB_GEO = new THREE.CylinderGeometry(0.06, 0.06, 0.07, 12);
 const GUARD_GEO = new THREE.TorusGeometry(0.29, 0.032, 6, 14, Math.PI);
-const LOG_GEO = new THREE.CylinderGeometry(0.13, 0.13, 0.8, 12);
 const STUMP_GEO = new THREE.CylinderGeometry(0.16, 0.17, 0.24, 10);
 const AXE_HANDLE_GEO = new THREE.BoxGeometry(0.045, 0.5, 0.045);
 const AXE_HEAD_GEO = new THREE.BoxGeometry(0.16, 0.085, 0.05);
@@ -54,6 +55,7 @@ class SawmillModel implements BuildingModel {
   public readonly root = new THREE.Group();
   private readonly blade = new THREE.Group();
   private readonly planks = new PlankStack(OUTPUT_MAX);
+  private readonly logs = new LogPile(INPUT_MAX);
   private spin = 0;
   private lastTime: number | null = null;
 
@@ -81,11 +83,10 @@ class SawmillModel implements BuildingModel {
     }
     this.buildBlade();
 
-    // Logs waiting to be sawn, stacked at the back right.
-    const log = [BARK, LOG_END, LOG_END];
-    part(this.root, LOG_GEO, log, 0.55, 0.23, -0.48, Math.PI / 2);
-    part(this.root, LOG_GEO, log, 0.81, 0.23, -0.48, Math.PI / 2);
-    part(this.root, LOG_GEO, log, 0.68, 0.455, -0.48, Math.PI / 2);
+    // Input buffer: logs waiting to be sawn at the back right.
+    this.logs.root.position.set(0.68, 0.1, -0.48);
+    this.logs.root.rotation.y = 0.12;
+    this.root.add(this.logs.root);
 
     // Chopping stump with an axe at the front left.
     part(this.root, STUMP_GEO, [BARK, LOG_END, LOG_END], -0.68, 0.22, 0.72);
@@ -101,9 +102,10 @@ class SawmillModel implements BuildingModel {
     this.root.add(this.planks.root);
 
     enableShadows(this.root);
-    // The spinning blade and the output indicator do not update the cached shadow map.
+    // The spinning blade and the stock indicators do not update the cached shadow map.
     disableShadows(this.blade);
     disableShadows(this.planks.root);
+    disableShadows(this.logs.root);
   }
 
   private buildBlade(): void {
@@ -123,6 +125,7 @@ class SawmillModel implements BuildingModel {
   }
 
   public sync(building: Building): void {
+    this.logs.setCount(building.getInputFill() * INPUT_MAX);
     this.planks.setCount(building.getOutputFill() * OUTPUT_MAX);
   }
 

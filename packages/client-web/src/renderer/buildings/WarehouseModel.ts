@@ -1,8 +1,9 @@
 import {
-  Building, BuildingType, RESOURCE_ORDER, ResourceType, getBuildingDef
+  Building, BuildingType, RESOURCE_ORDER, getBuildingDef
 } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { resourceColorHex } from "../../utils/resourceColors";
 import { BuildingModel } from "./BuildingModel";
 import {
   BALL,
@@ -36,14 +37,6 @@ const GAUGE_FILL_WIDTH = 0.14;
 const GAUGE_FILL_HEIGHT = 0.04;
 const GAUGE_FILL_LENGTH = GAUGE_LENGTH - 2 * GAUGE_WALL;
 const GAUGE_MIN_SCALE = 0.001;
-const GAUGE_COLORS: ReadonlyMap<ResourceType, number> = new Map<ResourceType, number>([
-  [ResourceType.Planks, 0xfde68a],
-  [ResourceType.Rum, 0xfb923c],
-  [ResourceType.Cannonballs, 0xe2e8f0],
-  [ResourceType.Fish, 0x38bdf8],
-  [ResourceType.Bread, 0xd6a35c],
-  [ResourceType.CrabMeat, 0xfb7185]
-]);
 const RESOURCES = RESOURCE_ORDER;
 
 const TEAL = standardMaterial(0x0f766e, 0.74);
@@ -149,7 +142,7 @@ class WarehouseModel implements BuildingModel {
       ? Math.min(GAUGE_GAP, GAUGE_SPAN / (RESOURCES.length - 1))
       : 0;
     for (let i = 0; i < RESOURCES.length; i++) {
-      const color = GAUGE_COLORS.get(RESOURCES[i]) ?? 0xffffff;
+      const color = resourceColorHex(RESOURCES[i]);
       const gaugeX = (i - (RESOURCES.length - 1) / 2) * spacing;
       const material = new THREE.MeshStandardMaterial({
         color, emissive: color, emissiveIntensity: 0.2, roughness: 0.5

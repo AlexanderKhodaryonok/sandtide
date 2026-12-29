@@ -1,3 +1,4 @@
+import { PropType } from "../../grid/PropType";
 import {
   RESOURCE_CATEGORY_COUNT, RESOURCE_COUNT, ResourceCategory, ResourceType, getResourceDef
 } from "../resources/Resources";
@@ -9,7 +10,10 @@ export enum BuildingType {
   Distillery = 2,
   Quarry = 3,
   FalconetTurret = 4,
-  TownHall = 5
+  TownHall = 5,
+  ForesterHut = 6,
+  WoodcutterHut = 7,
+  FishermanHut = 8
 }
 
 /** Why a building cannot be put where the player asked for it. None when it can. */
@@ -32,7 +36,13 @@ export enum BuildRejectReason {
   /** The fixed entrance, its spur or lantern has no clear walkable ground. */
   AccessBlocked = 8,
   /** The ground under the footprint is not one of the allowedTerrains. */
-  TerrainNotAllowed = 9
+  TerrainNotAllowed = 9,
+  /** A fishing hut needs open water near its footprint. */
+  NotNearShore = 10,
+  /** A quarry needs a live granite deposit within its work radius. */
+  NoDeposit = 11,
+  /** A quarry must stand next to a deposit, not on top of its cells. */
+  DepositInFootprint = 12
 }
 
 export enum BuildingAccessSide {
@@ -40,6 +50,18 @@ export enum BuildingAccessSide {
   East = 1,
   North = 2,
   West = 3
+}
+
+/**
+ * Quarter turns of the whole building around the centre of its footprint.
+ * Step +1 maps base South to East, East to North, and so on: it matches a
+ * positive rotation around Three.js +Y, so models and access spin together.
+ */
+export enum BuildingRotation {
+  None = 0,
+  QuarterTurn = 1,
+  HalfTurn = 2,
+  ThreeQuarterTurns = 3
 }
 
 /** Optional accelerated recipe input, e.g. Rum instead of a Food-category resource in a mine. */
@@ -93,7 +115,17 @@ export class BuildingDef {
     /** Distance from the outer wall to the lantern in cells. */
     public readonly accessSpur: number,
     public readonly allowedTerrains: readonly TerrainType[],
-    public readonly boostInput: BoostInputDef | null
+    public readonly boostInput: BoostInputDef | null,
+    /** Radius in cells for forester/woodcutter/quarry work; 0 when not used. */
+    public readonly workRadius: number,
+    /** Seconds a planted sapling takes to mature; 0 when not a forester. */
+    public readonly treeGrowSec: number,
+    /** Maximum distance to water for shore-bound buildings; -1 when unrestricted. */
+    public readonly requiresShoreDistanceMax: number,
+    /** Prop that must exist within workRadius before placement; None when not required. */
+    public readonly requiresDeposit: PropType,
+    /** Hit points taken from the nearest deposit per production cycle. */
+    public readonly depositDamage: number
   ) {
     this.cycleTicks = Math.round(cycleSec * ticksPerSec);
   }
@@ -130,10 +162,15 @@ export class BuildingDef {
    * an exact recipe input, any unit of a required category (e.g. Food), or the boost input.
    */
   public acceptsInput(resource: ResourceType): boolean {
-    if (this.inputs[resource] > 0) return true;
-    if (this.boostInput !== null && this.boostInput.resource === resource) return true;
+    if (this.acceptsConcreteInput(resource)) return true;
     const category = getResourceDef(resource).category;
     return category !== ResourceCategory.None && this.inputCategories[category] > 0;
+  }
+
+  /** Exact recipe input or boost resource, as opposed to a category match. */
+  public acceptsConcreteInput(resource: ResourceType): boolean {
+    if (this.inputs[resource] > 0) return true;
+    return this.boostInput !== null && this.boostInput.resource === resource;
   }
 
   public getCategoryInput(category: ResourceCategory): number {
@@ -152,6 +189,17 @@ export class BuildingDef {
   public getBoostedCycleTicks(): number {
     if (this.boostInput === null) return this.cycleTicks;
     return Math.max(1, Math.round(this.cycleTicks / this.boostInput.speedMultiplier));
+  }
+
+  /** Whether any recipe input, including category inputs, is configured. */
+  public get hasInputs(): boolean {
+    for (let r = 0; r < RESOURCE_COUNT; r++) {
+      if (this.inputs[r] > 0) return true;
+    }
+    for (let c = 0; c < RESOURCE_CATEGORY_COUNT; c++) {
+      if (this.inputCategories[c] > 0) return true;
+    }
+    return false;
   }
 }
 

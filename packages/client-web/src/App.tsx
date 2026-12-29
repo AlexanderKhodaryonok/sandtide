@@ -23,6 +23,7 @@ import { DefeatOverlay } from "./ui/DefeatOverlay";
 import {
   canAfford, formatBuildCost, formatRecipe, formatResourceCost, hasBuildCost
 } from "./utils/economyText";
+import { resourceColorCss } from "./utils/resourceColors";
 
 const DOUBLOON_COST = SIEGE_CONFIG.doubloon.costPlanks;
 
@@ -199,7 +200,8 @@ export function App() {
   const {
     selectedBlock, selectedBuilding, selectedSquadId, squads, stock, carriers, hasWarehouse, hasTownHall,
     siege, sluiceTriggerCounter, linkMode, roadTool, setSelectedBlock, setSelectedBuilding, selectSquad,
-    setRoadTool, syncSquads, setEconomy, syncSiege, triggerSluices, setLinkMode, resetGame
+    rotatePlacement, setRoadTool, syncSquads, setEconomy, syncSiege, triggerSluices, setLinkMode,
+    resetGame
   } = useGameStore();
 
   useEffect(() => {
@@ -211,6 +213,8 @@ export function App() {
       sim,
       () => useGameStore.getState().selectedBlock,
       () => useGameStore.getState().selectedBuilding,
+      () => useGameStore.getState().placementRotation,
+      (delta) => useGameStore.getState().rotatePlacement(delta),
       () => useGameStore.getState().setSelectedBuilding(null),
       () => useGameStore.getState().selectedSquadId,
       (id) => useGameStore.getState().selectSquad(id),
@@ -427,6 +431,17 @@ export function App() {
             hasTownHall={hasTownHall}
             onStartAssault={startAssault}
           />
+          {selectedBuilding !== null && (
+            <div style={{
+              padding: "7px 14px", borderRadius: 12, textAlign: "center",
+              background: "rgba(15, 23, 42, 0.9)", border: "1px solid #38bdf8",
+              color: "#e0f2fe", fontSize: 12, fontWeight: 700, lineHeight: 1.35,
+              boxShadow: "0 4px 16px rgba(15, 23, 42, 0.3)"
+            }}>
+              {getBuildingDef(selectedBuilding).label}: R — повернуть · Shift+R — в обратную
+              сторону · ПКМ — отложить
+            </div>
+          )}
           {linkMode && (
             <div style={{
               padding: "7px 14px", borderRadius: 12, textAlign: "center",
@@ -440,7 +455,13 @@ export function App() {
         </div>
         <div style={resourcesStyle}>
           {RESOURCE_ORDER.map((type) => (
-            <span key={type}>{getResourceDef(type).label} <b>{stock[type] ?? 0}</b></span>
+            <span key={type} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+              <span style={{
+                width: 8, height: 8, borderRadius: 4, display: "inline-block",
+                background: resourceColorCss(type)
+              }} />
+              {getResourceDef(type).label} <b>{stock[type] ?? 0}</b>
+            </span>
           ))}
           <span>Носильщики <b>{carriers}</b></span>
         </div>
@@ -467,7 +488,7 @@ export function App() {
         fontSize: 11, lineHeight: 1.4
       }}>
         <div>Камера: WASD / стрелки или ПКМ-драг — панорамирование | Q / E или СКМ-драг — вращение | колесо — зум | Backspace — сбросить угол</div>
-        <div>ЛКМ — поставить блок / здание | ПКМ (клик) — убрать блок / отложить здание | Shift+ЛКМ или СКМ (клик) — отправить носильщика</div>
+        <div>ЛКМ — поставить блок / здание | R / Shift+R — повернуть здание | ПКМ (клик) — убрать блок / отложить здание | Shift+ЛКМ или СКМ (клик) — отправить носильщика</div>
         <div>Дорога: ЛКМ — протянуть между точками, ПКМ — убрать ближайший участок. Трасса сама огибает препятствия и соединяется с фонарями зданий.</div>
         <div>Отряд: 1/2 или клик — выбрать | ЛКМ по клетке — идти | зажать ЛКМ и потянуть — разворот | Space — замедление 20% | Esc — снять выбор</div>
         <div>Дублон ({DOUBLOON_COST} досок) — клик по плите или «Связка», затем клик по шлюзу. Враг на плите открывает шлюз через 0.5 с, перезарядка 15 с.</div>

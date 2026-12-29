@@ -1,16 +1,25 @@
-import { Building, BuildingType, getBuildingDef } from "@sandtide/core-sim";
+import {
+  Building, BuildingRotation, BuildingType, computeBuildingAccess, getBuildingDef
+} from "@sandtide/core-sim";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { buildingYaw } from "../utils/buildingRotation";
 import { BuildingModel, isBuildingWorking } from "./buildings/BuildingModel";
 import { createDistilleryModel } from "./buildings/DistilleryModel";
+import { createFishermanHutModel } from "./buildings/FishermanHutModel";
+import { createForesterHutModel } from "./buildings/ForesterHutModel";
 import { createQuarryModel } from "./buildings/QuarryModel";
 import { createSawmillModel } from "./buildings/SawmillModel";
 import { createWarehouseModel } from "./buildings/WarehouseModel";
+import { createWoodcutterHutModel } from "./buildings/WoodcutterHutModel";
 
 /** Procedural model factories for the buildings this renderer draws. */
 const MODEL_FACTORIES: Partial<Record<BuildingType, () => BuildingModel>> = {
   [BuildingType.Warehouse]: createWarehouseModel,
+  [BuildingType.ForesterHut]: createForesterHutModel,
+  [BuildingType.WoodcutterHut]: createWoodcutterHutModel,
   [BuildingType.Sawmill]: createSawmillModel,
+  [BuildingType.FishermanHut]: createFishermanHutModel,
   [BuildingType.Distillery]: createDistilleryModel,
   [BuildingType.Quarry]: createQuarryModel
 };
@@ -25,6 +34,12 @@ const GHOST_OPACITY = 0.55;
 const GHOST_RENDER_ORDER = 10; // after the water, which is transparent as well
 const GHOST_OK = 0x22c55e;
 const GHOST_BLOCKED = 0xff2f2f;
+const GHOST_ACCESS_CLEAR = 0x22d3ee;
+const ARROW_WIDTH = 0.14;
+const ARROW_HEAD_WIDTH = 0.46;
+const ARROW_HEAD_LENGTH = 0.34;
+const ARROW_TIP_EXTENSION = 0.18;
+const DECI_PER_CELL = 10;
 const BODY_INSET = 0.06;
 
 /**
@@ -40,6 +55,10 @@ export class BuildingRenderer {
   private readonly ghostMaterial: THREE.MeshBasicMaterial;
   private readonly ghostTemplates = new Map<BuildingType, THREE.Group>();
   private ghostType: BuildingType | null = null;
+  private readonly ghostAccess = new THREE.Group();
+  private readonly ghostAccessMaterial: THREE.MeshBasicMaterial;
+  private readonly accessShaft: THREE.Mesh;
+  private readonly accessHead: THREE.Mesh;
 
   public constructor(scene: THREE.Scene) {
     scene.add(this.group);
@@ -50,6 +69,28 @@ export class BuildingRenderer {
     });
     this.ghostRoot.visible = false;
     scene.add(this.ghostRoot);
+
+    // Ground arrow from door to lantern, coloured by walkability independently of the ghost.
+    this.ghostAccessMaterial = new THREE.MeshBasicMaterial({
+      transparent: true, opacity: 0.9, depthWrite: false, depthTest: false,
+      side: THREE.DoubleSide, toneMapped: false
+    });
+    const shaftGeometry = new THREE.BoxGeometry(ARROW_WIDTH, 0.02, 1);
+    shaftGeometry.translate(0, 0, 0.5);
+    this.accessShaft = new THREE.Mesh(shaftGeometry, this.ghostAccessMaterial);
+    const headShape = new THREE.Shape();
+    headShape.moveTo(-ARROW_HEAD_WIDTH * 0.5, 0);
+    headShape.lineTo(ARROW_HEAD_WIDTH * 0.5, 0);
+    headShape.lineTo(0, ARROW_HEAD_LENGTH);
+    headShape.closePath();
+    const headGeometry = new THREE.ShapeGeometry(headShape);
+    headGeometry.rotateX(Math.PI / 2);
+    this.accessHead = new THREE.Mesh(headGeometry, this.ghostAccessMaterial);
+    this.accessShaft.renderOrder = GHOST_RENDER_ORDER + 1;
+    this.accessHead.renderOrder = GHOST_RENDER_ORDER + 1;
+    this.ghostAccess.add(this.accessShaft, this.accessHead);
+    this.ghostAccess.visible = false;
+    scene.add(this.ghostAccess);
   }
 
   /**
@@ -75,28 +116,51 @@ export class BuildingRenderer {
     return structureChanged;
   }
 
-  /** Shows where the building would go: green when it can be built there, red when it cannot. */
-  public showGhost(type: BuildingType, x: number, y: number, z: number, ok: boolean): void {
+  /**
+   * Shows where the building would go: green when it can be built there, red when it cannot.
+   * The entrance arrow turns with the footprint and turns red when its access is blocked.
+   */
+  public showGhost(
+    type: BuildingType, x: number, y: number, z: number, rotation: BuildingRotation,
+    ok: boolean, accessClear: boolean
+  ): void {
+    const def = getBuildingDef(type);
     const template = this.ghostTemplate(type);
     if (this.ghostType !== type) {
       this.ghostRoot.clear();
       this.ghostRoot.add(template);
       this.ghostType = type;
     }
-    const size = getBuildingDef(type).size;
-    const offset = (size - 1) * 0.5;
+    const offset = (def.size - 1) * 0.5;
     this.ghostRoot.position.set(x + offset, y - 0.5, z + offset);
+    this.ghostRoot.rotation.y = buildingYaw(rotation);
     this.ghostMaterial.color.setHex(ok ? GHOST_OK : GHOST_BLOCKED);
     this.ghostRoot.visible = true;
+
+    const layout = computeBuildingAccess(def, x, z, rotation);
+    const doorX = layout.door.x / DECI_PER_CELL;
+    const doorZ = layout.door.z / DECI_PER_CELL;
+    const dx = layout.lantern.x / DECI_PER_CELL - doorX;
+    const dz = layout.lantern.z / DECI_PER_CELL - doorZ;
+    const length = Math.hypot(dx, dz) + ARROW_TIP_EXTENSION;
+    const shaftLength = Math.max(0.05, length - ARROW_HEAD_LENGTH + 0.02);
+    this.ghostAccess.position.set(doorX, y - 0.5 + 0.035, doorZ);
+    this.ghostAccess.rotation.y = Math.atan2(dx, dz);
+    this.accessShaft.scale.z = shaftLength;
+    this.accessHead.position.z = length - ARROW_HEAD_LENGTH;
+    this.ghostAccessMaterial.color.setHex(accessClear ? GHOST_ACCESS_CLEAR : GHOST_BLOCKED);
+    this.ghostAccess.visible = true;
   }
 
   public hideGhost(): void {
     this.ghostRoot.visible = false;
+    this.ghostAccess.visible = false;
   }
 
   private placeModel(root: THREE.Group, building: Building): void {
     const offset = (building.def.size - 1) * 0.5;
     root.position.set(building.x + offset, building.y - 0.5, building.z + offset);
+    root.rotation.y = buildingYaw(building.rotation);
   }
 
   /** A silhouette of the type in the unlit ghost material; built once per type and cached. */
