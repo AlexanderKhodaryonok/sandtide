@@ -105,7 +105,9 @@ export class SimulationEngine {
     const siege = SIEGE_CONFIG;
     this.roads = new RoadGraph();
     this.roadPlanner = new RoadPlanner();
-    this.buildings = new BuildingManager(this.grid, this.rng, this.roads, devStock);
+    this.buildings = new BuildingManager(
+      this.grid, this.rng, this.roads, devStock, this.pathfinder
+    );
     this.logistics = new LogisticsManager(this.buildings, this.roads);
     this.squadManager = new SquadManager(this.grid, this.pathfinder, this.buildings);
     this.testUnit = new TestUnit(this.grid, this.pathfinder, unitsConfig.testUnitSpawn);

@@ -46,7 +46,9 @@ export enum BuildRejectReason {
   /** A quarry needs a live granite deposit within its work radius. */
   NoDeposit = 11,
   /** A quarry must stand next to a deposit, not on top of its cells. */
-  DepositInFootprint = 12
+  DepositInFootprint = 12,
+  /** A cane farm cannot fit all of its circular fields around the footprint. */
+  NotEnoughFieldSpace = 13
 }
 
 export enum BuildingAccessSide {
@@ -129,9 +131,34 @@ export class BuildingDef {
     /** Prop that must exist within workRadius before placement; None when not required. */
     public readonly requiresDeposit: PropType,
     /** Hit points taken from the nearest deposit per production cycle. */
-    public readonly depositDamage: number
+    public readonly depositDamage: number,
+    /** Number of circular fields owned by this building; 0 when it has none. */
+    public readonly fieldCount: number,
+    /** Radius of one field in cells. */
+    public readonly fieldRadius: number,
+    /** Maximum search distance from the footprint to a field centre. */
+    public readonly fieldSearchRadius: number,
+    /** Seconds the farm worker spends harvesting one crop. */
+    public readonly harvestSec: number,
+    /** Seconds the farm worker spends planting one crop. */
+    public readonly plantSec: number,
+    /** Farm worker walking speed in cells per second. */
+    public readonly workerWalkSpeedCellsPerSec: number
   ) {
     this.cycleTicks = Math.round(cycleSec * ticksPerSec);
+    this.harvestTicks = harvestSec > 0 ? Math.max(1, Math.round(harvestSec * ticksPerSec)) : 0;
+    this.plantTicks = plantSec > 0 ? Math.max(1, Math.round(plantSec * ticksPerSec)) : 0;
+  }
+
+  /** Ticks the farm worker spends on one harvest. */
+  public readonly harvestTicks: number;
+  /** Ticks the farm worker spends on one planting. */
+  public readonly plantTicks: number;
+
+  /** Whether a worker produces this building's outputs instead of a timed recipe cycle. */
+  public get usesWorkerProduction(): boolean {
+    return this.fieldCount > 0 && this.fieldRadius > 0 && this.fieldSearchRadius > 0 &&
+      this.harvestTicks > 0 && this.plantTicks > 0 && this.workerWalkSpeedCellsPerSec > 0;
   }
 
   /** Backwards-compatible name for buildCost. */
@@ -158,7 +185,7 @@ export class BuildingDef {
   }
 
   public get hasRecipe(): boolean {
-    return this.cycleTicks > 0;
+    return this.cycleTicks > 0 || this.usesWorkerProduction;
   }
 
   /**

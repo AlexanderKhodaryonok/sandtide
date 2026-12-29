@@ -1,106 +1,114 @@
-Ниже — готовая **Техническая спецификация архитектуры и стека (TDD — Technical Design Document)**, спроектированная специально под две задачи: **максимально быстрый старт прототипа силами фронтенд-разработчика на TypeScript** и **безболезненный перенос ядра игры на Unity (C#) в будущем**.
+# TECH STACK & ARCHITECTURE (TDD): Sandtide
 
-Этот документ можно сразу положить в корень репозитория (`docs/TECH_STACK.md`) и использовать как руководство для себя и AI-ассистентов.
-
----
-
-**TECH STACK & ARCHITECTURE (TDD v1.0): Проект «Sandtide»**
-
-**1. Стратегический подход: «C#-Ready TypeScript»**
+## 1. Стратегический подход: «C#-Ready TypeScript»
 
 Вся разработка разделена на два этапа:
 
-1. **Фаза 1 (Прототип и проверка гипотезы — Web/TS):** Быстрая сборка играбельного прототипа на знакомом фронтенд-стеке без изучения редактора Unity.
-2. **Фаза 2 (Масштабирование и Релиз — Unity C#):** Перенос отлаженного ядра симуляции на C# и создание финальной 3D-сцены, шейдеров и нативного Steam-билда.
+1. **Фаза 1 (прототип на Web/TS):** играбельный прототип на TypeScript/Three.js.
+2. **Фаза 2 (масштабирование и релиз — Unity C#):** перенос отлаженного ядра симуляции на C# и создание финальной 3D-сцены.
 
-**Главный архитектурный принцип:** Полная изоляция игровой логики от браузерного API и рендеринга (**Headless Deterministic Simulation**). Ядро игры пишется в стиле, максимально близком к строгому C#.
+**Главный архитектурный принцип:** полная изоляция игровой логики от браузерного API и рендеринга (**Headless Deterministic Simulation**). Ядро пишется в стиле, максимально близком к строгому C#.
 
 ---
 
-**2. Технологический стек (Фаза 1: Web-прототип)**
+## 2. Технологический стек (текущий прототип)
 
-| **Слой системы** | **Технология** | **Обоснование выбора** |
+| Слой системы | Технология | Фактическое состояние |
 | --- | --- | --- |
-| **Язык и сборка** | `TypeScript 5.x` (Strict Mode) + `Vite` + `pnpm` | Максимальная скорость разработки, строгая типизация для будущего перевода 1-в-1 на C#. |
-| **Ядро симуляции (`core-sim`)** | Чистый TypeScript (без внешних DOM/Web библиотек) | 100% переносимость на C# (Unity) и Node.js (сервер). |
-| **Поиск пути (Pathfinding)** | Собственный легкий A* поверх сетки `24×24×6` | Сетка очень маленькая (`3456` ячеек). Свой A* на 100 строк кода на плоских массивах работает за `< 0.1 мс` и легко переносится на C#. |
-| **Многопоточность** | `Web Worker` | Изолирует расчеты воды и крабов от UI, имитируя отдельный поток симуляции. |
-| **3D-рендеринг** | `Three.js` (чистый, без React Three Fiber) + `InstancedMesh` | Минимальный оверхед. Отрисовка всех вокселей за 1 draw call на 60 FPS. |
-| **Интерфейс (HUD / Меню)** | `React 19` + `Tailwind CSS` + `Zustand` | Быстрая верстка таблиц ресурсов, экономик и дебаг-панелей поверх `<canvas>`. |
+| **Язык и сборка** | `TypeScript 5.x` (strict), `Vite`, `npm workspaces` | Корневой `package.json` объединяет `packages/*`; lock-файл — `package-lock.json`. |
+| **Ядро симуляции (`core-sim`)** | Чистый TypeScript без DOM/Web/Three/React | Тесты запускаются через `Vitest` (`npm test`). |
+| **Поиск пути** | Собственный A* поверх `VoxelGrid` | Сетка и её размеры берутся из `packages/shared-data/grid.json`; сейчас это `608 × 608 × 20`. |
+| **Симуляция и рендер** | Один поток браузера | `SimulationEngine` создаётся в `client-web/src/App.tsx`, `VoxelScene` читает его состояние напрямую. Вынос симуляции в `Web Worker` пока не реализован и остаётся плановой оптимизацией. |
+| **3D-рендеринг** | Чистый `Three.js` (без `@react-three/fiber`) + `InstancedMesh` | Террейн, вода, пропсы, здания, юниты и эффекты — процедурные модели и батчи. |
+| **HUD** | `React 19` + `Zustand` + inline-стили | HUD синхронизируется с симуляцией раз в `250 мс` (`HUD_SYNC_MS`). Tailwind в текущем прототипе не подключён. |
 
 ---
 
-**3. Структура монорепозитория (Monorepo)**
+## 3. Структура монорепозитория
 
-Проект организуется через `pnpm workspaces`. Никакой файл внутри `packages/core-sim` не имеет права импортировать код из `packages/client-web`.
-
-Ascii. sandtide/, docs/, GDD.md, # Игровой дизайн-документ (v4.0), TECH_STACK.md.
-
----
-
-**4. Жесткие правила кода для легкого переноса на Unity (C#)**
-
-Чтобы конвертация `packages/core-sim` из TypeScript в C# заняла 1–2 недели (в том числе с помощью AI), соблюдаются следующие ограничения:
-
-**Правило 1: Запрет на специфичные конструкции JavaScript**
-
-- **Запрещено:** `any`, динамические словари вида `{ [key: string]: any }`, `Proxy`, `Reflect`, замыкания внутри горячих циклов, `setTimeout` / `setInterval` / `Date.now()`.
-- **Разрешено (аналоги C#):** Строгие `class` и `interface`, типизированные массивы (`Uint8Array`, `Int32Array`, `Float32Array`), `Map<number, T>`, `Set<number>`, `enum` (числовые).
-
-**Правило 2: Data-Oriented подход для сетки (Flat Arrays)**
-
-Сетка `24 × 24 × 6 = 3456` клеток хранится не в виде трехмерного массива объектов `Cell[][][]`, а в виде **плоских одномерных массивов** с вычислением индекса:
-
-**typescript**
-
-```
-// Универсальная формула для TS и C#constWIDTH =24;constDEPTH =24;constHEIGHT =6;functiongetIndex(x:number,y:number,z:number):number {return x + z * WIDTH + y * (WIDTH * DEPTH);
-}
+```text
+packages/
+├── shared-data/   # Чистые JSON-конфиги: economy, terrain, grid, materials,
+│                  # pathfinding, roads, siege, units
+├── core-sim/      # Детерминированная симуляция без браузерных API
+│   ├── src/grid/    # VoxelGrid, Pathfinder, RoadGraph, PropType, PropGrowthSystem
+│   ├── src/water/   # WaterSystem, WaveSystem
+│   ├── src/economy/ # BuildingManager, Workshop, CaneFarm/CaneField, логистика
+│   ├── src/combat/  # Отряды, враги, осада, артиллерия
+│   ├── src/math/    # SeededRandom
+│   ├── src/units/   # Walker, TestUnit
+│   └── tests/       # Vitest-тесты критичных алгоритмов
+└── client-web/    # Vite + React + Zustand + Three.js
+    └── src/
+        ├── renderer/ # VoxelScene, PropRenderer, BuildingRenderer, CaneFarmRenderer и модели
+        ├── store/    # useGameStore (Zustand)
+        ├── ui/       # React-оверлеи
+        └── utils/    # Вспомогательные функции HUD и поворотов зданий
 ```
 
-Выкарыстоўвайце код з асцярожнасцю.
-
-- *Массивы состояния сетки:*
-    - `blockType: Uint8Array` (0 = воздух, 1 = сухой песок, 2 = влажный песок, 3 = дерево, 4 = шлюз)
-    - `blockHp: Uint8Array` (текущая прочность блока)
-    - `waterLevel: Uint8Array` (уровень воды от `0` до `4`)
-    - `buildingId: Int16Array` (`-1` если пусто, иначе ID здания в клетке)
-
-**Правило 3: Фиксированный шаг симуляции (Fixed Timestep)**
-
-Симуляция не зависит от FPS экрана. `SimulationEngine` имеет один публичный метод `step()`, который вызывается строго **10 раз в секунду (`100 мс`)** в режиме экономики и **20 раз в секунду (`50 мс`)** в режиме боя.
-
-- *В Unity:* Этот же метод `Step()` вызывается внутри стандартного `FixedUpdate()`.
-
-**Правило 4: Односторонний поток данных (State Snapshot / Events)**
-
-`core-sim` ничего не знает о том, как рисуются крабы или вода:
-
-- **Вход (Commands):** Внешний мир отправляет в симуляцию только типизированные команды (`PlaceBlockCommand`, `BuildStructureCommand`, `MoveSquadCommand`, `TriggerSluiceCommand`).
-- **Выход (State & Events):** После каждого `step()` симуляция формирует компактный буфер изменений и список событий (`BlockCollapsedEvent`, `WaveTriggeredEvent`, `ResourceDeliveredEvent`), которые рендер (Three.js или Unity) просто проигрывает визуально.
-
-**Правило 5: Баланс и конфиги только в JSON**
-
-Никаких «магических чисел» в коде логики. Все параметры лежат в `packages/shared-data/*.json`. При переезде в Unity эти JSON-файлы копируются в папку `Assets/Resources/Data/` и парсятся через `System.Text.Json` или `Newtonsoft.Json` без изменений.
-
-Экономика собрана в `packages/shared-data/economy.json`: ресурсы и их подписи, категории ресурсов (например, `Food` с тегом `category` и `nutrition` у конкретных продуктов `Fish`, `Bread`, `CrabMeat`), `startStock`, цены и рецепты зданий (`buildCost`, `inputs`, `inputCategories`, `outputs`, `cycleSec`, `allowedTerrains`, `inputBufferMax`, `outputBufferMax`, `boostInput`), параметры носильщиков и `priorityOrder`, а также найм отрядов. Конкретные ресурсы остаются отдельными позициями склада и грузами носильщиков; категория используется только для подбора допустимых входов (например, шахта принимает любую `Food`). Строгие TypeScript-интерфейсы и валидация структуры находятся в `packages/core-sim/src/economy/EconomyConfig.ts`; `client-web` читает скомпилированную конфигурацию через `core-sim`, не дублируя подписи и цены. В `units.json` остаются только боевые и скоростные параметры юнитов и врагов.
+Никакой файл внутри `packages/core-sim` не импортирует код из `packages/client-web`; `packages/shared-data` содержит только JSON и метаданные пакета.
 
 ---
 
-**5. План миграции на Unity (Когда прототип подтвердит успех)**
+## 4. Жёсткие правила кода для переноса на Unity (C#)
 
-1. **Перенос данных (1 день):** Копирование `shared-data/*.json` в проект Unity и генерация C# DTO-классов.
-2. **Конвертация ядра (5–7 дней):** Перевод папок `math/`, `grid/`, `water/`, `economy/`, `combat/` из TS в C# (`Assets/Scripts/CoreSim/`). Благодаря строгой типизации и плоским массивам код переводится почти построчно.
-3. **Настройка 3D-сцены в Unity (5–7 дней):**
-    - Создание префабов вокселей, шлюзов, зданий и крабов.
-    - Подключение URP (Universal Render Pipeline) для стилизованного освещения, мягких теней и шейдера воды.
-    - Подписка `MonoBehaviour`-контроллеров на события из `SimulationEngine`.
-4. **Верстка UI и интеграция Steam (5–7 дней):** Сборка HUD на Unity UI / UI Toolkit и подключение пакета `Steamworks.NET`.
+### Правило 1: запрет специфичных конструкций JavaScript
+
+- **Запрещено:** `any`, динамические словари `{ [key: string]: any }`, `Proxy`, `Reflect`, `window`, `document`, `THREE`, `setTimeout`, `setInterval`, `Date.now()`, `Math.random()`.
+- **Разрешено:** строгие `class`/`interface`, числовые `enum`, типизированные массивы (`Uint8Array`, `Int16Array`, `Int32Array`, `Float32Array`), `Map<number, T>`, `Set<number>`.
+
+### Правило 2: data-oriented сетка на плоских массивах
+
+Размеры задаются в `packages/shared-data/grid.json` (`width: 608`, `depth: 608`, `height: 20`). Клетки хранятся не как `Cell[][][]`, а в плоских типизированных массивах:
+
+```ts
+index = x + z * width + y * width * depth;
+```
+
+Основные массивы `VoxelGrid`:
+
+- `blockType: Uint8Array` — `0=Air`, `1=DrySand`, `2=WetSand`, `3=DriftwoodPlank`, `4=SluiceClosed`, `5=SlopeRock`, `6=GrassSoil`, `7=CliffRock`, `8=SluiceOpen`, `9=Doubloon`.
+- `blockHp: Uint8Array`, `waterLevel: Uint8Array` (`0..4`), `erosionProgress: Uint8Array`.
+- `seaMask: Uint8Array` по колонкам `x/z`.
+- `buildingId: Int16Array` (`-1` — здания нет).
+- `propType: Uint8Array`, `propHp: Uint8Array`, `propGrowth: Uint8Array` (`0=None`, `1=PalmTree`, `2=ForestTree`, `3=Boulder`, `4=OreVein`, `5=SugarCaneCrop`, `6=GraniteDeposit`).
+- `fieldMask: Uint8Array` — клетки, зарезервированные круглыми полями `CaneFarm`; проходимы для рабочих, но закрыты для строительства, дорог и правки блоков.
+
+### Правило 3: фиксированный шаг симуляции
+
+Симуляция не зависит от FPS экрана:
+
+- `SimulationEngine.update(deltaMs)` накапливает реальное время и вызывает боевые тики каждые `50 мс` (`combatTickMs`), а экономические/водные — каждые `100 мс` (`economyTickMs`); вода внутри экономического шага обновляется каждые `200 мс` (`waterTickMs`).
+- `SimulationEngine.step()` продвигает ровно один экономический тик (`100 мс`), включая два боевых тика по `50 мс`.
+- Рендер интерполирует положение между тиками через `tickProgress` / `combatTickProgress`.
+
+### Правило 4: типизированный ввод-вывод
+
+`core-sim` не знает, как рисуются объекты. Внешний мир работает через типизированные команды и события:
+
+- **Команды:** `SimCommand` в `SimulationEngine.ts` (`PLACE_BLOCK`, `BUILD_ROAD`, `REMOVE_ROAD`, `BUILD`, `TOGGLE_SLUICES`, `START_ASSAULT`, `MOVE_TEST_UNIT`, `RECRUIT_SQUAD`, `MOVE_SQUAD`, `LINK_DOUBLOON`).
+- **События:** `SimEvent` (`BUILDING_PLACED`, `BUILD_REJECTED`, `DeliveryEvent`, боевые/ловушечные события и события изменения блоков), забираются через `drainEvents()`.
+- **Состояние:** `VoxelGrid`, `BuildingManager`, `LogisticsManager`, `SquadManager` и другие системы доступны рендереру для чтения; `VoxelScene` синхронизирует изменения по версиям сетки и списку зданий.
+
+### Правило 5: баланс и конфиги только в JSON
+
+Все параметры лежат в `packages/shared-data/*.json` (`economy.json`, `terrain.json`, `grid.json`, `materials.json`, `pathfinding.json`, `roads.json`, `siege.json`, `units.json`). При переносе в Unity эти файлы копируются в `Assets/Resources/Data/` и парсятся через `System.Text.Json` или `Newtonsoft.Json`.
+
+Экономика собрана в `packages/shared-data/economy.json`:
+
+- ресурсы, подписи, категория `Food` и `nutrition` у `Fish`/`Bread`/`CrabMeat`;
+- `startStock` / `devStartStock`, `logistics.carrier`, `priorityOrder`, `recruitment`;
+- цены и рецепты зданий (`buildCost`, `inputs`, `inputCategories`, `outputs`, `cycleSec`, `allowedTerrains`, `inputBufferMax`, `outputBufferMax`, `boostInput`);
+- параметры живой `CaneFarm`: `fieldCount`, `fieldRadius`, `fieldSearchRadius`, `harvestSec`, `plantSec`, `workerWalkSpeedCellsPerSec`;
+- параметры культуры `SugarCaneCrop` (`maxHp`, `minGrowth`, `matureGrowth`, `growSec`) находятся в `terrain.json → props.SugarCaneCrop`.
+
+Строгие интерфейсы и валидация структуры — в `packages/core-sim/src/economy/EconomyConfig.ts` и `BuildingDef.ts`; `client-web` получает данные через `core-sim` и не дублирует подписи, цены и рецепты.
 
 ---
 
-Техническая документация полностью готова и учитывает ваш бэкграунд во фронтенде и будущий переезд на Unity. Хотите, чтобы я:
+## 5. План миграции на Unity
 
-- **Сгенерировал стартовый шаблон проекта** (готовые файлы `package.json`, `tsconfig.json`, `shared-data/*.json` и базовый код `SimulationEngine` + сетки на C#-ready TypeScript)?
-- **Написал файл инструкций `AGENTS.md`** для вашего AI-редактора кода (Cursor / Claude / GLM), чтобы нейросеть при генерации кода автоматически соблюдала все 5 правил переносимости на C#?
-- **Сделал интерактивный 2D-прототип прямо здесь в чате**, чтобы проверить алгоритмы воды и крабов-носильщиков перед созданием репозитория?
+1. **Перенос данных:** копирование `shared-data/*.json` в Unity и генерация C# DTO-классов.
+2. **Конвертация ядра:** перенос `math/`, `grid/`, `water/`, `economy/`, `combat/`, `units/` в `Assets/Scripts/CoreSim/`; плоские массивы и фиксированный шаг упрощают построчный перенос.
+3. **3D-сцена:** префабы вокселей, зданий, фермеров, полей и крабов; URP для стилизованного освещения и воды; подписка `MonoBehaviour`-контроллеров на события `SimulationEngine`.
+4. **UI и интеграция:** HUD на Unity UI / UI Toolkit, подключение `Steamworks.NET`.

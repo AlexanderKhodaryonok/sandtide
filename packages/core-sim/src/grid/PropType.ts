@@ -6,17 +6,29 @@ export enum PropType {
   Boulder = 3,
   /** Dark ore inclusion marking a SlopeRock cell; it is part of the rock and does not block movement. */
   OreVein = 4,
+  /** Tended sugar cane bed; walkers pass through it, but buildings and roads cannot take its cell. */
+  SugarCaneCrop = 5,
   /** Granite outcrop for quarries; a non-blocking surface marker that can be built around. */
-  GraniteDeposit = 5
+  GraniteDeposit = 6
 }
 
-/** Physical props stop walkers and occupy their cell; ore veins and granite deposits are markers. */
+/** Physical props stop walkers and occupy their cell; crops and markers are passable. */
 export function isBlockingProp(type: PropType): boolean {
   return (
-    type !== PropType.None &&
-    type !== PropType.OreVein &&
-    type !== PropType.GraniteDeposit
+    type === PropType.PalmTree ||
+    type === PropType.ForestTree ||
+    type === PropType.Boulder
   );
+}
+
+/** Crops are passable for workers but block new buildings and roads. */
+export function isCropProp(type: PropType): boolean {
+  return type === PropType.SugarCaneCrop;
+}
+
+/** Surface props that block construction and road placement even when walkers can cross them. */
+export function isConstructionBlockingProp(type: PropType): boolean {
+  return isBlockingProp(type) || isCropProp(type);
 }
 
 /** Trees can be cleared automatically when a road or building takes their cell. */

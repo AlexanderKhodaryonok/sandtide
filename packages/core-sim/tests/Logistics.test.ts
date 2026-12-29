@@ -25,8 +25,8 @@ function flatWorld(): {
   warehouse: Warehouse;
 } {
   const grid = new VoxelGrid();
-  for (let z = 0; z < 12; z++) {
-    for (let x = 0; x < 16; x++) expect(grid.setBlock(x, 0, z, BlockType.GrassSoil)).toBe(true);
+  for (let z = 0; z < 18; z++) {
+    for (let x = 0; x < 24; x++) expect(grid.setBlock(x, 0, z, BlockType.GrassSoil)).toBe(true);
   }
   const buildings = new BuildingManager(grid);
   const warehouse = buildings.place(BuildingType.Warehouse, 4, 1, 4) as Warehouse;
@@ -93,9 +93,9 @@ describe("production and logistics", () => {
 
   it("carries producer output straight to a consumer that has room", () => {
     const { grid, buildings, roads, logistics, warehouse } = flatWorld();
-    const caneFarm = buildings.place(BuildingType.CaneFarm, 7, 1, 4) as Workshop;
     const distillery = buildings.place(BuildingType.Distillery, 10, 1, 4) as Workshop;
-    expect([caneFarm, distillery].every((building) => building !== null)).toBe(true);
+    const caneFarm = buildings.place(BuildingType.CaneFarm, 7, 1, 4) as Workshop;
+    expect([distillery, caneFarm].every((building) => building !== null)).toBe(true);
     attach(roads, caneFarm);
     attach(roads, distillery);
     connect(roads, grid, warehouse, caneFarm);

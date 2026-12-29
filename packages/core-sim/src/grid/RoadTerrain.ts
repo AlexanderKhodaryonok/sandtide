@@ -1,6 +1,6 @@
 import roadsConfig from "../../../shared-data/roads.json";
 import { BlockType, isSolidBlock } from "./BlockType";
-import { PropType, isBlockingProp, isTreeProp } from "./PropType";
+import { PropType, isBlockingProp, isCropProp, isTreeProp } from "./PropType";
 import { RoadPoint } from "./RoadTypes";
 import { VoxelGrid, NO_BUILDING } from "./VoxelGrid";
 
@@ -48,11 +48,15 @@ export class RoadTerrain {
     let buildingId = NO_BUILDING;
     let hasCliff = false;
     let hasProp = false;
+    let hasCrop = false;
+    let hasField = false;
     let surfaceY = -1;
     for (let y = grid.height - 1; y >= 1; y--) {
       const idx = grid.getIndex(cx, y, cz);
       if (grid.buildingId[idx] !== NO_BUILDING) buildingId = grid.buildingId[idx];
+      if (grid.fieldMask[idx] !== 0) hasField = true;
       const prop = grid.propType[idx] as PropType;
+      if (isCropProp(prop)) hasCrop = true;
       if (isBlockingProp(prop) && !isTreeProp(prop)) hasProp = true;
       const support = grid.blockType[grid.getIndex(cx, y - 1, cz)] as BlockType;
       if (support === BlockType.CliffRock) hasCliff = true;
@@ -62,6 +66,8 @@ export class RoadTerrain {
       return { kind: RoadCellKind.Building, y: -1, buildingId };
     }
     if (surfaceY >= 0) {
+      // Cane fields and crops are walkable but must not be taken over by a new road.
+      if (hasCrop || hasField) return { kind: RoadCellKind.Prop, y: -1, buildingId: NO_BUILDING };
       const idx = grid.getIndex(cx, surfaceY, cz);
       if (grid.waterLevel[idx] === 0) {
         return { kind: RoadCellKind.Free, y: surfaceY, buildingId: NO_BUILDING };

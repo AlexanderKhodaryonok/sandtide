@@ -1,3 +1,4 @@
+import { Pathfinder } from "../../grid/Pathfinder";
 import { PropGrowthSystem } from "../../grid/PropGrowthSystem";
 import { RoadGraph } from "../../grid/RoadGraph";
 import { VoxelGrid } from "../../grid/VoxelGrid";
@@ -11,4 +12,5 @@ export interface BuildingWorld {
   readonly roads: RoadGraph;
   readonly buildings: BuildingManager;
   readonly growth: PropGrowthSystem;
+  readonly pathfinder: Pathfinder;
 }

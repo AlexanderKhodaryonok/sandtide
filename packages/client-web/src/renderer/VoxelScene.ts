@@ -2072,6 +2072,10 @@ export class VoxelScene {
     if (this.buildingRenderer.sync(this.sim.buildings.getAll(), timeTicks)) {
       this.invalidateShadows();
     }
+    this.propRenderer.syncFarms(
+      this.sim.buildings.getAll(), timeTicks, this.sim.tickProgress,
+      (x, z) => this.getSurfaceHeightAt(x, z)
+    );
     if (this.falconetRenderer.sync(this.sim.buildings.getAll())) this.invalidateShadows();
     this.updateGhost();
     this.syncUnit(events);

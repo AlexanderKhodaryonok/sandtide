@@ -106,6 +106,7 @@
     "ForestTree": { "maxHp": 40 },
     "Boulder": { "maxHp": 120 },
     "OreVein": { "maxHp": 80 },
+    "SugarCaneCrop": { "maxHp": 10, "minGrowth": 10, "matureGrowth": 100, "growSec": 20 },
     "GraniteDeposit": { "maxHp": 85 }
   }
 }

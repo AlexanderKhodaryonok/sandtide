@@ -1,4 +1,5 @@
 import { BlockType, isSolidBlock } from "../../grid/BlockType";
+import { Pathfinder } from "../../grid/Pathfinder";
 import { PropGrowthSystem } from "../../grid/PropGrowthSystem";
 import { PropType } from "../../grid/PropType";
 import { RoadGraph } from "../../grid/RoadGraph";
@@ -15,6 +16,7 @@ import {
 import { BuildingWorld } from "./BuildingWorld";
 import { terrainOfBlock } from "./Terrain";
 import { CaneFarm } from "./CaneFarm";
+import { findCaneFieldSites } from "./CaneField";
 import { CoalMine } from "./CoalMine";
 import { Distillery } from "./Distillery";
 import { FalconetTurret } from "./FalconetTurret";
@@ -45,10 +47,14 @@ export class BuildingManager {
     private readonly grid: VoxelGrid,
     rng: SeededRandom = new SeededRandom(1),
     roads: RoadGraph = new RoadGraph(),
-    devStock = false
+    devStock = false,
+    pathfinder?: Pathfinder
   ) {
     this.growth = new PropGrowthSystem(grid);
-    this.world = { grid, rng, roads, buildings: this, growth: this.growth };
+    const sharedPathfinder = pathfinder ?? new Pathfinder(grid);
+    this.world = {
+      grid, rng, roads, buildings: this, growth: this.growth, pathfinder: sharedPathfinder
+    };
     this.devStock = devStock;
     let devCapacity = -1;
     if (devStock) {
@@ -137,6 +143,12 @@ export class BuildingManager {
     if (special !== BuildRejectReason.None) return special;
 
     if (!isAccessClear(grid, def, x, y, z, rotation)) return BuildRejectReason.AccessBlocked;
+    if (def.fieldCount > 0 &&
+      findCaneFieldSites(
+        grid, def, x, y, z, rotation, this.world.roads, this.buildings
+      ) === null) {
+      return BuildRejectReason.NotEnoughFieldSpace;
+    }
 
     for (let r = 0; r < RESOURCE_COUNT; r++) {
       const cost = def.buildCost[r];
@@ -195,6 +207,7 @@ export class BuildingManager {
   public remove(id: number): Building | null {
     const building = this.byId.get(id);
     if (building === undefined) return null;
+    building.onRemoved();
     const size = building.def.size;
     for (let dy = 0; dy <= 1; dy++) {
       for (let dz = 0; dz < size; dz++) {
@@ -242,7 +255,7 @@ export class BuildingManager {
       case BuildingType.FishermanHut:
         return new FishermanHut(id, x, y, z, rotation);
       case BuildingType.CaneFarm:
-        return new CaneFarm(id, x, y, z, rotation);
+        return new CaneFarm(id, x, y, z, this.world, rotation);
       case BuildingType.Quarry:
         return new Quarry(id, x, y, z, this.world, rotation);
       case BuildingType.Distillery:
@@ -290,5 +303,6 @@ export class BuildingManager {
     this.grid.touchObstacles();
     this.buildings.push(building);
     this.byId.set(building.id, building);
+    building.onPlaced();
   }
 }

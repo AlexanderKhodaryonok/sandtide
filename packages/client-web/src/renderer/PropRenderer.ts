@@ -1,6 +1,7 @@
-import { PropType, VoxelGrid, getPropMaxHp } from "@sandtide/core-sim";
+import { Building, CaneFarm, PropType, VoxelGrid, getPropMaxHp } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { CaneFarmRenderer } from "./CaneFarmRenderer";
 import {
   CHUNK_SIZE,
   chunkColumns,
@@ -21,6 +22,8 @@ const ROOT_SINK = 0.04;
 const STEEP_STONE_SINK = 0.1;
 const SAPLING_MIN_SCALE = 0.3;
 const GROWTH_SCALE_SPAN = 0.7;
+const CROP_MIN_HEIGHT = 0.28;
+const CROP_HEIGHT_SPAN = 0.72;
 const GRANITE_MAX_HP = getPropMaxHp(PropType.GraniteDeposit);
 
 interface PropCell {
@@ -36,6 +39,7 @@ interface PreparedProp {
   readonly z: number;
   readonly yaw: number;
   readonly scale: number;
+  readonly heightScale: number;
 }
 
 function cellHash(x: number, z: number, salt: number): number {
@@ -147,6 +151,30 @@ function createBoulderGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
+function createCaneCropGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 5; i++) {
+    const angle = (i / 5) * FULL_TURN;
+    const height = 0.82 + (i % 2) * 0.14;
+    const stalk = new THREE.CylinderGeometry(0.024, 0.04, height, 5);
+    stalk.translate(0, height * 0.5, 0);
+    stalk.rotateZ(Math.cos(angle) * 0.14);
+    stalk.rotateX(Math.sin(angle) * 0.14);
+    stalk.translate(Math.cos(angle) * 0.07, 0, Math.sin(angle) * 0.07);
+    parts.push(stalk);
+    const leaf = new THREE.ConeGeometry(0.065, 0.3, 4);
+    leaf.translate(0, 0.15, 0);
+    leaf.rotateZ(Math.cos(angle) * 0.55);
+    leaf.rotateX(Math.sin(angle) * 0.55);
+    leaf.translate(Math.cos(angle) * 0.09, height * 0.86, Math.sin(angle) * 0.09);
+    parts.push(leaf);
+  }
+  const merged = mergeGeometries(parts, false);
+  for (let i = 0; i < parts.length; i++) parts[i].dispose();
+  if (merged === null) throw new Error("Could not build cane crop geometry");
+  return merged;
+}
+
 function createStoneDepositGeometry(): THREE.BufferGeometry {
   const blob = new THREE.IcosahedronGeometry(0.34, 0);
   const specs = [
@@ -176,6 +204,7 @@ interface PropChunk {
   forests: PreparedProp[];
   boulders: PreparedProp[];
   stones: PreparedProp[];
+  crops: PreparedProp[];
   pick: THREE.InstancedMesh | null;
 }
 
@@ -186,7 +215,7 @@ interface PropBatch {
   capacity: number;
 }
 
-/** Draws palm trees, forest trees, boulders and stone deposits from the prop layer. */
+/** Draws world props, sugar cane beds and the living activity of cane farms. */
 export class PropRenderer {
   public readonly group = new THREE.Group();
   private readonly trunkGeometry = createPalmTrunkGeometry();
@@ -195,6 +224,7 @@ export class PropRenderer {
   private readonly forestCanopyGeometry = createForestCanopyGeometry();
   private readonly boulderGeometry = createBoulderGeometry();
   private readonly stoneDepositGeometry = createStoneDepositGeometry();
+  private readonly caneCropGeometry = createCaneCropGeometry();
   private readonly trunkMaterial = new THREE.MeshStandardMaterial({
     color: 0x8a5a2b, roughness: 0.9, metalness: 0.0
   });
@@ -213,6 +243,9 @@ export class PropRenderer {
   private readonly stoneDepositMaterial = new THREE.MeshStandardMaterial({
     color: 0xaba69c, roughness: 0.96, metalness: 0.02, flatShading: true
   });
+  private readonly caneCropMaterial = new THREE.MeshStandardMaterial({
+    color: 0x65a30d, roughness: 0.84, metalness: 0.0, flatShading: true
+  });
   private readonly pickGeometry = new THREE.BoxGeometry(1, 1, 1);
   private readonly pickMaterial = new THREE.MeshBasicMaterial();
   private readonly dummy = new THREE.Object3D();
@@ -223,6 +256,8 @@ export class PropRenderer {
   private readonly forestCanopyBatch: PropBatch;
   private readonly boulderBatch: PropBatch;
   private readonly stoneDepositBatch: PropBatch;
+  private readonly caneCropBatch: PropBatch;
+  private readonly farmRenderer: CaneFarmRenderer;
   private chunks: (PropChunk | null)[] = [];
   private chunkCols = 0;
   private chunkRows = 0;
@@ -234,7 +269,23 @@ export class PropRenderer {
     this.forestCanopyBatch = this.createBatch(this.forestCanopyGeometry, this.forestCanopyMaterial);
     this.boulderBatch = this.createBatch(this.boulderGeometry, this.boulderMaterial);
     this.stoneDepositBatch = this.createBatch(this.stoneDepositGeometry, this.stoneDepositMaterial);
+    this.caneCropBatch = this.createBatch(this.caneCropGeometry, this.caneCropMaterial);
     this.scene.add(this.group);
+    this.farmRenderer = new CaneFarmRenderer(scene);
+  }
+
+  /** Updates planters and harvest crates; positions are interpolated from the farm workers. */
+  public syncFarms(
+    buildings: readonly Building[],
+    timeTicks: number, tickProgress: number,
+    heightAt: (wx: number, wz: number) => number
+  ): void {
+    const farms: CaneFarm[] = [];
+    for (let i = 0; i < buildings.length; i++) {
+      const building = buildings[i];
+      if (building instanceof CaneFarm) farms.push(building);
+    }
+    this.farmRenderer.sync(farms, timeTicks, tickProgress, heightAt);
   }
 
   public rebuildAll(
@@ -295,10 +346,12 @@ export class PropRenderer {
     const forests: PreparedProp[] = [];
     const boulders: PreparedProp[] = [];
     const stones: PreparedProp[] = [];
+    const crops: PreparedProp[] = [];
     const probe: SurfaceProbe = { height: 0, normalY: 1, rock: false };
 
     const prepare = (
-      x: number, y: number, z: number, tall: boolean, scaleMultiplier = 1
+      x: number, y: number, z: number, tall: boolean,
+      scaleMultiplier = 1, heightScale = 1
     ): PreparedProp | null => {
       const offsetX = (cellHash(x, z, 101) - 0.5) * OFFSET_RANGE;
       const offsetZ = (cellHash(x, z, 211) - 0.5) * OFFSET_RANGE;
@@ -324,7 +377,8 @@ export class PropRenderer {
         y: surfaceY - sink,
         z: wz,
         yaw: cellHash(x, z, 307) * FULL_TURN,
-        scale: (SCALE_MIN + cellHash(x, z, 401) * SCALE_SPAN) * scaleMultiplier
+        scale: (SCALE_MIN + cellHash(x, z, 401) * SCALE_SPAN) * scaleMultiplier,
+        heightScale
       };
     };
 
@@ -346,6 +400,11 @@ export class PropRenderer {
           } else if (type === PropType.Boulder) {
             const prop = prepare(x, y, z, true);
             if (prop !== null) boulders.push(prop);
+          } else if (type === PropType.SugarCaneCrop) {
+            const growth = Math.max(0, Math.min(100, grid.propGrowth[idx])) / 100;
+            const heightScale = CROP_MIN_HEIGHT + CROP_HEIGHT_SPAN * growth;
+            const prop = prepare(x, y, z, false, 1, heightScale);
+            if (prop !== null) crops.push(prop);
           } else if (type === PropType.GraniteDeposit) {
             const hp = grid.propHp[idx];
             if (hp <= 0 || GRANITE_MAX_HP <= 0) continue;
@@ -370,7 +429,7 @@ export class PropRenderer {
       pick.computeBoundingSphere();
       this.group.add(pick);
     }
-    this.chunks[cz * this.chunkCols + cx] = { palms, forests, boulders, stones, pick };
+    this.chunks[cz * this.chunkCols + cx] = { palms, forests, boulders, stones, crops, pick };
   }
 
   private createBatch(geometry: THREE.BufferGeometry, material: THREE.Material): PropBatch {
@@ -404,6 +463,7 @@ export class PropRenderer {
     let forestTotal = 0;
     let boulderTotal = 0;
     let stoneTotal = 0;
+    let cropTotal = 0;
     for (let i = 0; i < this.chunks.length; i++) {
       const chunk = this.chunks[i];
       if (chunk === undefined || chunk === null) continue;
@@ -411,6 +471,7 @@ export class PropRenderer {
       forestTotal += chunk.forests.length;
       boulderTotal += chunk.boulders.length;
       stoneTotal += chunk.stones.length;
+      cropTotal += chunk.crops.length;
     }
     this.ensureCapacity(this.palmTrunkBatch, palmTotal);
     this.ensureCapacity(this.palmCrownBatch, palmTotal);
@@ -418,11 +479,13 @@ export class PropRenderer {
     this.ensureCapacity(this.forestCanopyBatch, forestTotal);
     this.ensureCapacity(this.boulderBatch, boulderTotal);
     this.ensureCapacity(this.stoneDepositBatch, stoneTotal);
+    this.ensureCapacity(this.caneCropBatch, cropTotal);
 
     let palm = 0;
     let forest = 0;
     let boulder = 0;
     let stone = 0;
+    let crop = 0;
     for (let i = 0; i < this.chunks.length; i++) {
       const chunk = this.chunks[i];
       if (chunk === undefined || chunk === null) continue;
@@ -450,6 +513,10 @@ export class PropRenderer {
         this.stoneDepositBatch.mesh.setColorAt(stone, this.tint);
         stone++;
       }
+      for (let j = 0; j < chunk.crops.length; j++) {
+        this.writeInstanceMatrix(chunk.crops[j], crop, this.caneCropBatch.mesh, null);
+        crop++;
+      }
     }
     this.finishBatch(this.palmTrunkBatch, palm);
     this.finishBatch(this.palmCrownBatch, palm);
@@ -457,6 +524,7 @@ export class PropRenderer {
     this.finishBatch(this.forestCanopyBatch, forest);
     this.finishBatch(this.boulderBatch, boulder);
     this.finishBatch(this.stoneDepositBatch, stone, true);
+    this.finishBatch(this.caneCropBatch, crop);
   }
 
   private finishBatch(batch: PropBatch, count: number, hasColor = false): void {
@@ -477,7 +545,7 @@ export class PropRenderer {
   ): void {
     this.dummy.position.set(prop.x, prop.y, prop.z);
     this.dummy.rotation.set(0, prop.yaw, 0);
-    this.dummy.scale.setScalar(prop.scale);
+    this.dummy.scale.set(prop.scale, prop.scale * prop.heightScale, prop.scale);
     this.dummy.updateMatrix();
     first.setMatrixAt(index, this.dummy.matrix);
     if (second !== null) second.setMatrixAt(index, this.dummy.matrix);
@@ -519,7 +587,7 @@ export class PropRenderer {
     this.clearAllChunks();
     const batches = [
       this.palmTrunkBatch, this.palmCrownBatch, this.forestTrunkBatch,
-      this.forestCanopyBatch, this.boulderBatch, this.stoneDepositBatch
+      this.forestCanopyBatch, this.boulderBatch, this.stoneDepositBatch, this.caneCropBatch
     ];
     for (let i = 0; i < batches.length; i++) {
       this.group.remove(batches[i].mesh);
@@ -532,12 +600,15 @@ export class PropRenderer {
     this.forestCanopyGeometry.dispose();
     this.boulderGeometry.dispose();
     this.stoneDepositGeometry.dispose();
+    this.caneCropGeometry.dispose();
     this.trunkMaterial.dispose();
     this.crownMaterial.dispose();
     this.forestTrunkMaterial.dispose();
     this.forestCanopyMaterial.dispose();
     this.boulderMaterial.dispose();
     this.stoneDepositMaterial.dispose();
+    this.caneCropMaterial.dispose();
+    this.farmRenderer.dispose();
     this.pickGeometry.dispose();
     this.pickMaterial.dispose();
   }

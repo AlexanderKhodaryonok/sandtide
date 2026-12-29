@@ -120,10 +120,22 @@ export interface BuildingJson {
   readonly inputCategories?: CategoryAmountsJson;
   readonly outputs?: AmountsJson;
   readonly boostInput?: BoostInputJson;
-  /** Radius in cells for world-interacting buildings (forester, woodcutter, quarry). */
+  /** Radius in cells for world-interacting buildings (forester, woodcutter, quarry, cane farm). */
   readonly workRadius?: number;
   /** Seconds a planted sapling needs to reach mature growth. */
   readonly treeGrowSec?: number;
+  /** Number of circular cane fields laid out around a farm building. */
+  readonly fieldCount?: number;
+  /** Radius of one circular cane field in cells. */
+  readonly fieldRadius?: number;
+  /** Maximum distance from the farm footprint to a candidate field centre. */
+  readonly fieldSearchRadius?: number;
+  /** Seconds the farm worker spends harvesting one mature cane bed. */
+  readonly harvestSec?: number;
+  /** Seconds the farm worker spends planting one cane bed. */
+  readonly plantSec?: number;
+  /** Farm worker walking speed in cells per second. */
+  readonly workerWalkSpeedCellsPerSec?: number;
   /** Buildings that must stand near water check this distance from the footprint. */
   readonly requiresShoreDistanceMax?: number;
   /** Prop type that must exist within workRadius for placement (e.g. GraniteDeposit). */

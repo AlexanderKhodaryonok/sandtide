@@ -52,6 +52,9 @@ export function formatRecipe(def: BuildingDef): string {
   if (categories.length > 0) intakeParts.push(categories);
   const inputs = intakeParts.length > 0 ? intakeParts.join(" + ") : "авто";
   const outputs = formatAmounts(def.outputs, false);
+  if (def.usesWorkerProduction) {
+    return `сбор: ${outputs || "—"} · ${def.harvestSec} с`;
+  }
   if (inputs === "авто" && outputs.length === 0) return `цикл ${def.cycleSec} с`;
   let intake = inputs;
   if (def.boostInput !== null) {

@@ -1,6 +1,6 @@
 # MVP SPECIFICATION: Sandtide — Vertical Slice (v1.0)
 
-> **Исторический документ MVP v1.0.** Описанный ниже срез на 6 ресурсов и 6 построек сохранён как исходная спецификация. Актуальная экономика включает `SugarCane`, `Coal`, `Iron`, `Granite`, здания `CaneFarm`, `CoalMine`, `Smeltery`, `PowderMill` и обновлённые стоимости; см. `documents/BALANCE.md` и `packages/shared-data/economy.json`.
+> **Исторический документ MVP v1.0.** Описанный ниже срез на 6 ресурсов и 6 построек сохранён как исходная спецификация. Актуальная экономика включает `SugarCane`, `Coal`, `Iron`, `Granite`, здания `CaneFarm`, `CoalMine`, `Smeltery`, `PowderMill` и обновлённые стоимости. `CaneFarm` — живая плантация: хижина плантатора и `3` круглых поля радиусом `2` клетки с грядками `SugarCaneCrop` и ростом `20 сек`; см. `documents/BALANCE.md`, `documents/BUILDING_STYLE_GUIDE.md` и `packages/shared-data/economy.json`.
 
 ## 1. Главная цель MVP
 Проверить базовый игровой цикл в одиночном режиме (Single-player) на одном острове за **4 недели разработки**:

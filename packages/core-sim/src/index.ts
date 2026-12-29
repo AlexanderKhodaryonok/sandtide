@@ -35,6 +35,7 @@ export * from "./economy/buildings/ForesterHut";
 export * from "./economy/buildings/WoodcutterHut";
 export * from "./economy/buildings/Sawmill";
 export * from "./economy/buildings/FishermanHut";
+export * from "./economy/buildings/CaneFarmer";
 export * from "./economy/buildings/CaneFarm";
 export * from "./economy/buildings/Distillery";
 export * from "./economy/buildings/CoalMine";

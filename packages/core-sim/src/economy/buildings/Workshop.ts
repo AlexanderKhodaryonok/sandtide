@@ -71,6 +71,19 @@ export class Workshop extends Building {
     return true;
   }
 
+  /** Whether the output buffer can take amount more units of a produced resource. */
+  protected canStoreOutput(resource: ResourceType, amount: number): boolean {
+    if (amount < 1 || this.def.outputs[resource] <= 0) return false;
+    return this.getTotal(this.output) + amount <= this.def.outputBufferMax;
+  }
+
+  /** Adds worker-produced goods to the output buffer; false when they would overflow it. */
+  protected storeOutput(resource: ResourceType, amount: number): boolean {
+    if (!this.canStoreOutput(resource, amount)) return false;
+    this.output[resource] += amount;
+    return true;
+  }
+
   /** Subclasses may veto a cycle before any inputs are consumed (e.g. missing deposit). */
   protected canStartCycle(): boolean {
     return true;

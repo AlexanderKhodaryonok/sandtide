@@ -1,85 +1,126 @@
 import gridConfig from "../../../shared-data/grid.json";
-import { FORESTRY } from "./PropConfig";
+import { FORESTRY, SUGAR_CANE_CROP } from "./PropConfig";
 import { PropType } from "./PropType";
 import { VoxelGrid } from "./VoxelGrid";
 
-interface Sapling {
+interface GrowingProp {
   readonly x: number;
   readonly y: number;
   readonly z: number;
+  readonly type: PropType;
+  readonly startGrowth: number;
+  readonly matureGrowth: number;
   readonly totalTicks: number;
   elapsedTicks: number;
   growth: number;
 }
 
-/** Grows planted saplings deterministically from saplingGrowth to matureGrowth. */
+function isGrowingProp(type: PropType): boolean {
+  return (
+    type === PropType.PalmTree ||
+    type === PropType.ForestTree ||
+    type === PropType.SugarCaneCrop
+  );
+}
+
+function matureGrowthOf(type: PropType): number {
+  return type === PropType.SugarCaneCrop
+    ? SUGAR_CANE_CROP.matureGrowth
+    : FORESTRY.matureGrowth;
+}
+
+function defaultGrowSecOf(type: PropType): number {
+  return type === PropType.SugarCaneCrop
+    ? SUGAR_CANE_CROP.growSec
+    : FORESTRY.defaultTreeGrowSec;
+}
+
+/** Grows planted trees and sugar cane deterministically toward mature growth. */
 export class PropGrowthSystem {
-  private readonly saplings: Sapling[] = [];
+  private readonly tracked: GrowingProp[] = [];
 
   constructor(private readonly grid: VoxelGrid) {}
 
   /** Registers a freshly planted sapling; growth lasts treeGrowSec seconds. */
   public track(x: number, y: number, z: number, treeGrowSec: number): void {
-    for (let i = this.saplings.length - 1; i >= 0; i--) {
-      const s = this.saplings[i];
-      if (s.x === x && s.y === y && s.z === z) this.saplings.splice(i, 1);
-    }
-    const totalTicks = Math.max(1, Math.round((treeGrowSec * 1000) / gridConfig.economyTickMs));
-    const growth = this.grid.getPropGrowth(x, y, z);
-    this.saplings.push({ x, y, z, totalTicks, elapsedTicks: 0, growth });
+    this.register(x, y, z, treeGrowSec);
+  }
+
+  /** Registers a planted or harvested sugar cane bed; growth lasts cropGrowSec seconds. */
+  public trackCrop(x: number, y: number, z: number): void {
+    this.register(x, y, z, SUGAR_CANE_CROP.growSec);
   }
 
   public get count(): number {
-    return this.saplings.length;
+    return this.tracked.length;
   }
 
-  /** Picks up saplings placed directly through VoxelGrid.setProp as well. */
-  private adoptNewSaplings(): void {
-    const fresh = this.grid.takeNewSaplings();
+  private ticksFor(seconds: number): number {
+    return Math.max(1, Math.round((seconds * 1000) / gridConfig.economyTickMs));
+  }
+
+  private isTracked(x: number, y: number, z: number): boolean {
+    for (let i = 0; i < this.tracked.length; i++) {
+      const t = this.tracked[i];
+      if (t.x === x && t.y === y && t.z === z) return true;
+    }
+    return false;
+  }
+
+  private register(x: number, y: number, z: number, growSec: number): void {
+    for (let i = this.tracked.length - 1; i >= 0; i--) {
+      const t = this.tracked[i];
+      if (t.x === x && t.y === y && t.z === z) this.tracked.splice(i, 1);
+    }
+    const type = this.grid.getPropType(x, y, z);
+    if (!isGrowingProp(type)) return;
+    const growth = this.grid.getPropGrowth(x, y, z);
+    const mature = matureGrowthOf(type);
+    if (growth <= 0 || growth >= mature) return;
+    this.tracked.push({
+      x, y, z, type,
+      startGrowth: growth,
+      matureGrowth: mature,
+      totalTicks: this.ticksFor(growSec),
+      elapsedTicks: 0,
+      growth
+    });
+  }
+
+  /** Picks up growing props placed directly through VoxelGrid.setProp as well. */
+  private adoptNewProps(): void {
+    const fresh = this.grid.takeNewGrowingProps();
     for (let i = 0; i < fresh.length; i++) {
       const idx = fresh[i];
       const x = this.grid.getX(idx);
       const y = this.grid.getY(idx);
       const z = this.grid.getZ(idx);
       const type = this.grid.propType[idx] as PropType;
-      if (type !== PropType.PalmTree && type !== PropType.ForestTree) continue;
-      const growth = this.grid.propGrowth[idx];
-      if (growth <= 0 || growth >= FORESTRY.matureGrowth) continue;
-      let tracked = false;
-      for (let j = 0; j < this.saplings.length; j++) {
-        const s = this.saplings[j];
-        if (s.x === x && s.y === y && s.z === z) { tracked = true; break; }
-      }
-      if (tracked) continue;
-      const totalTicks = Math.max(
-        1, Math.round((FORESTRY.defaultTreeGrowSec * 1000) / gridConfig.economyTickMs)
-      );
-      this.saplings.push({ x, y, z, totalTicks, elapsedTicks: 0, growth });
+      if (!isGrowingProp(type) || this.isTracked(x, y, z)) continue;
+      this.register(x, y, z, defaultGrowSecOf(type));
     }
   }
 
-  /** Advances all tracked saplings by one economy tick. */
+  /** Advances every tracked plant by one economy tick. */
   public step(): void {
-    this.adoptNewSaplings();
-    const mature = FORESTRY.matureGrowth;
-    const span = mature - FORESTRY.saplingGrowth;
-    for (let i = this.saplings.length - 1; i >= 0; i--) {
-      const s = this.saplings[i];
-      const type = this.grid.getPropType(s.x, s.y, s.z);
-      if (type !== PropType.PalmTree && type !== PropType.ForestTree) {
-        this.saplings.splice(i, 1);
+    this.adoptNewProps();
+    for (let i = this.tracked.length - 1; i >= 0; i--) {
+      const t = this.tracked[i];
+      if (this.grid.getPropType(t.x, t.y, t.z) !== t.type) {
+        this.tracked.splice(i, 1);
         continue;
       }
-      if (s.elapsedTicks < s.totalTicks) s.elapsedTicks++;
+      if (t.elapsedTicks < t.totalTicks) t.elapsedTicks++;
+      const span = t.matureGrowth - t.startGrowth;
       const next = Math.min(
-        mature,
-        FORESTRY.saplingGrowth + Math.floor((span * s.elapsedTicks) / s.totalTicks)
+        t.matureGrowth,
+        t.startGrowth + Math.floor((span * t.elapsedTicks) / t.totalTicks)
       );
-      if (next !== s.growth) {
-        this.grid.setPropGrowth(s.x, s.y, s.z, next);
-        s.growth = next;
+      if (next !== t.growth) {
+        this.grid.setPropGrowth(t.x, t.y, t.z, next);
+        t.growth = next;
       }
-      if (s.growth >= mature) this.saplings.splice(i, 1);
+      if (t.growth >= t.matureGrowth) this.tracked.splice(i, 1);
     }
   }
 }

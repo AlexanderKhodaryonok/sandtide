@@ -186,13 +186,35 @@ function readDef(name: BuildingName, row: BuildingJson): BuildingDef {
   if (requiresDeposit !== PropType.None && (workRadius <= 0 || depositDamage <= 0)) {
     throw new Error(`requiresDeposit of ${name} requires workRadius and depositDamage`);
   }
+  const hasWorkerFields = row.fieldCount !== undefined || row.fieldRadius !== undefined ||
+    row.fieldSearchRadius !== undefined || row.harvestSec !== undefined ||
+    row.plantSec !== undefined || row.workerWalkSpeedCellsPerSec !== undefined;
+  const fieldCount = readCount(row.fieldCount ?? 0, `fieldCount of ${name}`);
+  const fieldRadius = readCount(row.fieldRadius ?? 0, `fieldRadius of ${name}`);
+  const fieldSearchRadius = readCount(
+    row.fieldSearchRadius ?? 0, `fieldSearchRadius of ${name}`
+  );
+  const harvestSec = row.harvestSec ?? 0;
+  const plantSec = row.plantSec ?? 0;
+  const workerSpeed = row.workerWalkSpeedCellsPerSec ?? 0;
+  if (hasWorkerFields) {
+    const validSeconds = (value: number): boolean => Number.isFinite(value) && value > 0;
+    if (
+      fieldCount < 1 || fieldRadius < 1 || fieldSearchRadius < 1 ||
+      !validSeconds(harvestSec) || !validSeconds(plantSec) ||
+      !validSeconds(workerSpeed) || outputBufferMax <= 0
+    ) {
+      throw new Error(`Bad worker production config of ${name} in shared-data/economy.json`);
+    }
+  }
   const access = readAccess(name, row, size);
   const def = new BuildingDef(
     type, row.label, row.note ?? "", size, inputBufferMax, outputBufferMax,
     cycleSec, TICKS_PER_SECOND, maxHp, buildable, unique, spawnsCarrier,
     spawnsCarrier ? carrierCount : 0, access.side, access.offset, access.spur,
     readTerrains(name, row), readBoost(row, name, inputBufferMax),
-    workRadius, treeGrowSec, requiresShore ?? -1, requiresDeposit, depositDamage
+    workRadius, treeGrowSec, requiresShore ?? -1, requiresDeposit, depositDamage,
+    fieldCount, fieldRadius, fieldSearchRadius, harvestSec, plantSec, workerSpeed
   );
   copyAmounts(def.buildCost, row.buildCost ?? {});
   copyAmounts(def.inputs, row.inputs ?? {});
@@ -218,8 +240,8 @@ function readDef(name: BuildingName, row: BuildingJson): BuildingDef {
   if (hasBaseInput && def.inputBufferMax <= 0) {
     throw new Error(`inputs of ${name} require inputBufferMax`);
   }
-  if (hasOutput && def.cycleTicks <= 0) {
-    throw new Error(`outputs of ${name} require cycleSec`);
+  if (hasOutput && def.cycleTicks <= 0 && !def.usesWorkerProduction) {
+    throw new Error(`outputs of ${name} require cycleSec or worker production settings`);
   }
   if (hasOutput && outputPerCycle > def.outputBufferMax) {
     throw new Error(`One cycle of ${name} does not fit in outputBufferMax`);

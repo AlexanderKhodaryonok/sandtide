@@ -74,4 +74,10 @@ export abstract class Building {
 
   /** Advances the building by one tick. */
   public step(): void {}
+
+  /** Claims world state owned by this building once its footprint is registered. */
+  public onPlaced(): void {}
+
+  /** Releases world state owned by this building when it is removed from the island. */
+  public onRemoved(): void {}
 }

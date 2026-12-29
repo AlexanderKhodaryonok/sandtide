@@ -3,7 +3,10 @@ import materialsConfig from "../../../shared-data/materials.json";
 import {
   BlockType, isClimbableBlock, isNaturalGround, isSlopeOrCliffBlock, isSolidBlock
 } from "./BlockType";
-import { PropType, isBlockingProp, isTreeProp } from "./PropType";
+import { SUGAR_CANE_CROP } from "./PropConfig";
+import {
+  PropType, isBlockingProp, isConstructionBlockingProp, isCropProp, isTreeProp
+} from "./PropType";
 
 /** Value of buildingId in a cell no building stands in. */
 export const NO_BUILDING = -1;
@@ -21,16 +24,18 @@ export class VoxelGrid {
   public readonly seaMask: Uint8Array;
   /** Id of the building that occupies the cell (the cell a unit would stand in), NO_BUILDING elsewhere. */
   public readonly buildingId: Int16Array;
-  /** Surface prop in the cell (PropType): 0 none, 1 palm, 2 forest tree, 3 boulder, 4 ore vein, 5 granite deposit. */
+  /** Surface prop (PropType): 0 none, 1 palm, 2 forest tree, 3 boulder, 4 ore vein, 5 cane crop, 6 granite deposit. */
   public readonly propType: Uint8Array;
   /** Remaining hit points of the prop standing in the cell, 0 without a prop. */
   public readonly propHp: Uint8Array;
-  /** Tree growth, 0..100; 100 is a mature tree, 0 for non-tree props. */
+  /** Tree and crop growth, 0..100; 100 is mature, 0 for props that do not grow. */
   public readonly propGrowth: Uint8Array;
   /** Bumped whenever a prop is added, damaged or removed. */
   private propChanges: number = 0;
-  /** Sapling cells waiting for the growth system to pick them up. */
-  private readonly newSaplings: number[] = [];
+  /** Growing prop cells waiting for the growth system to pick them up. */
+  private readonly newGrowingProps: number[] = [];
+  /** Cells reserved by circular cane fields; passable for walkers, closed to construction. */
+  public readonly fieldMask: Uint8Array;
   /** Bumped whenever any cell's block type changes, for renderers that rebuild cached meshes. */
   private terrainChanges: number = 0;
   /** Bumped whenever blocks, props, buildings or water may have changed road obstacles. */
@@ -52,6 +57,7 @@ export class VoxelGrid {
     this.propType = new Uint8Array(this.totalCells);
     this.propHp = new Uint8Array(this.totalCells);
     this.propGrowth = new Uint8Array(this.totalCells);
+    this.fieldMask = new Uint8Array(this.totalCells);
   }
 
   public get obstacleVersion(): number {
@@ -125,6 +131,7 @@ export class VoxelGrid {
 
   public setBlock(x: number, y: number, z: number, type: BlockType): boolean {
     if (!this.isInBounds(x, y, z)) return false;
+    if (this.fieldMask[this.getIndex(x, y, z)] !== 0) return false;
     if (type !== BlockType.Air && this.seaMask[this.getFlatIndex(x, z)] === 1 && y === 0) {
       return false;
     }
@@ -224,11 +231,14 @@ export class VoxelGrid {
     if (!this.isInBounds(x, y, z)) return false;
     const idx = this.getIndex(x, y, z);
     const prop = this.propType[idx] as PropType;
+    const propBlocked =
+      isConstructionBlockingProp(prop) && !(ignoreTrees && isTreeProp(prop));
     return (
       this.blockType[idx] === BlockType.Air &&
       this.waterLevel[idx] === 0 &&
       this.buildingId[idx] === NO_BUILDING &&
-      (!isBlockingProp(prop) || (ignoreTrees && isTreeProp(prop)))
+      this.fieldMask[idx] === 0 &&
+      !propBlocked
     );
   }
 
@@ -266,7 +276,33 @@ export class VoxelGrid {
     return this.getPropType(x, y, z) !== PropType.None;
   }
 
-  /** Whether a physical prop (tree or boulder) occupies the cell; ore veins do not block. */
+  /** Whether the cell belongs to a circular cane field. */
+  public hasFieldCell(x: number, y: number, z: number): boolean {
+    if (!this.isInBounds(x, y, z)) return false;
+    return this.fieldMask[this.getIndex(x, y, z)] !== 0;
+  }
+
+  /** Reserves a free cell for a cane field; bumps obstacle version for roads. */
+  public reserveFieldCell(x: number, y: number, z: number): boolean {
+    if (!this.isInBounds(x, y, z)) return false;
+    const idx = this.getIndex(x, y, z);
+    if (this.fieldMask[idx] !== 0) return false;
+    this.fieldMask[idx] = 1;
+    this.obstacleChanges++;
+    return true;
+  }
+
+  /** Releases a field cell on farm demolition. */
+  public clearFieldCell(x: number, y: number, z: number): boolean {
+    if (!this.isInBounds(x, y, z)) return false;
+    const idx = this.getIndex(x, y, z);
+    if (this.fieldMask[idx] === 0) return false;
+    this.fieldMask[idx] = 0;
+    this.obstacleChanges++;
+    return true;
+  }
+
+  /** Whether a prop blocks walkers (tree or boulder); crops and markers do not. */
   public hasBlockingProp(x: number, y: number, z: number): boolean {
     if (!this.isInBounds(x, y, z)) return false;
     return isBlockingProp(this.propType[this.getIndex(x, y, z)] as PropType);
@@ -303,27 +339,29 @@ export class VoxelGrid {
     const support = this.blockType[this.getIndex(x, y - 1, z)] as BlockType;
     if (type === PropType.OreVein && support !== BlockType.SlopeRock) return false;
     if (type === PropType.GraniteDeposit && !isNaturalGround(support)) return false;
+    if (type === PropType.SugarCaneCrop && support !== BlockType.GrassSoil) return false;
     this.propType[idx] = type;
     this.propHp[idx] = Math.max(1, Math.min(255, Math.floor(hp)));
-    const defaultGrowth = type === PropType.PalmTree || type === PropType.ForestTree ? 100 : 0;
+    const defaultGrowth =
+      type === PropType.PalmTree || type === PropType.ForestTree ? 100 :
+      type === PropType.SugarCaneCrop ? SUGAR_CANE_CROP.minGrowth : 0;
     const value = growth === undefined ? defaultGrowth : growth;
     this.propGrowth[idx] = Math.max(0, Math.min(100, Math.floor(value)));
-    if (
-      (type === PropType.PalmTree || type === PropType.ForestTree) &&
-      this.propGrowth[idx] > 0 && this.propGrowth[idx] < 100
-    ) {
-      this.newSaplings.push(idx);
+    const growing = type === PropType.PalmTree || type === PropType.ForestTree ||
+      type === PropType.SugarCaneCrop;
+    if (growing && this.propGrowth[idx] > 0 && this.propGrowth[idx] < 100) {
+      this.newGrowingProps.push(idx);
     }
     this.propChanges++;
     this.obstacleChanges++;
     return true;
   }
 
-  /** Hands newly placed saplings to the growth system once. */
-  public takeNewSaplings(): number[] {
-    if (this.newSaplings.length === 0) return [];
-    const fresh = this.newSaplings.slice();
-    this.newSaplings.length = 0;
+  /** Hands newly placed growing props to the growth system once. */
+  public takeNewGrowingProps(): number[] {
+    if (this.newGrowingProps.length === 0) return [];
+    const fresh = this.newGrowingProps.slice();
+    this.newGrowingProps.length = 0;
     return fresh;
   }
 
@@ -366,7 +404,8 @@ export class VoxelGrid {
       const support = this.blockType[this.getIndex(x, y - 1, z)] as BlockType;
       const specialSupport =
         prop === PropType.OreVein ? support === BlockType.SlopeRock :
-        prop === PropType.GraniteDeposit ? isNaturalGround(support) : true;
+        prop === PropType.GraniteDeposit ? isNaturalGround(support) :
+        isCropProp(prop) ? support === BlockType.GrassSoil : true;
       const supported =
         this.blockType[idx] === BlockType.Air &&
         this.buildingId[idx] === NO_BUILDING &&

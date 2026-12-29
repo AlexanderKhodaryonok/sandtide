@@ -1,4 +1,5 @@
 import roadsConfig from "../../../../shared-data/roads.json";
+import { isCropProp } from "../../grid/PropType";
 import { RoadPoint } from "../../grid/RoadTypes";
 import { VoxelGrid } from "../../grid/VoxelGrid";
 import { BuildingAccessSide, BuildingDef, BuildingRotation } from "./BuildingTypes";
@@ -110,6 +111,8 @@ export function isAccessClear(
     const cx = cells[i].x;
     const cz = cells[i].z;
     if (!grid.isStandable(cx, y, cz, true)) return false;
+    if (isCropProp(grid.getPropType(cx, y, cz))) return false;
+    if (grid.hasFieldCell(cx, y, cz)) return false;
     if (grid.waterLevel[grid.getIndex(cx, y, cz)] !== 0) return false;
   }
   return true;
