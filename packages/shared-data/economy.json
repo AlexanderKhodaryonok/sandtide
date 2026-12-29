@@ -73,7 +73,7 @@
     "Warehouse": {
       "label": "Склад",
       "note": "главный склад",
-      "size": 2,
+      "size": 3,
       "outputBufferMax": 100,
       "allowedTerrains": ["Beach", "Grove", "Rock"],
       "unique": true,

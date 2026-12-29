@@ -53,6 +53,7 @@ export const COPPER_DARK = metalMaterial(0x7c2d12, 0.14);
 export const GOLD = metalMaterial(0xe8b923, 0.34);
 export const GOLD_DARK = metalMaterial(0xb8860b, 0.28);
 export const SCARLET = flatMaterial(0xc93b2b, 0.82);
+export const TURQUOISE = flatMaterial(0x2b9eb3, 0.78);
 export const ROPE = flatMaterial(0xc8a56a, 0.9);
 export const CANVAS = flatMaterial(0xe9dcc0, 0.86);
 export const CANVAS_DARK = flatMaterial(0xbfa77f, 0.9);
@@ -316,9 +317,9 @@ const BARREL_SEAL_GEO = new THREE.CylinderGeometry(0.046, 0.046, 0.016, 12);
 const BARREL_WOOD = flatMaterial(0x9a5b2a, 0.82);
 
 /** A wooden barrel standing on y = 0; seal adds the rum-orange bung on its lid. */
-export function makeBarrel(seal: boolean): THREE.Group {
+export function makeBarrel(seal: boolean, body: THREE.Material = BARREL_WOOD): THREE.Group {
   const group = new THREE.Group();
-  part(group, BARREL_BODY_GEO, BARREL_WOOD, 0, 0, 0);
+  part(group, BARREL_BODY_GEO, body, 0, 0, 0);
   part(group, BARREL_HOOP_GEO, IRON, 0, 0.095, 0, Math.PI / 2);
   part(group, BARREL_HOOP_MID_GEO, IRON, 0, 0.18, 0, Math.PI / 2);
   part(group, BARREL_HOOP_GEO, IRON, 0, 0.265, 0, Math.PI / 2);
@@ -332,13 +333,15 @@ const CRATE_BOX_GEO = new RoundedBoxGeometry(CRATE_SIZE, CRATE_SIZE, CRATE_SIZE,
 const CRATE_BAND_GEO = new THREE.BoxGeometry(CRATE_SIZE + 0.012, 0.055, CRATE_SIZE + 0.012);
 const CRATE_SLAT_GEO = new THREE.BoxGeometry(0.42, 0.016, 0.055);
 
-/** A wooden crate resting on y = 0. */
-export function makeCrate(): THREE.Group {
+/** A wooden crate resting on y = 0; body and trim default to the pale crate look. */
+export function makeCrate(
+  body: THREE.Material = WOOD_PALE, trim: THREE.Material = WOOD_DARK
+): THREE.Group {
   const group = new THREE.Group();
-  part(group, CRATE_BOX_GEO, WOOD_PALE, 0, CRATE_SIZE * 0.5, 0);
-  part(group, CRATE_BAND_GEO, WOOD_DARK, 0, CRATE_SIZE * 0.5, 0);
-  part(group, CRATE_SLAT_GEO, WOOD_DARK, 0, CRATE_SIZE + 0.004, 0, 0, Math.PI / 4);
-  part(group, CRATE_SLAT_GEO, WOOD_DARK, 0, CRATE_SIZE + 0.004, 0, 0, -Math.PI / 4);
+  part(group, CRATE_BOX_GEO, body, 0, CRATE_SIZE * 0.5, 0);
+  part(group, CRATE_BAND_GEO, trim, 0, CRATE_SIZE * 0.5, 0);
+  part(group, CRATE_SLAT_GEO, trim, 0, CRATE_SIZE + 0.004, 0, 0, Math.PI / 4);
+  part(group, CRATE_SLAT_GEO, trim, 0, CRATE_SIZE + 0.004, 0, 0, -Math.PI / 4);
   return group;
 }
 
