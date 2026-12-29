@@ -2068,8 +2068,9 @@ export class VoxelScene {
     }
 
     const timeTicks = this.sim.tick + this.sim.tickProgress;
+    const now = performance.now();
     this.waterNormal.offset.set(timeTicks * 0.0021, timeTicks * 0.0013);
-    if (this.buildingRenderer.sync(this.sim.buildings.getAll(), timeTicks)) {
+    if (this.buildingRenderer.sync(this.sim.buildings.getAll(), timeTicks, now)) {
       this.invalidateShadows();
     }
     this.propRenderer.syncFarms(
@@ -2091,7 +2092,7 @@ export class VoxelScene {
       this.getAimPreview()
     );
     this.enemyRenderer.sync(this.sim.enemyManager.getAll(), this.sim.combatTick, this.sim.combatTickProgress);
-    if (this.townHallRenderer.sync(this.sim.townHall)) this.invalidateShadows();
+    if (this.townHallRenderer.sync(this.sim.townHall, now)) this.invalidateShadows();
     this.cannonWarningRenderer.sync(this.sim.artillery.getPendingShots());
     this.trapRenderer.sync(
       this.sim.grid,
@@ -2099,7 +2100,7 @@ export class VoxelScene {
       this.getDraftLink(),
       this.sim.combatTick
     );
-    if (this.mountainBuilder.updateLod(this.camera.position, performance.now())) {
+    if (this.mountainBuilder.updateLod(this.camera.position, now)) {
       // Mountains are shadow casters: a LOD swap changes what the cached shadow map holds.
       this.invalidateShadows();
     }

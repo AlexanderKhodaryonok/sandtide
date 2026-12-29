@@ -4,6 +4,7 @@ import {
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { buildingYaw } from "../utils/buildingRotation";
+import { PopIn } from "./buildings/BuildingParts";
 import { BuildingModel, isBuildingWorking } from "./buildings/BuildingModel";
 import { createCaneFarmModel } from "./buildings/CaneFarmModel";
 import { createCoalMineModel } from "./buildings/CoalMineModel";
@@ -50,6 +51,11 @@ const ARROW_TIP_EXTENSION = 0.18;
 const DECI_PER_CELL = 10;
 const BODY_INSET = 0.06;
 
+interface ModelView {
+  readonly model: BuildingModel;
+  readonly popIn: PopIn;
+}
+
 /**
  * Draws the island's workshops and warehouse with their own procedural models
  * (sawmill, distillery, quarry, warehouse) and shows the placement ghost: the
@@ -58,7 +64,7 @@ const BODY_INSET = 0.06;
  */
 export class BuildingRenderer {
   private readonly group = new THREE.Group();
-  private readonly models = new Map<number, BuildingModel>();
+  private readonly models = new Map<number, ModelView>();
   private readonly ghostRoot = new THREE.Group();
   private readonly ghostMaterial: THREE.MeshBasicMaterial;
   private readonly ghostTemplates = new Map<BuildingType, THREE.Group>();
@@ -103,23 +109,30 @@ export class BuildingRenderer {
 
   /**
    * Puts a model on every new building, updates its stock indicators and runs animations.
-   * Returns true when a new model was added and the cached shadow map needs an update.
+   * Returns true when a model was added, finished popping in, or otherwise changed the
+   * static shadow map.
    */
-  public sync(buildings: readonly Building[], timeTicks: number): boolean {
+  public sync(
+    buildings: readonly Building[], timeTicks: number, nowMs = performance.now()
+  ): boolean {
     let structureChanged = false;
     for (const building of buildings) {
       const factory = MODEL_FACTORIES[building.type];
       if (factory === undefined) continue; // drawn by TownHallRenderer / FalconetRenderer
-      let model = this.models.get(building.id);
-      if (model === undefined) {
-        model = factory();
+      let view = this.models.get(building.id);
+      if (view === undefined) {
+        const model = factory();
         this.placeModel(model.root, building);
+        const popIn = new PopIn(model.root);
         this.group.add(model.root);
-        this.models.set(building.id, model);
+        view = { model, popIn };
+        this.models.set(building.id, view);
+        popIn.start(nowMs);
         structureChanged = true;
       }
-      model.sync(building);
-      model.animate(timeTicks, isBuildingWorking(building));
+      view.model.sync(building);
+      view.model.animate(timeTicks, isBuildingWorking(building));
+      if (view.popIn.update(nowMs)) structureChanged = true;
     }
     return structureChanged;
   }

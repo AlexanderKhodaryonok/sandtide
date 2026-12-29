@@ -3,34 +3,67 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 
 /** Creates a low-poly standard material for the island's buildings. */
 export function standardMaterial(
-  color: number, roughness = 0.8, metalness = 0.05, doubleSided = false
+  color: number, roughness = 0.8, metalness = 0.05, doubleSided = false, flatShading = false
 ): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({
     color,
     roughness,
     metalness,
+    flatShading,
     side: doubleSided ? THREE.DoubleSide : THREE.FrontSide
   });
 }
 
-// Shared palette, matching the Town Hall and Falconet renderers.
-export const WOOD = standardMaterial(0x8b5a2b, 0.82);
-export const WOOD_DARK = standardMaterial(0x5c3618, 0.85);
-export const WOOD_PALE = standardMaterial(0xd9a86c, 0.8);
-export const PLANK = standardMaterial(0xf1ca7a, 0.8);
-export const PLANK_LIGHT = standardMaterial(0xf7dc9a, 0.8);
-export const BARK = standardMaterial(0x6b4423, 0.9);
-export const LOG_END = standardMaterial(0xd9a86c, 0.82);
-export const STONE = standardMaterial(0x9c8c6e, 0.9);
-export const STONE_DARK = standardMaterial(0x6f6452, 0.92);
-export const SLATE = standardMaterial(0x64748b, 0.92);
-export const SLATE_DARK = standardMaterial(0x475569, 0.94);
-export const SLATE_LIGHT = standardMaterial(0x94a3b8, 0.9);
+/** Faceted matte material for planks, stone, rope and painted cloth. */
+function flatMaterial(
+  color: number, roughness = 0.84, metalness = 0.02, doubleSided = false
+): THREE.MeshStandardMaterial {
+  return standardMaterial(color, roughness, metalness, doubleSided, true);
+}
+
+/** Bright metal with the shared sun-catching finish from the style guide. */
+function metalMaterial(color: number, emissiveIntensity = 0.2): THREE.MeshStandardMaterial {
+  const material = standardMaterial(color, 0.35, 0.6, false, true);
+  // The scene has no environment map, so a touch of self-colour keeps gold and copper
+  // from collapsing to dark olive under metalness alone.
+  material.emissive.setHex(color);
+  material.emissiveIntensity = emissiveIntensity;
+  return material;
+}
+
+// Shared palette. Wood and stone are flat-shaded low-poly surfaces; gold and copper
+// use the shiny metal finish. Stateful materials (HP tints, pulsing glows) stay per model.
+export const WOOD = flatMaterial(0x8b5a2b, 0.82);
+export const WOOD_DARK = flatMaterial(0x5c3618, 0.85);
+export const WOOD_PALE = flatMaterial(0xd9a86c, 0.8);
+export const PLANK = flatMaterial(0xf1ca7a, 0.8);
+export const PLANK_LIGHT = flatMaterial(0xf7dc9a, 0.8);
+export const BARK = flatMaterial(0x6b4423, 0.9);
+export const LOG_END = flatMaterial(0xd9a86c, 0.82);
+export const STONE = flatMaterial(0x9c8c6e, 0.9);
+export const STONE_DARK = flatMaterial(0x6f6452, 0.92);
+export const SLATE = flatMaterial(0x64748b, 0.92);
+export const SLATE_DARK = flatMaterial(0x475569, 0.94);
+export const SLATE_LIGHT = flatMaterial(0x94a3b8, 0.9);
 export const IRON = standardMaterial(0x1e293b, 0.45, 0.5);
 export const IRON_LIGHT = standardMaterial(0x64748b, 0.4, 0.6);
 export const STEEL = standardMaterial(0xdbe4ee, 0.35, 0.45);
-export const COPPER = standardMaterial(0xb45309, 0.38, 0.65);
-export const COPPER_DARK = standardMaterial(0x7c2d12, 0.45, 0.6);
+export const COPPER = metalMaterial(0xb45309, 0.16);
+export const COPPER_DARK = metalMaterial(0x7c2d12, 0.14);
+export const GOLD = metalMaterial(0xe8b923, 0.34);
+export const GOLD_DARK = metalMaterial(0xb8860b, 0.28);
+export const SCARLET = flatMaterial(0xc93b2b, 0.82);
+export const ROPE = flatMaterial(0xc8a56a, 0.9);
+export const CANVAS = flatMaterial(0xe9dcc0, 0.86);
+export const CANVAS_DARK = flatMaterial(0xbfa77f, 0.9);
+export const BONE = flatMaterial(0xf4ead2, 0.82);
+export const WINDOW_LIT = new THREE.MeshStandardMaterial({
+  color: 0xffd27a,
+  emissive: 0xc76b12,
+  emissiveIntensity: 0.55,
+  roughness: 0.45,
+  flatShading: true
+});
 export const BALL = standardMaterial(0x020617, 0.3, 0.35);
 export const RUM = standardMaterial(0xfb923c, 0.5, 0.1);
 export const TUNNEL_DARK = standardMaterial(0x0b1220, 0.95);
@@ -64,6 +97,12 @@ export const FUSE_RED = new THREE.MeshStandardMaterial({
   roughness: 0.55
 });
 
+/** Shared unit box for beams, trims and other scaled kitbash blocks. */
+export const UNIT_BOX_GEO = new THREE.BoxGeometry(1, 1, 1);
+
+// Shared low-poly board: the deck and other plank parts only scale this geometry.
+const DECK_BOARD_GEO = new RoundedBoxGeometry(1, 0.09, 1, 2, 0.025);
+
 /** A crooked plank foundation under a building: uneven boards with gaps and slight tilts. */
 export function addCrookedDeck(
   parent: THREE.Object3D,
@@ -73,11 +112,15 @@ export function addCrookedDeck(
   width = 1.88,
   depth = 1.88
 ): void {
-  const boardGeo = new THREE.BoxGeometry(1, 0.09, 1);
+  // Hidden cross beams bridge gaps and keep the deck from looking like a floating mat.
+  for (const z of [-depth * 0.32, 0, depth * 0.32]) {
+    const beam = part(parent, UNIT_BOX_GEO, material, 0.015, 0.02, z, 0, 0.015, 0.01);
+    beam.scale.set(width * 0.88, 0.05, 0.075);
+  }
   for (let i = 0; i < boards; i++) {
     const boardDepth = (depth / boards) * 0.86;
     const board = part(
-      parent, boardGeo, i % 2 === 0 ? material : accent,
+      parent, DECK_BOARD_GEO, i % 2 === 0 ? material : accent,
       ((i % 3) - 1) * 0.035, 0.045 + (i % 2) * 0.012,
       -depth * 0.5 + (i + 0.5) * (depth / boards),
       0.025 * ((i % 3) - 1), 0.03 * ((i % 2) * 2 - 1), 0.045 * ((i % 2) * 2 - 1)
@@ -125,6 +168,135 @@ export function disableShadows(root: THREE.Object3D): void {
   });
 }
 
+export const POP_IN_MS = 150;
+const POP_IN_START_SCALE = 0.35;
+
+function easeOutBack(t: number): number {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  const p = t - 1;
+  return 1 + c3 * p * p * p + c1 * p * p;
+}
+
+/**
+ * Springy placement pop-in for a finished building model. The model is kept out of
+ * the cached shadow map while it grows; restoring the original flags at the end tells
+ * the caller to invalidate the shadow map exactly once.
+ */
+export class PopIn {
+  private readonly root: THREE.Object3D;
+  private readonly baseScale = new THREE.Vector3(1, 1, 1);
+  private readonly meshes: THREE.Mesh[] = [];
+  private readonly castShadow: boolean[] = [];
+  private startMs = 0;
+  private active = false;
+
+  public constructor(root: THREE.Object3D) {
+    this.root = root;
+  }
+
+  public start(nowMs: number): void {
+    if (this.active) this.restore();
+    this.baseScale.copy(this.root.scale);
+    this.meshes.length = 0;
+    this.castShadow.length = 0;
+    this.root.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        this.meshes.push(object);
+        this.castShadow.push(object.castShadow);
+        object.castShadow = false;
+      }
+    });
+    this.active = true;
+    this.startMs = nowMs;
+    this.applyScale(POP_IN_START_SCALE);
+  }
+
+  /** Advances the animation; returns true on the frame it completes. */
+  public update(nowMs: number): boolean {
+    if (!this.active) return false;
+    const t = Math.min(Math.max((nowMs - this.startMs) / POP_IN_MS, 0), 1);
+    if (t >= 1) {
+      this.restore();
+      this.active = false;
+      return true;
+    }
+    this.applyScale(POP_IN_START_SCALE + (1 - POP_IN_START_SCALE) * easeOutBack(t));
+    return false;
+  }
+
+  /** Cancels without a completion event, restoring scale and shadow flags. */
+  public cancel(): void {
+    if (!this.active) return;
+    this.restore();
+    this.active = false;
+  }
+
+  private applyScale(scale: number): void {
+    this.root.scale.copy(this.baseScale).multiplyScalar(scale);
+  }
+
+  private restore(): void {
+    this.root.scale.copy(this.baseScale);
+    for (let i = 0; i < this.meshes.length; i++) {
+      this.meshes[i].castShadow = this.castShadow[i];
+    }
+    this.meshes.length = 0;
+    this.castShadow.length = 0;
+  }
+}
+
+// Shared unit pieces for ropes and lifebuoys, scaled by their builders.
+const ROPE_SEGMENT_GEO = new THREE.CylinderGeometry(1, 1, 1, 6, 1);
+const ROPE_COIL_GEO = new THREE.TorusGeometry(1, 0.18, 5, 10);
+const LIFEBUOY_RING_GEO = new THREE.TorusGeometry(0.19, 0.065, 6, 12);
+const LIFEBUOY_BAND_GEO = new THREE.TorusGeometry(0.19, 0.071, 6, 3, Math.PI * 0.2);
+const UP = new THREE.Vector3(0, 1, 0);
+
+/** Stretches a shared low-poly rope segment between two local points. */
+export function addRope(
+  parent: THREE.Object3D,
+  from: THREE.Vector3,
+  to: THREE.Vector3,
+  radius = 0.02,
+  material: THREE.Material = ROPE
+): THREE.Mesh {
+  const direction = to.clone().sub(from);
+  const length = direction.length();
+  const mesh = new THREE.Mesh(ROPE_SEGMENT_GEO, material);
+  mesh.position.copy(from).addScaledVector(direction, 0.5);
+  mesh.quaternion.setFromUnitVectors(UP, direction.normalize());
+  mesh.scale.set(radius, Math.max(length, 0.001), radius);
+  parent.add(mesh);
+  return mesh;
+}
+
+/** A low-poly coil of rope resting on y = 0. */
+export function makeRopeCoil(radius = 0.22): THREE.Group {
+  const group = new THREE.Group();
+  for (let i = 0; i < 2; i++) {
+    const coil = part(
+      group, ROPE_COIL_GEO, i === 0 ? ROPE : WOOD_PALE,
+      0, 0.04 + i * 0.045, 0, Math.PI / 2, 0, 0.15 * i
+    );
+    coil.scale.setScalar(radius * (1 - i * 0.1));
+  }
+  return group;
+}
+
+/** A low-poly red-and-bone lifebuoy facing +Z, centred on its origin. */
+export function makeLifebuoy(): THREE.Group {
+  const group = new THREE.Group();
+  part(group, LIFEBUOY_RING_GEO, BONE, 0, 0, 0);
+  for (let i = 0; i < 4; i++) {
+    part(
+      group, LIFEBUOY_BAND_GEO, SCARLET,
+      0, 0, 0, 0, 0, (i * Math.PI) / 2 - LIFEBUOY_BAND_GEO.parameters.arc * 0.5
+    );
+  }
+  return group;
+}
+
 // Barrels: a lathe body with three iron hoops and, for rum, an orange bung on the lid.
 const BARREL_BODY_GEO = new THREE.LatheGeometry(
   [
@@ -141,7 +313,7 @@ const BARREL_BODY_GEO = new THREE.LatheGeometry(
 const BARREL_HOOP_GEO = new THREE.TorusGeometry(0.132, 0.014, 6, 14);
 const BARREL_HOOP_MID_GEO = new THREE.TorusGeometry(0.148, 0.014, 6, 14);
 const BARREL_SEAL_GEO = new THREE.CylinderGeometry(0.046, 0.046, 0.016, 12);
-const BARREL_WOOD = standardMaterial(0x9a5b2a, 0.82);
+const BARREL_WOOD = flatMaterial(0x9a5b2a, 0.82);
 
 /** A wooden barrel standing on y = 0; seal adds the rum-orange bung on its lid. */
 export function makeBarrel(seal: boolean): THREE.Group {
