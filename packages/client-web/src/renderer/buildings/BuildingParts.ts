@@ -254,6 +254,21 @@ const LIFEBUOY_RING_GEO = new THREE.TorusGeometry(0.19, 0.065, 6, 12);
 const LIFEBUOY_BAND_GEO = new THREE.TorusGeometry(0.19, 0.071, 6, 3, Math.PI * 0.2);
 const UP = new THREE.Vector3(0, 1, 0);
 
+/** Raises a crooked timber beam between two local points. */
+export function addBeam(
+  parent: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3,
+  thickness: number, material: THREE.Material
+): THREE.Mesh {
+  const direction = to.clone().sub(from);
+  const length = direction.length();
+  const beam = new THREE.Mesh(UNIT_BOX_GEO, material);
+  beam.position.copy(from).addScaledVector(direction, 0.5);
+  beam.quaternion.setFromUnitVectors(UP, direction.normalize());
+  beam.scale.set(thickness, length, thickness);
+  parent.add(beam);
+  return beam;
+}
+
 /** Stretches a shared low-poly rope segment between two local points. */
 export function addRope(
   parent: THREE.Object3D,

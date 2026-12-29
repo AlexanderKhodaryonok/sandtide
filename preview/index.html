@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FalconetTurret — превью</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #9ec9e8; font-family: system-ui, -apple-system, sans-serif; }
+      #scene { display: block; width: 100vw; height: 100vh; }
+      .hud {
+        position: fixed; top: 14px; left: 14px; padding: 12px 14px; border-radius: 12px;
+        background: rgba(18, 25, 34, 0.78); color: #f1f5f9; font-size: 13px; line-height: 1.5;
+        backdrop-filter: blur(6px); user-select: none; box-shadow: 0 6px 22px rgba(0,0,0,0.25);
+      }
+      .hud h1 { margin: 0 0 6px; font-size: 14px; font-weight: 700; }
+      .hud .controls { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+      .hud button {
+        border: 0; border-radius: 7px; padding: 6px 10px; cursor: pointer;
+        background: #ff4d2e; color: #fff; font-weight: 700;
+      }
+      .hud button.secondary { background: #334155; }
+      .hud input[type="range"] { width: 110px; }
+      .hint { opacity: 0.75; font-size: 12px; margin-top: 6px; }
+    </style>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <div class="hud">
+      <h1>FalconetTurret — деревянная башня с 360°-мортирой</h1>
+      <div id="ammo-label">Ядра: 5/5</div>
+      <div class="controls">
+        <button id="fire">Выстрел</button>
+        <button id="rotate" class="secondary">Пауза/вращение</button>
+        <input id="ammo" type="range" min="0" max="5" step="1" value="5" />
+      </div>
+      <div class="hint">Потяните мышью, чтобы вращать камеру; колесо — зум.</div>
+    </div>
+    <script src="./bundle.js?v=15"></script>
+  </body>
+</html>

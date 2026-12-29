@@ -6,7 +6,7 @@ import { BuildingModel } from "./BuildingModel";
 import {
   CANVAS, CANVAS_DARK, GOLD, IRON, IRON_LIGHT, ROPE, SCARLET, TUNNEL_DARK,
   TURQUOISE, UNIT_BOX_GEO, WINDOW_LIT, WOOD, WOOD_DARK, WOOD_PALE,
-  addCrookedDeck, addRope, disableShadows, enableShadows, makeLifebuoy,
+  addBeam, addCrookedDeck, addRope, disableShadows, enableShadows, makeLifebuoy,
   makeRopeCoil, part
 } from "./BuildingParts";
 import { makeCargoPiece, ResourceBay } from "./WarehouseCargo";
@@ -71,21 +71,6 @@ const ANCHOR_SHANK_GEO = new THREE.BoxGeometry(0.045, 0.42, 0.045);
 const ANCHOR_STOCK_GEO = new THREE.BoxGeometry(0.27, 0.045, 0.05);
 const ANCHOR_ARMS_GEO = new THREE.TorusGeometry(0.14, 0.024, 6, 12, Math.PI);
 const ANCHOR_FLUKE_GEO = new THREE.ConeGeometry(0.06, 0.15, 4);
-
-/** Raises a crooked timber beam between two local points. */
-function addBeam(
-  parent: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3,
-  thickness: number, material: THREE.Material
-): THREE.Mesh {
-  const direction = to.clone().sub(from);
-  const length = direction.length();
-  const beam = new THREE.Mesh(UNIT_BOX_GEO, material);
-  beam.position.copy(from).addScaledVector(direction, 0.5);
-  beam.quaternion.setFromUnitVectors(UP, direction.normalize());
-  beam.scale.set(thickness, length, thickness);
-  parent.add(beam);
-  return beam;
-}
 
 function addBox(
   parent: THREE.Object3D, material: THREE.Material,
