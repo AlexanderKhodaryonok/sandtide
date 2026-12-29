@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import {
-  BARK, LOG_END, SLATE, SLATE_LIGHT, WOOD_DARK, part, standardMaterial
+  BARK, LOG_END, SLATE, SLATE_LIGHT, SUGAR_GREEN, SUGAR_LIGHT, WOOD_DARK, part, standardMaterial
 } from "./BuildingParts";
 
 const LOG_GEO = new THREE.CylinderGeometry(0.075, 0.075, 0.56, 10);
@@ -34,27 +34,107 @@ export class LogPile {
 
 const BLOCK_GEO = new RoundedBoxGeometry(0.27, 0.19, 0.24, 2, 0.045);
 
-/** Rough-hewn granite blocks revealed bottom-up; one Granite unit per piece. */
-export class GranitePile {
+/** Generic bottom-up pile of chunky resource pieces, one piece per unit. */
+export class BlockPile {
   public readonly root = new THREE.Group();
   private readonly pieces: THREE.Mesh[] = [];
 
-  public constructor(maxCount: number) {
+  public constructor(
+    maxCount: number,
+    materials: readonly THREE.Material[],
+    geometry: THREE.BufferGeometry = BLOCK_GEO,
+    spacing = 0.14,
+    rise = 0.18
+  ) {
     for (let i = 0; i < maxCount; i++) {
       const layer = Math.floor(i / 2);
       const column = i % 2;
-      const block = new THREE.Mesh(BLOCK_GEO, (layer + column) % 2 === 0 ? SLATE_LIGHT : SLATE);
-      block.position.set(column === 0 ? -0.14 : 0.14, 0.1 + layer * 0.18, (layer % 2) * 0.03);
-      block.rotation.y = 0.12 * ((i % 3) - 1);
-      block.visible = false;
-      this.root.add(block);
-      this.pieces.push(block);
+      const piece = new THREE.Mesh(geometry, materials[i % materials.length]);
+      piece.position.set(column === 0 ? -spacing : spacing, 0.1 + layer * rise, (layer % 2) * 0.03);
+      piece.rotation.y = 0.12 * ((i % 3) - 1);
+      piece.visible = false;
+      this.root.add(piece);
+      this.pieces.push(piece);
     }
   }
 
   public setCount(count: number): void {
     const n = Math.min(Math.max(Math.round(count), 0), this.pieces.length);
     for (let i = 0; i < this.pieces.length; i++) this.pieces[i].visible = i < n;
+  }
+}
+
+/** Rough-hewn granite blocks revealed bottom-up; one Granite unit per piece. */
+export class GranitePile extends BlockPile {
+  public constructor(maxCount: number) {
+    super(maxCount, [SLATE_LIGHT, SLATE]);
+  }
+}
+
+const COAL_GEO = new RoundedBoxGeometry(0.23, 0.17, 0.21, 2, 0.065);
+const COAL_DARK = standardMaterial(0x232528, 0.95, 0.04);
+const COAL_LIGHT = standardMaterial(0x3f3f46, 0.88, 0.08);
+
+/** Lumpy coal chunks revealed bottom-up; one Coal unit per piece. */
+export class CoalPile extends BlockPile {
+  public constructor(maxCount: number) {
+    super(maxCount, [COAL_DARK, COAL_LIGHT], COAL_GEO, 0.12, 0.15);
+  }
+}
+
+const INGOT_GEO = new RoundedBoxGeometry(0.26, 0.10, 0.16, 2, 0.025);
+const IRON_INGOT = standardMaterial(0xcbd5e1, 0.34, 0.65);
+const IRON_INGOT_DARK = standardMaterial(0x64748b, 0.4, 0.55);
+
+/** Stacked iron ingots revealed bottom-up; one Iron unit per piece. */
+export class IronPile extends BlockPile {
+  public constructor(maxCount: number) {
+    super(maxCount, [IRON_INGOT, IRON_INGOT_DARK], INGOT_GEO, 0.15, 0.105);
+  }
+}
+
+const CANE_ROW_GEO = new THREE.CylinderGeometry(0.018, 0.024, 0.46, 6);
+const CANE_TIE_GEO = new THREE.TorusGeometry(0.055, 0.012, 5, 10);
+const CANE_LEAF_GEO = new THREE.ConeGeometry(0.035, 0.2, 4);
+const CANE_BUNDLE_MATS = [SUGAR_GREEN, SUGAR_LIGHT];
+
+/** Tied bundles of sugar cane revealed bottom-up; one SugarCane unit per bundle. */
+export class CanePile {
+  public readonly root = new THREE.Group();
+  private readonly bundles: THREE.Group[] = [];
+
+  public constructor(maxCount: number) {
+    for (let i = 0; i < maxCount; i++) {
+      const bundle = new THREE.Group();
+      for (let s = 0; s < 3; s++) {
+        const angle = (s / 3) * Math.PI * 2 + i * 0.2;
+        const stalk = new THREE.Mesh(CANE_ROW_GEO, CANE_BUNDLE_MATS[(i + s) % 2]);
+        stalk.position.set(Math.cos(angle) * 0.035, 0.21, Math.sin(angle) * 0.035);
+        stalk.rotation.z = Math.cos(angle) * 0.13;
+        stalk.rotation.x = Math.sin(angle) * 0.13;
+        bundle.add(stalk);
+      }
+      const tie = new THREE.Mesh(CANE_TIE_GEO, SUGAR_LIGHT);
+      tie.position.y = 0.19;
+      tie.rotation.x = Math.PI / 2;
+      bundle.add(tie);
+      const leaf = new THREE.Mesh(CANE_LEAF_GEO, SUGAR_GREEN);
+      leaf.position.set(0.04, 0.47, 0.02);
+      leaf.rotation.z = -0.45;
+      bundle.add(leaf);
+      const column = i % 2;
+      const row = Math.floor(i / 2);
+      bundle.position.set(column === 0 ? -0.11 : 0.11, 0, -0.28 + row * 0.2);
+      bundle.rotation.y = 0.25 * ((i % 3) - 1);
+      bundle.visible = false;
+      this.root.add(bundle);
+      this.bundles.push(bundle);
+    }
+  }
+
+  public setCount(count: number): void {
+    const n = Math.min(Math.max(Math.round(count), 0), this.bundles.length);
+    for (let i = 0; i < this.bundles.length; i++) this.bundles[i].visible = i < n;
   }
 }
 

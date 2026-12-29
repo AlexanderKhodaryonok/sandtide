@@ -28,6 +28,13 @@ export abstract class Building {
   public abstract getGoodsCount(resource: ResourceType): number;
   /** Room left in the buffer goods are brought into, in units. */
   public abstract getReceiveRoom(): number;
+  /**
+   * Room left for one specific resource. Buildings with several required inputs
+   * reserve space for the others so one cargo cannot lock the recipe.
+   */
+  public getReceiveRoomFor(_resource: ResourceType): number {
+    return this.getReceiveRoom();
+  }
   public abstract takeGoods(resource: ResourceType, amount: number): boolean;
   public abstract receiveGoods(resource: ResourceType, amount: number): boolean;
   /**

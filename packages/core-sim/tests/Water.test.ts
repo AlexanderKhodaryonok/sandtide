@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  BlockDamageCause, BlockType, BuildingType, SimulationEngine, SquadSide, SquadType, VoxelGrid,
-  WaterSystem
+  BlockDamageCause, BlockType, BuildingType, ResourceType, SimulationEngine, SquadSide, SquadType,
+  VoxelGrid, WaterSystem
 } from "../src";
 
 const SLUICE_X = 300;
@@ -94,6 +94,7 @@ describe("water physics", () => {
   it("hits a squad once for 15 per unit and knocks it back two cells off a ledge", () => {
     const sim = new SimulationEngine();
     sim.executeCommand({ type: "BUILD", building: BuildingType.Warehouse, x: 300, y: 2, z: 438 });
+    expect(sim.buildings.hub?.receiveGoods(ResourceType.Iron, 1)).toBe(true);
     block(sim.grid, HIT_X, 1, TEST_Z, BlockType.WetSand);
     buildHighSluice(sim);
     sim.executeCommand({ type: "RECRUIT_SQUAD", squadType: SquadType.Shieldbearers });

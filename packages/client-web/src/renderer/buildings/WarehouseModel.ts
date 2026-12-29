@@ -150,6 +150,7 @@ class WarehouseModel implements BuildingModel {
       const gauge = new RoofGauge(material);
       gauge.group.position.set(gaugeX, y, z);
       gauge.group.rotation.x = ROOF_ANGLE;
+      if (spacing > 0) gauge.group.scale.x = Math.min(1, (spacing * 0.9) / GAUGE_WIDTH);
       roof.add(gauge.group);
       this.gauges.push(gauge);
     }

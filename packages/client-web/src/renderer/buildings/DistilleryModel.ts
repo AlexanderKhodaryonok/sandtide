@@ -7,7 +7,6 @@ import {
   COPPER_DARK,
   EMBER,
   IRON,
-  PlankStack,
   SMOKE,
   STONE,
   STONE_DARK,
@@ -18,6 +17,7 @@ import {
   part,
   standardMaterial
 } from "./BuildingParts";
+import { CanePile } from "./ResourceProps";
 
 const INPUT_MAX = getBuildingDef(BuildingType.Distillery).inputBufferMax;
 const OUTPUT_MAX = getBuildingDef(BuildingType.Distillery).outputBufferMax;
@@ -66,12 +66,12 @@ const SMOKE_GEO = new THREE.SphereGeometry(0.075, 10, 8);
 /**
  * The distillery: a glowing stone furnace carrying a copper pot still whose swan
  * neck arcs into a purple condenser tub, with a chimney puffing when a batch runs.
- * Crates of planks out front show the input buffer; rum barrels at the right show
- * the output buffer.
+ * Bundles of sugar cane out front show the input buffer; rum barrels at the right
+ * show the output buffer.
  */
 class DistilleryModel implements BuildingModel {
   public readonly root = new THREE.Group();
-  private readonly planks = new PlankStack(INPUT_MAX);
+  private readonly cane = new CanePile(INPUT_MAX);
   private readonly barrels: THREE.Group[] = [];
   private readonly puffs: THREE.Mesh[] = [];
 
@@ -95,9 +95,9 @@ class DistilleryModel implements BuildingModel {
     part(this.root, TUB_HOOP_GEO, PURPLE_DARK, CONDENSER_X, 0.9, STILL_Z, Math.PI / 2);
     part(this.root, SPOUT_GEO, COPPER_DARK, CONDENSER_X, 0.7, -0.07, Math.PI / 2);
 
-    // Input buffer: planks at the front right.
-    this.planks.root.position.set(0.58, BASE_HEIGHT, 0.6);
-    this.root.add(this.planks.root);
+    // Input buffer: sugar cane bundles at the front right.
+    this.cane.root.position.set(0.58, BASE_HEIGHT, 0.6);
+    this.root.add(this.cane.root);
 
     // Output buffer: six rum barrels in two columns at the right, revealed back to front.
     for (let i = 0; i < OUTPUT_MAX; i++) {
@@ -112,7 +112,7 @@ class DistilleryModel implements BuildingModel {
 
     enableShadows(this.root);
     // Stock indicators appear and disappear as buffers change; keep them out of shadows.
-    disableShadows(this.planks.root);
+    disableShadows(this.cane.root);
     for (const barrel of this.barrels) disableShadows(barrel);
 
     // Smoke puffs are hidden until a batch is running; they never cast shadows.
@@ -128,7 +128,7 @@ class DistilleryModel implements BuildingModel {
 
   public sync(building: Building): void {
     const inputs = Math.round(building.getInputFill() * INPUT_MAX);
-    this.planks.setCount(inputs);
+    this.cane.setCount(inputs);
     const outputs = Math.round(building.getOutputFill() * OUTPUT_MAX);
     for (let i = 0; i < this.barrels.length; i++) {
       this.barrels[i].visible = i < outputs;

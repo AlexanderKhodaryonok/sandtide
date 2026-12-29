@@ -143,6 +143,8 @@ function cameraBuildingHeight(type: BuildingType): number {
       return 4.4;
     case BuildingType.FalconetTurret:
       return 4.0;
+    case BuildingType.Smeltery:
+      return 3.1;
     default:
       return 2.6;
   }

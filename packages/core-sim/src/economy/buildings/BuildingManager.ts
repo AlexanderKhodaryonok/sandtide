@@ -12,13 +12,17 @@ import {
 import { BuildRejectReason, BuildingRotation, BuildingType, getBuildingDef } from "./BuildingDef";
 import { BuildingWorld } from "./BuildingWorld";
 import { terrainOfBlock } from "./Terrain";
+import { CaneFarm } from "./CaneFarm";
+import { CoalMine } from "./CoalMine";
 import { Distillery } from "./Distillery";
 import { FalconetTurret } from "./FalconetTurret";
 import { FishermanHut } from "./FishermanHut";
 import { ForesterHut } from "./ForesterHut";
 import { checkPlacementRules } from "./PlacementRules";
+import { PowderMill } from "./PowderMill";
 import { Quarry } from "./Quarry";
 import { Sawmill } from "./Sawmill";
+import { Smeltery } from "./Smeltery";
 import { TownHall } from "./TownHall";
 import { Warehouse } from "./Warehouse";
 import { WoodcutterHut } from "./WoodcutterHut";
@@ -223,10 +227,18 @@ export class BuildingManager {
         return new Sawmill(id, x, y, z, rotation);
       case BuildingType.FishermanHut:
         return new FishermanHut(id, x, y, z, rotation);
+      case BuildingType.CaneFarm:
+        return new CaneFarm(id, x, y, z, rotation);
       case BuildingType.Quarry:
         return new Quarry(id, x, y, z, this.world, rotation);
       case BuildingType.Distillery:
         return new Distillery(id, x, y, z, rotation);
+      case BuildingType.CoalMine:
+        return new CoalMine(id, x, y, z, rotation);
+      case BuildingType.Smeltery:
+        return new Smeltery(id, x, y, z, rotation);
+      case BuildingType.PowderMill:
+        return new PowderMill(id, x, y, z, rotation);
       case BuildingType.FalconetTurret:
         return new FalconetTurret(id, x, y, z, rotation);
       case BuildingType.TownHall:

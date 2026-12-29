@@ -13,7 +13,11 @@ export enum BuildingType {
   TownHall = 5,
   ForesterHut = 6,
   WoodcutterHut = 7,
-  FishermanHut = 8
+  FishermanHut = 8,
+  CaneFarm = 9,
+  CoalMine = 10,
+  Smeltery = 11,
+  PowderMill = 12
 }
 
 /** Why a building cannot be put where the player asked for it. None when it can. */

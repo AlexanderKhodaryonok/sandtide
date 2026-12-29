@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+import {
+  BlockType, Building, BuildingManager, BuildingType, DeliveryEvent, FalconetTurret,
+  LogisticsManager, PowderMill, PropType, ResourceType, RoadGraph, RoadPlanner, Smeltery, VoxelGrid,
+  Warehouse, Workshop, applyRoadPlan
+} from "../src";
+
+function attach(roads: RoadGraph, building: Building): void {
+  roads.attachBuilding(building.id, building.getDoorPoint(), building.getLanternPoint());
+}
+
+function connect(roads: RoadGraph, grid: VoxelGrid, from: Building, to: Building): void {
+  const a = roads.getAccess(from.id)!;
+  const b = roads.getAccess(to.id)!;
+  const plan = new RoadPlanner().plan(grid, roads, a.lantern, b.lantern);
+  expect(plan.isValid).toBe(true);
+  applyRoadPlan(roads, plan);
+}
+
+describe("heavy industry chain", () => {
+  it("carries Coal and Granite through Smeltery and PowderMill into Falconet ammo", () => {
+    const grid = new VoxelGrid();
+    for (let z = 0; z < 24; z++) {
+      for (let x = 0; x < 30; x++) grid.setBlock(x, 0, z, BlockType.GrassSoil);
+    }
+    for (let z = 1; z <= 12; z++) {
+      for (let x = 14; x <= 25; x++) grid.setBlock(x, 0, z, BlockType.SlopeRock);
+    }
+    expect(grid.setProp(17, 1, 9, PropType.GraniteDeposit, 85)).toBe(true);
+
+    const buildings = new BuildingManager(grid);
+    const warehouse = buildings.place(BuildingType.Warehouse, 2, 1, 2) as Warehouse;
+    expect(warehouse).not.toBeNull();
+    expect(warehouse.receiveGoods(ResourceType.Planks, 30)).toBe(true);
+    expect(warehouse.receiveGoods(ResourceType.Granite, 8)).toBe(true);
+    expect(warehouse.receiveGoods(ResourceType.Iron, 1)).toBe(true);
+
+    const coalMine = buildings.place(BuildingType.CoalMine, 20, 1, 2) as Workshop;
+    const quarry = buildings.place(BuildingType.Quarry, 20, 1, 8) as Workshop;
+    const smeltery = buildings.place(BuildingType.Smeltery, 8, 1, 14) as Smeltery;
+    const powderMill = buildings.place(BuildingType.PowderMill, 14, 1, 18) as PowderMill;
+    const falconet = buildings.place(BuildingType.FalconetTurret, 4, 1, 18) as FalconetTurret;
+    expect([coalMine, quarry, smeltery, powderMill, falconet].every((b) => b !== null)).toBe(true);
+    warehouse.takeGoods(ResourceType.Cannonballs, warehouse.getGoodsCount(ResourceType.Cannonballs));
+
+    const roads = new RoadGraph();
+    for (const building of [warehouse, coalMine, quarry, smeltery, powderMill, falconet]) {
+      attach(roads, building);
+    }
+    connect(roads, grid, warehouse, quarry);
+    connect(roads, grid, quarry, coalMine);
+    connect(roads, grid, quarry, smeltery);
+    connect(roads, grid, smeltery, powderMill);
+    connect(roads, grid, powderMill, falconet);
+
+    const logistics = new LogisticsManager(buildings, roads);
+    expect(coalMine.receiveGoods(ResourceType.CrabMeat, 1)).toBe(true);
+    expect(quarry.receiveGoods(ResourceType.CrabMeat, 1)).toBe(true);
+
+    const events: DeliveryEvent[] = [];
+    let produced = false;
+    for (let tick = 0; tick < 4000 && !produced; tick++) {
+      buildings.step();
+      events.push(...logistics.step(100));
+      const iron = smeltery.getGoodsCount(ResourceType.Iron) + buildings.getStock(ResourceType.Iron);
+      const balls = powderMill.getGoodsCount(ResourceType.Cannonballs) +
+        buildings.getStock(ResourceType.Cannonballs) + falconet.getAmmoCount();
+      produced = iron > 0 && balls > 0 && falconet.getAmmoCount() > 0;
+    }
+
+    expect(produced).toBe(true);
+    expect(events).toContainEqual(expect.objectContaining({
+      building: falconet.id, resource: ResourceType.Cannonballs
+    }));
+    expect(events.some((e) => e.building === smeltery.id && e.resource === ResourceType.Coal)).toBe(true);
+    expect(events.some((e) => e.building === smeltery.id && e.resource === ResourceType.Granite)).toBe(true);
+  });
+});

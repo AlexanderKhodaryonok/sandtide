@@ -13,11 +13,14 @@ export enum ResourceType {
   Granite = 4,
   Fish = 5,
   Bread = 6,
-  CrabMeat = 7
+  CrabMeat = 7,
+  SugarCane = 8,
+  Coal = 9,
+  Iron = 10
 }
 
 /** Slots in every per-resource array: one for each member of ResourceType. */
-export const RESOURCE_COUNT: number = 8;
+export const RESOURCE_COUNT: number = 11;
 
 export enum ResourceCategory {
   None = 0,
@@ -31,13 +34,17 @@ type ResourceName = keyof ResourceTableJson;
 type CategoryName = keyof CategoryTableJson;
 
 const RESOURCE_NAMES: readonly ResourceName[] = [
-  "Planks", "Logs", "Rum", "Cannonballs", "Granite", "Fish", "Bread", "CrabMeat"
+  "Planks", "Logs", "SugarCane", "Rum", "Coal", "Iron", "Cannonballs",
+  "Granite", "Fish", "Bread", "CrabMeat"
 ];
 
 const RESOURCE_TYPE_BY_NAME: ReadonlyMap<string, ResourceType> = new Map<string, ResourceType>([
   ["Planks", ResourceType.Planks],
   ["Logs", ResourceType.Logs],
+  ["SugarCane", ResourceType.SugarCane],
   ["Rum", ResourceType.Rum],
+  ["Coal", ResourceType.Coal],
+  ["Iron", ResourceType.Iron],
   ["Cannonballs", ResourceType.Cannonballs],
   ["Granite", ResourceType.Granite],
   ["Fish", ResourceType.Fish],
@@ -152,7 +159,8 @@ for (const name of RESOURCE_NAMES) {
 /** Resource indices in enum order (used for enum-indexed stock arrays). */
 export const RESOURCE_TYPES: readonly ResourceType[] = [
   ResourceType.Planks, ResourceType.Logs, ResourceType.Rum, ResourceType.Cannonballs,
-  ResourceType.Granite, ResourceType.Fish, ResourceType.Bread, ResourceType.CrabMeat
+  ResourceType.Granite, ResourceType.Fish, ResourceType.Bread, ResourceType.CrabMeat,
+  ResourceType.SugarCane, ResourceType.Coal, ResourceType.Iron
 ];
 
 /** Resource indices in the order declared by economy.json (used by the HUD). */

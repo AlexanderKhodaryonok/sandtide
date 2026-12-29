@@ -5,11 +5,15 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { buildingYaw } from "../utils/buildingRotation";
 import { BuildingModel, isBuildingWorking } from "./buildings/BuildingModel";
+import { createCaneFarmModel } from "./buildings/CaneFarmModel";
+import { createCoalMineModel } from "./buildings/CoalMineModel";
 import { createDistilleryModel } from "./buildings/DistilleryModel";
 import { createFishermanHutModel } from "./buildings/FishermanHutModel";
 import { createForesterHutModel } from "./buildings/ForesterHutModel";
+import { createPowderMillModel } from "./buildings/PowderMillModel";
 import { createQuarryModel } from "./buildings/QuarryModel";
 import { createSawmillModel } from "./buildings/SawmillModel";
+import { createSmelteryModel } from "./buildings/SmelteryModel";
 import { createWarehouseModel } from "./buildings/WarehouseModel";
 import { createWoodcutterHutModel } from "./buildings/WoodcutterHutModel";
 
@@ -20,8 +24,12 @@ const MODEL_FACTORIES: Partial<Record<BuildingType, () => BuildingModel>> = {
   [BuildingType.WoodcutterHut]: createWoodcutterHutModel,
   [BuildingType.Sawmill]: createSawmillModel,
   [BuildingType.FishermanHut]: createFishermanHutModel,
+  [BuildingType.CaneFarm]: createCaneFarmModel,
   [BuildingType.Distillery]: createDistilleryModel,
-  [BuildingType.Quarry]: createQuarryModel
+  [BuildingType.Quarry]: createQuarryModel,
+  [BuildingType.CoalMine]: createCoalMineModel,
+  [BuildingType.Smeltery]: createSmelteryModel,
+  [BuildingType.PowderMill]: createPowderMillModel
 };
 
 /** Bounding-box heights of the buildings drawn by their own renderers, for their ghost only. */

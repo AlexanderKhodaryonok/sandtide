@@ -19,7 +19,8 @@ export class DeliveryRequest {
     if (from === null || to === null) return false;
     return (
       from.getGoodsCount(this.resource) >= this.amount &&
-      to.getReceiveRoom() >= this.amount
+      to.getReceiveRoom() >= this.amount &&
+      to.getReceiveRoomFor(this.resource) >= this.amount
     );
   }
 }

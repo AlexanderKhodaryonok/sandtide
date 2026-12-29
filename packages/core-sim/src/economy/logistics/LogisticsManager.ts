@@ -199,7 +199,10 @@ export class LogisticsManager {
 
   private request(from: Building, to: Building, resource: ResourceType, needed: number): void {
     const amount = this.tripAmount;
-    const targetRoom = to.getReceiveRoom() - this.countToward(to.id) * amount;
+    const totalRoom = to.getReceiveRoom() - this.countToward(to.id) * amount;
+    const resourceRoom =
+      to.getReceiveRoomFor(resource) - this.countTowardResource(to.id, resource) * amount;
+    const targetRoom = Math.min(totalRoom, resourceRoom);
     const sourceGoods = from.getGoodsCount(resource) - this.countFrom(from.id, resource) * amount;
     const available = Math.min(needed, targetRoom, sourceGoods);
     for (let left = available; left >= amount; left -= amount) {
@@ -213,6 +216,17 @@ export class LogisticsManager {
     }
     for (let i = 0; i < this.carriers.length; i++) {
       if (this.carriers[i].bringsTo(buildingId)) count++;
+    }
+    return count;
+  }
+  private countTowardResource(buildingId: number, resource: ResourceType): number {
+    let count = 0;
+    for (let i = 0; i < this.queue.length; i++) {
+      const request = this.queue[i];
+      if (request.to === buildingId && request.resource === resource) count++;
+    }
+    for (let i = 0; i < this.carriers.length; i++) {
+      if (this.carriers[i].bringsResourceTo(buildingId, resource)) count++;
     }
     return count;
   }

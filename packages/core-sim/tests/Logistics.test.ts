@@ -26,7 +26,7 @@ function flatWorld(): {
 } {
   const grid = new VoxelGrid();
   for (let z = 0; z < 12; z++) {
-    for (let x = 0; x < 16; x++) expect(grid.setBlock(x, 0, z, BlockType.WetSand)).toBe(true);
+    for (let x = 0; x < 16; x++) expect(grid.setBlock(x, 0, z, BlockType.GrassSoil)).toBe(true);
   }
   const buildings = new BuildingManager(grid);
   const warehouse = buildings.place(BuildingType.Warehouse, 4, 1, 4) as Warehouse;
@@ -60,7 +60,7 @@ describe("production and logistics", () => {
     expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(8);
 
     const distillery = new Distillery(2, 0, 1, 0);
-    expect(distillery.receiveGoods(ResourceType.Planks, 1)).toBe(true);
+    expect(distillery.receiveGoods(ResourceType.SugarCane, 2)).toBe(true);
     for (let i = 0; i < 50; i++) distillery.step();
     expect(distillery.getGoodsCount(ResourceType.Rum)).toBe(1);
   });
@@ -93,22 +93,20 @@ describe("production and logistics", () => {
 
   it("carries producer output straight to a consumer that has room", () => {
     const { grid, buildings, roads, logistics, warehouse } = flatWorld();
-    const sawmill = buildings.place(BuildingType.Sawmill, 7, 1, 4) as Workshop;
+    const caneFarm = buildings.place(BuildingType.CaneFarm, 7, 1, 4) as Workshop;
     const distillery = buildings.place(BuildingType.Distillery, 10, 1, 4) as Workshop;
-    expect([sawmill, distillery].every((building) => building !== null)).toBe(true);
-    attach(roads, sawmill);
+    expect([caneFarm, distillery].every((building) => building !== null)).toBe(true);
+    attach(roads, caneFarm);
     attach(roads, distillery);
-    connect(roads, grid, warehouse, sawmill);
-    connect(roads, grid, sawmill, distillery);
-    expect(warehouse.takeGoods(ResourceType.Planks, warehouse.getGoodsCount(ResourceType.Planks))).toBe(true);
-    expect(sawmill.receiveGoods(ResourceType.Logs, 1)).toBe(true);
+    connect(roads, grid, warehouse, caneFarm);
+    connect(roads, grid, caneFarm, distillery);
 
     const events = runUntil(
-      buildings, logistics, () => distillery.getReceiveRoom() < 6, 300
+      buildings, logistics, () => distillery.getReceiveRoom() < 6, 400
     );
     expect(events).toContainEqual(expect.objectContaining({
       type: "RESOURCE_DELIVERED", building: distillery.id,
-      resource: ResourceType.Planks, amount: 1
+      resource: ResourceType.SugarCane, amount: 1
     }));
   });
 

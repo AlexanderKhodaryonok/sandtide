@@ -69,6 +69,10 @@ export class Carrier {
     return this.job !== null && this.job.to === buildingId;
   }
 
+  public bringsResourceTo(buildingId: number, resource: ResourceType): boolean {
+    return this.job !== null && this.job.to === buildingId && this.job.resource === resource;
+  }
+
   public reservesFrom(buildingId: number, resource: ResourceType): boolean {
     return (
       this.job !== null && this.job.from === buildingId && this.job.resource === resource &&

@@ -46,6 +46,45 @@ export const SMOKE = new THREE.MeshBasicMaterial({
   opacity: 0.45,
   depthWrite: false
 });
+export const CHARCOAL = standardMaterial(0x232528, 0.94, 0.04);
+export const CHARCOAL_LIGHT = standardMaterial(0x3f3f46, 0.88, 0.05);
+export const LEATHER = standardMaterial(0x7c4a2d, 0.9, 0.02);
+export const SUGAR_GREEN = standardMaterial(0x4d7c0f, 0.82);
+export const SUGAR_LIGHT = standardMaterial(0x84cc16, 0.76);
+export const SMOKE_DARK = new THREE.MeshBasicMaterial({
+  color: 0x1f2937,
+  transparent: true,
+  opacity: 0.55,
+  depthWrite: false
+});
+export const FUSE_RED = new THREE.MeshStandardMaterial({
+  color: 0xef4444,
+  emissive: 0xdc2626,
+  emissiveIntensity: 0.85,
+  roughness: 0.55
+});
+
+/** A crooked plank foundation under a building: uneven boards with gaps and slight tilts. */
+export function addCrookedDeck(
+  parent: THREE.Object3D,
+  boards: number,
+  material: THREE.Material = WOOD,
+  accent: THREE.Material = WOOD_PALE,
+  width = 1.88,
+  depth = 1.88
+): void {
+  const boardGeo = new THREE.BoxGeometry(1, 0.09, 1);
+  for (let i = 0; i < boards; i++) {
+    const boardDepth = (depth / boards) * 0.86;
+    const board = part(
+      parent, boardGeo, i % 2 === 0 ? material : accent,
+      ((i % 3) - 1) * 0.035, 0.045 + (i % 2) * 0.012,
+      -depth * 0.5 + (i + 0.5) * (depth / boards),
+      0.025 * ((i % 3) - 1), 0.03 * ((i % 2) * 2 - 1), 0.045 * ((i % 2) * 2 - 1)
+    );
+    board.scale.set(width * (0.94 + (i % 3) * 0.025), 1, boardDepth);
+  }
+}
 
 /** Adds a mesh at a local position and rotation, like the other building renderers do. */
 export function part(
@@ -172,29 +211,25 @@ export class BallPile {
   public readonly root = new THREE.Group();
   private readonly pieces: THREE.Mesh[] = [];
 
-  public constructor() {
+  public constructor(maxCount = 10) {
     const tray = new THREE.Mesh(TRAY_GEO, WOOD_DARK);
     tray.position.y = 0.025;
     this.root.add(tray);
     const d = PILE_SPACING * 0.5;
     const baseY = 0.05 + BALL_RADIUS;
     const corners: [number, number][] = [[-d, -d], [d, -d], [-d, d], [d, d]];
-    for (const stackX of [-0.19, 0.19]) {
-      for (const [dx, dz] of corners) {
-        const ball = new THREE.Mesh(BALL_GEO, BALL);
-        ball.position.set(stackX + dx, baseY, dz);
-        ball.visible = false;
-        this.root.add(ball);
-        this.pieces.push(ball);
-      }
-    }
-    for (const stackX of [-0.19, 0.19]) {
+    const addBall = (x: number, y: number, z: number): void => {
+      if (this.pieces.length >= maxCount) return;
       const ball = new THREE.Mesh(BALL_GEO, BALL);
-      ball.position.set(stackX, baseY + PILE_TOP_RISE, 0);
+      ball.position.set(x, y, z);
       ball.visible = false;
       this.root.add(ball);
       this.pieces.push(ball);
+    };
+    for (const stackX of [-0.19, 0.19]) {
+      for (const [dx, dz] of corners) addBall(stackX + dx, baseY, dz);
     }
+    for (const stackX of [-0.19, 0.19]) addBall(stackX, baseY + PILE_TOP_RISE, 0);
   }
 
   public setCount(count: number): void {

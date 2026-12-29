@@ -6,7 +6,10 @@ const DEFAULT_COLOR = 0xffffff;
 export const RESOURCE_COLORS: ReadonlyMap<ResourceType, number> = new Map<ResourceType, number>([
   [ResourceType.Planks, 0xfde68a],
   [ResourceType.Logs, 0xb45309],
+  [ResourceType.SugarCane, 0x65a30d],
   [ResourceType.Rum, 0xfb923c],
+  [ResourceType.Coal, 0x71717a],
+  [ResourceType.Iron, 0xdbe4ee],
   [ResourceType.Cannonballs, 0xe2e8f0],
   [ResourceType.Granite, 0x94a3b8],
   [ResourceType.Fish, 0x38bdf8],

@@ -39,6 +39,18 @@ export class Workshop extends Building {
     return this.def.inputBufferMax - this.getTotal(this.input);
   }
 
+  public getReceiveRoomFor(resource: ResourceType): number {
+    if (this.def.inputs[resource] <= 0) return this.getReceiveRoom();
+    let reserved = 0;
+    for (let r = 0; r < RESOURCE_COUNT; r++) {
+      const need = this.def.inputs[r];
+      if (r === resource || need <= 0) continue;
+      const missing = need - this.input[r];
+      if (missing > 0) reserved += missing;
+    }
+    return Math.max(0, this.getReceiveRoom() - reserved);
+  }
+
   public takeGoods(resource: ResourceType, amount: number): boolean {
     if (this.def.outputs[resource] <= 0) return false;
     if (this.output[resource] < amount) return false;
@@ -48,7 +60,7 @@ export class Workshop extends Building {
 
   public receiveGoods(resource: ResourceType, amount: number): boolean {
     if (!this.def.acceptsInput(resource)) return false;
-    if (this.getReceiveRoom() < amount) return false;
+    if (this.getReceiveRoomFor(resource) < amount) return false;
     this.input[resource] += amount;
     return true;
   }

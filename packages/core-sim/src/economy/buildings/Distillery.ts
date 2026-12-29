@@ -1,7 +1,7 @@
 import { BuildingRotation, BuildingType } from "./BuildingDef";
 import { Workshop } from "./Workshop";
 
-/** Burns planks into rum, the fuel the quarry runs on. */
+/** Ferments sugar cane into rum, the fuel mines run on. */
 export class Distillery extends Workshop {
   constructor(
     id: number, x: number, y: number, z: number,
