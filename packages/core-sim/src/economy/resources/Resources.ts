@@ -59,6 +59,7 @@ const CATEGORY_TYPE_BY_NAME: ReadonlyMap<string, ResourceCategory> = new Map<str
 ]);
 
 const MAX_AMOUNT = 255;
+const MAX_STOCK_AMOUNT = 65535;
 
 /** Resource index by its JSON key, or null for an unknown name. */
 export function resourceTypeByName(name: string): ResourceType | null {
@@ -178,8 +179,9 @@ export function getAllResourceDefs(): readonly ResourceDef[] {
   return RESOURCE_ORDER.map((type) => getResourceDef(type));
 }
 
-/** Copies a JSON object keyed by resource name into an array indexed by ResourceType. */
-export function copyAmounts(target: Uint8Array, source: AmountsJson): void {
+function copyAmountsLimited(
+  target: Uint8Array | Uint16Array, source: AmountsJson, maxAmount: number
+): void {
   for (const key of Object.keys(source)) {
     if (resourceTypeByName(key) === null) {
       throw new Error(`Unknown resource "${key}" in shared-data/economy.json`);
@@ -188,13 +190,18 @@ export function copyAmounts(target: Uint8Array, source: AmountsJson): void {
   for (const name of RESOURCE_NAMES) {
     const amount = source[name];
     if (amount === undefined) continue;
-    if (!Number.isInteger(amount) || amount < 0 || amount > MAX_AMOUNT) {
+    if (!Number.isInteger(amount) || amount < 0 || amount > maxAmount) {
       throw new Error(`Bad amount for "${name}" in shared-data/economy.json: ${amount}`);
     }
     const type = RESOURCE_TYPE_BY_NAME.get(name);
     if (type === undefined) throw new Error(`Unknown resource "${name}"`);
     target[type] = amount;
   }
+}
+
+/** Copies a JSON object keyed by resource name into an array indexed by ResourceType. */
+export function copyAmounts(target: Uint8Array, source: AmountsJson): void {
+  copyAmountsLimited(target, source, MAX_AMOUNT);
 }
 
 /** Copies a JSON object keyed by category name into a category-indexed array. */
@@ -217,8 +224,10 @@ export function copyCategoryAmounts(target: Uint8Array, source: CategoryAmountsJ
 }
 
 /** What the warehouse holds at the start of a game, per resource. */
-export function createStartStock(): Uint8Array {
-  const stock = new Uint8Array(RESOURCE_COUNT);
-  copyAmounts(stock, economyConfig.startStock);
+export function createStartStock(devStock = false): Uint16Array {
+  const stock = new Uint16Array(RESOURCE_COUNT);
+  copyAmountsLimited(
+    stock, devStock ? economyConfig.devStartStock : economyConfig.startStock, MAX_STOCK_AMOUNT
+  );
   return stock;
 }

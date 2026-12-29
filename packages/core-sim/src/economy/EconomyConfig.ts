@@ -152,6 +152,8 @@ export interface EconomyJson {
   readonly categories: CategoryTableJson;
   readonly resources: ResourceTableJson;
   readonly startStock: AmountsJson;
+  /** Starting stock used only when the client runs in development mode. */
+  readonly devStartStock: AmountsJson;
   readonly logistics: LogisticsJson;
   readonly recruitment: RecruitmentJson;
   readonly buildings: BuildingsJson;

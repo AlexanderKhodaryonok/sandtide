@@ -28,6 +28,19 @@
     "Bread": 4,
     "CrabMeat": 2
   },
+  "devStartStock": {
+    "Planks": 10000,
+    "Logs": 10000,
+    "SugarCane": 10000,
+    "Rum": 10000,
+    "Coal": 10000,
+    "Iron": 10000,
+    "Cannonballs": 10000,
+    "Granite": 10000,
+    "Fish": 10000,
+    "Bread": 10000,
+    "CrabMeat": 10000
+  },
   "logistics": {
     "carrier": {
       "walkSpeedCellsPerSec": 2.5,

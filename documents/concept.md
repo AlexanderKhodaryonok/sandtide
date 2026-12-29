@@ -4,6 +4,8 @@
 
 ---
 
+> **Пометка о текущей реализации вертикального среза:** этот документ описывает долгосрочное видение. В реализованном прототипе формула пороха и металла отличается от GDD: `PowderMill` производит `Cannonballs` из `Granite + Coal`, а `Smeltery` выплавляет `Iron` из `Granite + Coal` (без селитры и рудных жил). Актуальные ресурсы и рецепты — в `packages/shared-data/economy.json` и `documents/BALANCE.md`.
+
 **MASTER GDD (v5.0): Проект «Sand & Rum» / «Tidebound Corsairs» (рабочее название)**
 
 **1. Паспорт проекта (High Concept)**

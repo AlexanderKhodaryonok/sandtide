@@ -206,7 +206,7 @@ export function App() {
 
   useEffect(() => {
     if (!mountRef.current) return;
-    const sim = new SimulationEngine(42);
+    const sim = new SimulationEngine(42, import.meta.env.DEV);
     simRef.current = sim;
     const scene = new VoxelScene(
       mountRef.current,

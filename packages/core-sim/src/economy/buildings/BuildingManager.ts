@@ -9,7 +9,9 @@ import { Building } from "./Building";
 import {
   CellOccupancy, SpawnCell, findCarrierSpawnCell, getAccessCells, isAccessClear
 } from "./BuildingAccess";
-import { BuildRejectReason, BuildingRotation, BuildingType, getBuildingDef } from "./BuildingDef";
+import {
+  BuildRejectReason, BuildingRotation, BuildingType, getBuildingDef
+} from "./BuildingDef";
 import { BuildingWorld } from "./BuildingWorld";
 import { terrainOfBlock } from "./Terrain";
 import { CaneFarm } from "./CaneFarm";
@@ -36,14 +38,26 @@ export class BuildingManager {
   private nextId = 0;
   private readonly growth: PropGrowthSystem;
   private readonly world: BuildingWorld;
+  private readonly devStock: boolean;
+  private readonly devWarehouseCapacity: number;
 
   constructor(
     private readonly grid: VoxelGrid,
     rng: SeededRandom = new SeededRandom(1),
-    roads: RoadGraph = new RoadGraph()
+    roads: RoadGraph = new RoadGraph(),
+    devStock = false
   ) {
     this.growth = new PropGrowthSystem(grid);
     this.world = { grid, rng, roads, buildings: this, growth: this.growth };
+    this.devStock = devStock;
+    let devCapacity = -1;
+    if (devStock) {
+      const stock = createStartStock(true);
+      let total = 0;
+      for (let r = 0; r < stock.length; r++) total += stock[r];
+      devCapacity = total + getBuildingDef(BuildingType.Warehouse).outputBufferMax;
+    }
+    this.devWarehouseCapacity = devCapacity;
   }
 
   /** The warehouse every delivery starts or ends at, or null until the player builds one. */
@@ -160,7 +174,7 @@ export class BuildingManager {
     this.register(building);
     if (building instanceof Warehouse) {
       this.hubBuilding = building;
-      const stock = createStartStock();
+      const stock = createStartStock(this.devStock);
       for (let r = 0; r < stock.length; r++) {
         building.receiveGoods(r as ResourceType, stock[r]);
       }
@@ -218,7 +232,7 @@ export class BuildingManager {
   ): Building {
     switch (type) {
       case BuildingType.Warehouse:
-        return new Warehouse(id, x, y, z, rotation);
+        return new Warehouse(id, x, y, z, rotation, this.devWarehouseCapacity);
       case BuildingType.ForesterHut:
         return new ForesterHut(id, x, y, z, this.world, rotation);
       case BuildingType.WoodcutterHut:

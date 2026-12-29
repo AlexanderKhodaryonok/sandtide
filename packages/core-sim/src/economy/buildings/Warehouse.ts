@@ -7,13 +7,16 @@ import { BuildingRotation, BuildingType } from "./BuildingDef";
  * here, everything the island consumes is carried out, and buildings are paid for from it.
  */
 export class Warehouse extends Building {
-  private readonly storage: Uint8Array = new Uint8Array(RESOURCE_COUNT);
+  private readonly storage: Uint16Array = new Uint16Array(RESOURCE_COUNT);
+  private readonly storageCapacity: number;
 
   constructor(
     id: number, x: number, y: number, z: number,
-    rotation: BuildingRotation = BuildingRotation.None
+    rotation: BuildingRotation = BuildingRotation.None,
+    storageCapacity = -1
   ) {
     super(id, BuildingType.Warehouse, x, y, z, rotation);
+    this.storageCapacity = storageCapacity >= 0 ? storageCapacity : this.def.outputBufferMax;
   }
 
   public getGoodsCount(resource: ResourceType): number {
@@ -23,7 +26,7 @@ export class Warehouse extends Building {
   public getReceiveRoom(): number {
     let total = 0;
     for (let r = 0; r < RESOURCE_COUNT; r++) total += this.storage[r];
-    return this.def.outputBufferMax - total;
+    return this.storageCapacity - total;
   }
 
   public takeGoods(resource: ResourceType, amount: number): boolean {

@@ -96,7 +96,7 @@ export class SimulationEngine {
   private combatTickCount = 0;
   private combatAccumulatorMs = 0;
 
-  constructor(seed = 1337) {
+  constructor(seed = 1337, devStock = false) {
     this.rng = new SeededRandom(seed);
     this.grid = new VoxelGrid();
     this.water = new WaterSystem(this.grid);
@@ -105,7 +105,7 @@ export class SimulationEngine {
     const siege = SIEGE_CONFIG;
     this.roads = new RoadGraph();
     this.roadPlanner = new RoadPlanner();
-    this.buildings = new BuildingManager(this.grid, this.rng, this.roads);
+    this.buildings = new BuildingManager(this.grid, this.rng, this.roads, devStock);
     this.logistics = new LogisticsManager(this.buildings, this.roads);
     this.squadManager = new SquadManager(this.grid, this.pathfinder, this.buildings);
     this.testUnit = new TestUnit(this.grid, this.pathfinder, unitsConfig.testUnitSpawn);
