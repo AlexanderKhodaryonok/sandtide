@@ -137,8 +137,8 @@ export class BuildingRenderer {
     return structureChanged;
   }
 
-  /** Drives a forester hut's door so it opens before the worker exits and closes behind him. */
-  public setForesterDoorOpen(buildingId: number, open: boolean): void {
+  /** Drives a worker hut's door so it opens before the worker exits and closes behind him. */
+  public setDoorOpen(buildingId: number, open: boolean): void {
     const view = this.models.get(buildingId);
     if (view !== undefined && isDoorAnimatedModel(view.model)) {
       view.model.setDoorOpen(open);

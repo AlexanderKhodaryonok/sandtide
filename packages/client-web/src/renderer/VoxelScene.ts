@@ -39,6 +39,7 @@ import { GpuFrameTimer } from "./GpuFrameTimer";
 import { GridChangeTracker } from "./GridChangeTracker";
 import { MountainMesher } from "./MountainMesher";
 import type { PlantedTreeEvent } from "./propPlacement";
+import type { RemovedTreeEvent } from "./WoodcutterHutRenderer";
 import { PropRenderer } from "./PropRenderer";
 import { SandTerrainBuilder, WATER_SURFACE_Y } from "./SandTerrainBuilder";
 import { SquadAimPreview, SquadRenderer } from "./SquadRenderer";
@@ -1998,16 +1999,23 @@ export class VoxelScene {
       this.changedTerrainCells.push({ x, z });
     });
     const plantedTrees: PlantedTreeEvent[] = [];
+    const removedTrees: RemovedTreeEvent[] = [];
     this.changeTracker.syncProps(
       (x, z) => {
         markChunkForCell(this.dirtyProps, x, z, grid.width, grid.depth, 1);
       },
       (x, y, z, type) => {
         plantedTrees.push({ x, y, z, type });
+      },
+      (x, y, z, type, growth) => {
+        removedTrees.push({ x, y, z, type, growth });
       }
     );
     if (plantedTrees.length > 0) {
       this.propRenderer.queueForesterTrees(plantedTrees, this.sim.buildings.getAll());
+    }
+    if (removedTrees.length > 0) {
+      this.propRenderer.queueWoodcutterTrees(removedTrees, this.sim.buildings.getAll());
     }
     if (!this.initialized) {
       this.initialized = true;
@@ -2086,7 +2094,7 @@ export class VoxelScene {
     const revealedTrees = this.propRenderer.syncWorkers(
       this.sim.buildings.getAll(), timeTicks, this.sim.tickProgress,
       (x, z) => this.getSurfaceHeightAt(x, z),
-      (buildingId, open) => this.buildingRenderer.setForesterDoorOpen(buildingId, open)
+      (buildingId, open) => this.buildingRenderer.setDoorOpen(buildingId, open)
     );
     for (let i = 0; i < revealedTrees.length; i++) {
       const cell = revealedTrees[i];

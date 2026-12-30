@@ -1,6 +1,10 @@
 import { ForesterHut } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { buildingYaw } from "../utils/buildingRotation";
+import {
+  BuiltPath, PathNode, PathSample, clamp01, groundAt, localToWorldX, localToWorldZ,
+  makeWorkerMesh, samplePath, worldToLocalX, worldToLocalZ
+} from "../utils/workerMotion";
 import { BARK } from "./buildings/BuildingParts";
 import {
   FORESTER_HUT_DECK_TOP, FORESTER_HUT_DOOR
@@ -48,26 +52,6 @@ const DECK_ROUTE: readonly LocalNode[] = [
   { x: -0.08, z: 1.04, deck: false }
 ];
 
-interface PathNode {
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-  readonly dist: number;
-}
-
-interface BuiltPath {
-  readonly nodes: PathNode[];
-  readonly total: number;
-}
-
-interface PathSample {
-  x: number;
-  y: number;
-  z: number;
-  dirX: number;
-  dirZ: number;
-}
-
 interface PlantJob {
   readonly event: PlantedTreeEvent;
   readonly key: string;
@@ -102,45 +86,11 @@ interface ForesterView {
   initialized: boolean;
 }
 
-function mesh(geometry: THREE.BufferGeometry, material: THREE.Material): THREE.Mesh {
-  const result = new THREE.Mesh(geometry, material);
-  result.castShadow = false;
-  result.receiveShadow = false;
-  return result;
-}
-
-function clamp01(value: number): number {
-  return Math.min(1, Math.max(0, value));
-}
-
 function easeOutBack(t: number): number {
   const c1 = 1.70158;
   const c3 = c1 + 1;
   const p = t - 1;
   return 1 + c3 * p * p * p + c1 * p * p;
-}
-
-function localToWorldX(centerX: number, yaw: number, lx: number, lz: number): number {
-  return centerX + Math.cos(yaw) * lx + Math.sin(yaw) * lz;
-}
-
-function localToWorldZ(centerZ: number, yaw: number, lx: number, lz: number): number {
-  return centerZ - Math.sin(yaw) * lx + Math.cos(yaw) * lz;
-}
-
-function worldToLocalX(dx: number, dz: number, yaw: number): number {
-  return Math.cos(yaw) * dx - Math.sin(yaw) * dz;
-}
-
-function worldToLocalZ(dx: number, dz: number, yaw: number): number {
-  return Math.sin(yaw) * dx + Math.cos(yaw) * dz;
-}
-
-function groundAt(
-  heightAt: (wx: number, wz: number) => number, hut: ForesterHut, wx: number, wz: number
-): number {
-  const sampled = heightAt(wx, wz);
-  return Number.isFinite(sampled) ? sampled : hut.y - 0.5;
 }
 
 /**
@@ -156,6 +106,7 @@ function buildJobPath(
   let distance = 0;
   let previousX = 0;
   let previousZ = 0;
+  const fallbackY = hut.y - 0.5;
   const push = (x: number, y: number, z: number): void => {
     if (nodes.length > 0) distance += Math.hypot(x - previousX, z - previousZ);
     nodes.push({ x, y, z, dist: distance });
@@ -167,7 +118,7 @@ function buildJobPath(
     const node = DECK_ROUTE[i];
     const x = localToWorldX(centerX, yaw, node.x, node.z);
     const z = localToWorldZ(centerZ, yaw, node.x, node.z);
-    push(x, node.deck ? floorY + FORESTER_HUT_DECK_TOP : groundAt(heightAt, hut, x, z), z);
+    push(x, node.deck ? floorY + FORESTER_HUT_DECK_TOP : groundAt(heightAt, fallbackY, x, z), z);
   }
 
   const gateLocalX = DECK_ROUTE[DECK_ROUTE.length - 1].x;
@@ -216,7 +167,7 @@ function buildJobPath(
       const lz = a.lz + (b.lz - a.lz) * t;
       const wx = localToWorldX(centerX, yaw, lx, lz);
       const wz = localToWorldZ(centerZ, yaw, lx, lz);
-      push(wx, groundAt(heightAt, hut, wx, wz), wz);
+      push(wx, groundAt(heightAt, fallbackY, wx, wz), wz);
     }
   }
 
@@ -225,22 +176,6 @@ function buildJobPath(
     standX: localToWorldX(centerX, yaw, standLx, standLz),
     standZ: localToWorldZ(centerZ, yaw, standLx, standLz)
   };
-}
-
-function samplePath(path: BuiltPath, distance: number, out: PathSample, reverse: boolean): void {
-  const target = Math.min(path.total, Math.max(0, distance));
-  let index = 0;
-  while (index < path.nodes.length - 2 && path.nodes[index + 1].dist < target) index++;
-  const a = path.nodes[index];
-  const b = path.nodes[Math.min(index + 1, path.nodes.length - 1)];
-  const length = b.dist - a.dist || 1;
-  const t = clamp01((target - a.dist) / length);
-  out.x = a.x + (b.x - a.x) * t;
-  out.y = a.y + (b.y - a.y) * t;
-  out.z = a.z + (b.z - a.z) * t;
-  const direction = reverse ? -1 : 1;
-  out.dirX = ((b.x - a.x) / length) * direction;
-  out.dirZ = ((b.z - a.z) / length) * direction;
 }
 
 /**
@@ -362,30 +297,30 @@ export class ForesterHutRenderer {
     const torso = new THREE.Group();
     torso.position.y = L.hipY;
     worker.add(torso);
-    torso.add(mesh(this.geometry.torso, this.geometry.material));
-    const head = mesh(this.geometry.head, this.geometry.material);
+    torso.add(makeWorkerMesh(this.geometry.torso, this.geometry.material));
+    const head = makeWorkerMesh(this.geometry.head, this.geometry.material);
     head.position.set(0, L.headY, 0.005);
     torso.add(head);
 
-    const armLeft = mesh(this.geometry.arm, this.geometry.material);
+    const armLeft = makeWorkerMesh(this.geometry.arm, this.geometry.material);
     armLeft.position.set(L.armX, L.armY, 0);
     armLeft.rotation.z = 0.12;
     torso.add(armLeft);
-    const armRight = mesh(this.geometry.arm, this.geometry.material);
+    const armRight = makeWorkerMesh(this.geometry.arm, this.geometry.material);
     armRight.position.set(-L.armX, L.armY, 0);
     armRight.rotation.z = -0.3;
     torso.add(armRight);
 
-    const shovel = mesh(this.geometry.shovel, this.geometry.material);
+    const shovel = makeWorkerMesh(this.geometry.shovel, this.geometry.material);
     shovel.scale.setScalar(0.88);
     shovel.position.set(L.shovelX, L.shovelY, L.shovelZ);
     shovel.rotation.set(-0.08, 0, 0.26);
     torso.add(shovel);
 
-    const legLeft = mesh(this.geometry.pegLeg, this.geometry.material);
+    const legLeft = makeWorkerMesh(this.geometry.pegLeg, this.geometry.material);
     legLeft.position.set(L.legX, L.hipY, 0);
     worker.add(legLeft);
-    const legRight = mesh(this.geometry.leg, this.geometry.material);
+    const legRight = makeWorkerMesh(this.geometry.leg, this.geometry.material);
     legRight.position.set(-L.legX, L.hipY, 0);
     worker.add(legRight);
 
@@ -406,14 +341,14 @@ export class ForesterHutRenderer {
     const floorY = hut.y - 0.5;
     const targetX = event.x + propJitterX(event.x, event.z);
     const targetZ = event.z + propJitterZ(event.x, event.z);
-    const targetY = groundAt(heightAt, hut, targetX, targetZ);
+    const targetY = groundAt(heightAt, floorY, targetX, targetZ);
     const built = buildJobPath(
       hut, centerX, centerZ, yaw, floorY, targetX, targetZ, heightAt
     );
     const walkTicks = Math.min(
       MAX_WALK_TICKS, Math.max(MIN_WALK_TICKS, Math.round(built.path.total / WALK_CELLS_PER_TICK))
     );
-    const soil = mesh(this.soilGeometry, BARK);
+    const soil = makeWorkerMesh(this.soilGeometry, BARK);
     soil.position.set(targetX, targetY + 0.018, targetZ);
     soil.rotation.y = yaw + cellHash(event.x, event.z, 777) * Math.PI * 2;
     soil.visible = false;

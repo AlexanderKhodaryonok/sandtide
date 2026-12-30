@@ -2,6 +2,9 @@ import { PropType, VoxelGrid } from "@sandtide/core-sim";
 
 export type ChangedCellCallback = (x: number, z: number) => void;
 export type TreePlantedCallback = (x: number, y: number, z: number, type: PropType) => void;
+export type TreeRemovedCallback = (
+  x: number, y: number, z: number, type: PropType, growth: number
+) => void;
 
 /**
  * Detects the cells whose block or prop data changed since the previous
@@ -87,20 +90,33 @@ export class GridChangeTracker {
     return changed;
   }
 
-  public syncProps(onChange: ChangedCellCallback, onTreePlanted?: TreePlantedCallback): boolean {
+  public syncProps(
+    onChange: ChangedCellCallback,
+    onTreePlanted?: TreePlantedCallback,
+    onTreeRemoved?: TreeRemovedCallback
+  ): boolean {
     if (this.grid.propVersion === this.lastPropVersion) return false;
     this.lastPropVersion = this.grid.propVersion;
     let changed = this.diff(
       this.grid.propType, this.propSnapshot,
       this.propWords, this.propSnapshotWords, onChange,
       (idx, previous, next) => {
-        if (onTreePlanted === undefined || previous !== PropType.None) return;
-        if (next !== PropType.ForestTree && next !== PropType.PalmTree) return;
+        const previousTree = previous === PropType.ForestTree || previous === PropType.PalmTree;
+        const nextTree = next === PropType.ForestTree || next === PropType.PalmTree;
+        if (!previousTree && !nextTree) return;
         const rem = idx % this.plane;
         const z = (rem / this.width) | 0;
         const x = rem - z * this.width;
         const y = (idx / this.plane) | 0;
-        onTreePlanted(x, y, z, next as PropType);
+        if (
+          onTreePlanted !== undefined && previous === PropType.None && nextTree
+        ) {
+          onTreePlanted(x, y, z, next as PropType);
+        } else if (
+          onTreeRemoved !== undefined && previousTree && next === PropType.None
+        ) {
+          onTreeRemoved(x, y, z, previous as PropType, this.propGrowthSnapshot[idx]);
+        }
       }
     );
     if (this.diff(

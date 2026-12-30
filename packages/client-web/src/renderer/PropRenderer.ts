@@ -1,8 +1,11 @@
-import { Building, CaneFarm, ForesterHut, PropType, VoxelGrid, getPropMaxHp } from "@sandtide/core-sim";
+import {
+  Building, CaneFarm, ForesterHut, PropType, VoxelGrid, WoodcutterHut, getPropMaxHp
+} from "@sandtide/core-sim";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { CaneFarmRenderer } from "./CaneFarmRenderer";
 import { ForesterHutRenderer } from "./ForesterHutRenderer";
+import { RemovedTreeEvent, WoodcutterHutRenderer } from "./WoodcutterHutRenderer";
 import {
   CHUNK_SIZE,
   chunkColumns,
@@ -250,6 +253,7 @@ export class PropRenderer {
   private readonly caneCropBatch: PropBatch;
   private readonly farmRenderer: CaneFarmRenderer;
   private readonly foresterRenderer: ForesterHutRenderer;
+  private readonly woodcutterRenderer: WoodcutterHutRenderer;
   private chunks: (PropChunk | null)[] = [];
   private chunkCols = 0;
   private chunkRows = 0;
@@ -265,6 +269,7 @@ export class PropRenderer {
     this.scene.add(this.group);
     this.farmRenderer = new CaneFarmRenderer(scene);
     this.foresterRenderer = new ForesterHutRenderer(scene);
+    this.woodcutterRenderer = new WoodcutterHutRenderer(scene);
   }
 
   /** Registers freshly planted tree cells so the forester can walk to them before they are drawn. */
@@ -279,7 +284,19 @@ export class PropRenderer {
     this.foresterRenderer.queuePlantedTrees(events, foresters);
   }
 
-  /** Updates planters, harvest crates and foresters. Returns tree cells that became visible. */
+  /** Registers felled tree cells so the nearest woodcutter can walk to them and chop. */
+  public queueWoodcutterTrees(
+    events: readonly RemovedTreeEvent[], buildings: readonly Building[]
+  ): void {
+    const woodcutters: WoodcutterHut[] = [];
+    for (let i = 0; i < buildings.length; i++) {
+      const building = buildings[i];
+      if (building instanceof WoodcutterHut) woodcutters.push(building);
+    }
+    this.woodcutterRenderer.queueRemovedTrees(events, woodcutters);
+  }
+
+  /** Updates planters, harvest crates, foresters and woodcutters. Returns tree cells to refresh. */
   public syncWorkers(
     buildings: readonly Building[],
     timeTicks: number, tickProgress: number,
@@ -288,13 +305,21 @@ export class PropRenderer {
   ): PlantedTreeEvent[] {
     const farms: CaneFarm[] = [];
     const foresters: ForesterHut[] = [];
+    const woodcutters: WoodcutterHut[] = [];
     for (let i = 0; i < buildings.length; i++) {
       const building = buildings[i];
       if (building instanceof CaneFarm) farms.push(building);
       else if (building instanceof ForesterHut) foresters.push(building);
+      else if (building instanceof WoodcutterHut) woodcutters.push(building);
     }
     this.farmRenderer.sync(farms, timeTicks, tickProgress, heightAt);
-    return this.foresterRenderer.sync(foresters, timeTicks, heightAt, setDoorOpen);
+    const revealed = this.foresterRenderer.sync(foresters, timeTicks, heightAt, setDoorOpen);
+    const chopped = this.woodcutterRenderer.sync(woodcutters, timeTicks, heightAt, setDoorOpen);
+    for (let i = 0; i < chopped.length; i++) {
+      const cell = chopped[i];
+      revealed.push({ x: cell.x, y: cell.y, z: cell.z, type: cell.type });
+    }
+    return revealed;
   }
 
   public rebuildAll(
@@ -427,6 +452,19 @@ export class PropRenderer {
         }
       }
     }
+
+    // Trees already felled by the simulation stay visible until the woodcutter's final blow.
+    this.woodcutterRenderer.forEachHeldTree((tree) => {
+      if (tree.x < x0 || tree.x > x1 || tree.z < z0 || tree.z > z1) return;
+      const idx = grid.getIndex(tree.x, tree.y, tree.z);
+      if (grid.propType[idx] !== PropType.None) return;
+      const growth = Math.max(0, Math.min(100, tree.growth));
+      const growthScale = SAPLING_MIN_SCALE + GROWTH_SCALE_SPAN * (growth / 100);
+      const prop = prepare(tree.x, tree.y, tree.z, true, growthScale);
+      if (prop === null) return;
+      if (tree.type === PropType.PalmTree) palms.push(prop);
+      else if (tree.type === PropType.ForestTree) forests.push(prop);
+    });
 
     // Stone deposits are non-blocking markers: they stay out of the prop pick boxes.
     const total = palms.length + forests.length + boulders.length;
@@ -623,6 +661,7 @@ export class PropRenderer {
     this.caneCropMaterial.dispose();
     this.farmRenderer.dispose();
     this.foresterRenderer.dispose();
+    this.woodcutterRenderer.dispose();
     this.pickGeometry.dispose();
     this.pickMaterial.dispose();
   }
