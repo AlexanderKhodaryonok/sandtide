@@ -536,13 +536,20 @@ const BARREL_HOOP_MID_GEO = new THREE.TorusGeometry(0.148, 0.014, 6, 14);
 const BARREL_SEAL_GEO = new THREE.CylinderGeometry(0.046, 0.046, 0.016, 12);
 const BARREL_WOOD = flatMaterial(0x9a5b2a, 0.82);
 
-/** A wooden barrel standing on y = 0; seal adds the rum-orange bung on its lid. */
-export function makeBarrel(seal: boolean, body: THREE.Material = BARREL_WOOD): THREE.Group {
+/**
+ * A wooden barrel standing on y = 0; seal adds the rum-orange bung on its lid.
+ * Hoops default to IRON; pass GOLD or another material for decorated kegs.
+ */
+export function makeBarrel(
+  seal: boolean,
+  body: THREE.Material = BARREL_WOOD,
+  hoop: THREE.Material = IRON
+): THREE.Group {
   const group = new THREE.Group();
   part(group, BARREL_BODY_GEO, body, 0, 0, 0);
-  part(group, BARREL_HOOP_GEO, IRON, 0, 0.095, 0, Math.PI / 2);
-  part(group, BARREL_HOOP_MID_GEO, IRON, 0, 0.18, 0, Math.PI / 2);
-  part(group, BARREL_HOOP_GEO, IRON, 0, 0.265, 0, Math.PI / 2);
+  part(group, BARREL_HOOP_GEO, hoop, 0, 0.095, 0, Math.PI / 2);
+  part(group, BARREL_HOOP_MID_GEO, hoop, 0, 0.18, 0, Math.PI / 2);
+  part(group, BARREL_HOOP_GEO, hoop, 0, 0.265, 0, Math.PI / 2);
   if (seal) part(group, BARREL_SEAL_GEO, RUM, 0.03, 0.366, 0.025);
   return group;
 }
