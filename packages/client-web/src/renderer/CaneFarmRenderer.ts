@@ -1,18 +1,12 @@
-import { CaneFarm, CaneFarmerState, ResourceType } from "@sandtide/core-sim";
+import { CaneFarm, CaneFarmerState } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { buildingYaw } from "../utils/buildingRotation";
-import { makeCrate, standardMaterial } from "./buildings/BuildingParts";
-import { CanePile } from "./buildings/ResourceProps";
+import { WOOD, WOOD_DARK, addBeam, standardMaterial } from "./buildings/BuildingParts";
 import {
   CANE_FARMER_LAYOUT, CaneFarmerGeometrySet, createCaneFarmerGeometrySet
 } from "./units/CaneFarmerModel";
 
 const FARMER_SCALE = 0.84;
-const CRATE_SCALE = 0.8;
-const PILE_SCALE = 0.5;
-const PILE_Y = 0.26;
-const CRATE_SIDE_OFFSET = 0.42;
-const CRATE_FORWARD_OFFSET = 0.25;
 const WALK_PHASE_PER_TICK = 2.1;
 const WORK_PHASE_PER_TICK = 1.8;
 const IDLE_PHASE_PER_TICK = 0.5;
@@ -20,15 +14,54 @@ const FIELD_SEGMENTS = 40;
 const FIELD_LIFT = 0.045;
 const FIELD_BORDER_GAP = 0.02;
 const FIELD_BORDER_WIDTH = 0.14;
-const FIELD_FURROW_RADII: readonly [number, number][] = [[0.72, 0.82], [1.26, 1.36]];
-const FIELD_SOIL = standardMaterial(0x4a3222, 0.98, 0.0);
-const FIELD_FURROW = standardMaterial(0x382517, 0.98, 0.0);
-const FIELD_BORDER = standardMaterial(0x8b5a2b, 0.9, 0.02);
+const FIELD_FURROW_RADII: readonly [number, number][] = [[0.4, 0.5], [0.85, 0.95], [1.3, 1.4]];
+const FIELD_SOIL = standardMaterial(0x5a3a22, 0.98, 0.0);
+const FIELD_FURROW = standardMaterial(0x2f1d10, 0.98, 0.0);
+const FIELD_BORDER = standardMaterial(0xa86a36, 0.88, 0.02);
+const FIELD_CLIP_GAP = 0.045;
+const FENCE_POST_COUNT = 12;
+const FENCE_OFFSET = 0.2;
+const FENCE_POST_HEIGHT = 0.27;
+const FENCE_POST_THICKNESS = 0.055;
+const FENCE_RAIL_THICKNESS = 0.035;
+const FENCE_GATE_HALF = 0.44;
+
+interface FieldCenter {
+  readonly x: number;
+  readonly z: number;
+}
+
+interface FencePost {
+  readonly baseX: number;
+  readonly baseY: number;
+  readonly baseZ: number;
+  readonly topX: number;
+  readonly topY: number;
+  readonly topZ: number;
+}
+
+/** Distance along a ray from one field centre to the Voronoi border with its neighbours. */
+function fieldRadiusLimit(
+  fieldX: number, fieldZ: number, ux: number, uz: number,
+  neighbors: readonly FieldCenter[]
+): number {
+  let limit = Infinity;
+  for (let i = 0; i < neighbors.length; i++) {
+    const dx = neighbors[i].x - fieldX;
+    const dz = neighbors[i].z - fieldZ;
+    const projection = ux * dx + uz * dz;
+    if (projection <= 1e-5) continue;
+    const candidate = (dx * dx + dz * dz) / (2 * projection);
+    if (candidate < limit) limit = candidate;
+  }
+  return limit;
+}
 
 function terrainRing(
   inner: number, outer: number, lift: number, material: THREE.Material,
   fieldX: number, fieldZ: number, baseY: number,
-  heightAt: (wx: number, wz: number) => number
+  heightAt: (wx: number, wz: number) => number,
+  neighbors: readonly FieldCenter[]
 ): THREE.Mesh {
   const geometry = inner <= 0
     ? new THREE.CircleGeometry(outer, FIELD_SEGMENTS)
@@ -36,7 +69,25 @@ function terrainRing(
   geometry.rotateX(-Math.PI / 2);
   const position = geometry.getAttribute("position") as THREE.BufferAttribute;
   for (let i = 0; i < position.count; i++) {
-    const h = heightAt(fieldX + position.getX(i), fieldZ + position.getZ(i));
+    const localX = position.getX(i);
+    const localZ = position.getZ(i);
+    const localRadius = Math.hypot(localX, localZ);
+    let clippedX = localX;
+    let clippedZ = localZ;
+    if (localRadius > 1e-5 && neighbors.length > 0) {
+      const ux = localX / localRadius;
+      const uz = localZ / localRadius;
+      const limit = Math.max(0, fieldRadiusLimit(fieldX, fieldZ, ux, uz, neighbors) - FIELD_CLIP_GAP);
+      const excess = Math.max(0, outer - limit);
+      if (excess > 0) {
+        const newRadius = Math.max(0, localRadius - excess);
+        clippedX = ux * newRadius;
+        clippedZ = uz * newRadius;
+        position.setX(i, clippedX);
+        position.setZ(i, clippedZ);
+      }
+    }
+    const h = heightAt(fieldX + clippedX, fieldZ + clippedZ);
     const relative = (Number.isFinite(h) ? h : baseY) - baseY;
     position.setY(i, relative + lift);
   }
@@ -46,6 +97,64 @@ function terrainRing(
   mesh.position.set(fieldX, baseY, fieldZ);
   mesh.receiveShadow = true;
   return mesh;
+}
+
+function fencePointAt(post: FencePost, fraction: number): THREE.Vector3 {
+  return new THREE.Vector3(
+    post.baseX + (post.topX - post.baseX) * fraction,
+    post.baseY + (post.topY - post.baseY) * fraction,
+    post.baseZ + (post.topZ - post.baseZ) * fraction
+  );
+}
+
+function addFieldFence(
+  parent: THREE.Object3D, field: CaneFarm["fields"][number],
+  baseY: number, neighbors: readonly FieldCenter[],
+  heightAt: (wx: number, wz: number) => number, gateX: number, gateZ: number
+): void {
+  const gateAngle = Math.atan2(gateZ - field.z, gateX - field.x);
+  const desiredRadius = field.radius + FENCE_OFFSET;
+  const posts: (FencePost | null)[] = [];
+  for (let i = 0; i < FENCE_POST_COUNT; i++) {
+    const angle = (i / FENCE_POST_COUNT) * Math.PI * 2;
+    let gateDelta = angle - gateAngle;
+    while (gateDelta > Math.PI) gateDelta -= Math.PI * 2;
+    while (gateDelta < -Math.PI) gateDelta += Math.PI * 2;
+    if (Math.abs(gateDelta) < FENCE_GATE_HALF) {
+      posts.push(null);
+      continue;
+    }
+    const ux = Math.cos(angle);
+    const uz = Math.sin(angle);
+    const allowed = fieldRadiusLimit(field.x, field.z, ux, uz, neighbors) - FIELD_CLIP_GAP - 0.02;
+    const radius = Math.max(0.5, Math.min(desiredRadius, allowed));
+    const wx = field.x + ux * radius;
+    const wz = field.z + uz * radius;
+    const sampled = heightAt(wx, wz);
+    const ground = Number.isFinite(sampled) ? sampled : baseY;
+    const baseHeight = FENCE_POST_HEIGHT + Math.sin(i * 2.1 + field.x) * 0.045;
+    const baseYPost = ground + FIELD_LIFT;
+    const leanX = Math.sin(i * 1.7 + field.z) * 0.035;
+    const leanZ = Math.cos(i * 1.3 + field.x) * 0.035;
+    const post: FencePost = {
+      baseX: wx, baseY: baseYPost, baseZ: wz,
+      topX: wx + leanX, topY: baseYPost + baseHeight, topZ: wz + leanZ
+    };
+    posts.push(post);
+    addBeam(
+      parent,
+      new THREE.Vector3(post.baseX, post.baseY, post.baseZ),
+      new THREE.Vector3(post.topX, post.topY, post.topZ),
+      FENCE_POST_THICKNESS, i % 3 === 0 ? WOOD_DARK : WOOD
+    );
+  }
+  for (let i = 0; i < posts.length; i++) {
+    const a = posts[i];
+    const b = posts[(i + 1) % posts.length];
+    if (a === null || b === null) continue;
+    addBeam(parent, fencePointAt(a, 0.5), fencePointAt(b, 0.5), FENCE_RAIL_THICKNESS + 0.006, WOOD);
+    addBeam(parent, fencePointAt(a, 0.8), fencePointAt(b, 0.8), FENCE_RAIL_THICKNESS, WOOD_DARK);
+  }
 }
 
 interface FarmView {
@@ -58,9 +167,6 @@ interface FarmView {
   readonly legLeft: THREE.Mesh;
   readonly legRight: THREE.Mesh;
   readonly bundle: THREE.Mesh;
-  readonly crate: THREE.Group;
-  readonly pile: CanePile;
-  readonly outputMax: number;
   readonly fieldGeometries: THREE.BufferGeometry[];
   phase: number;
   lastX: number;
@@ -122,14 +228,21 @@ export class CaneFarmRenderer {
   ): FarmView {
     const root = new THREE.Group();
     const fieldGeometries: THREE.BufferGeometry[] = [];
+    const fieldCenters: FieldCenter[] = farm.fields.map((field) => ({ x: field.x, z: field.z }));
+    const gateX = farm.x + (farm.def.size - 1) * 0.5;
+    const gateZ = farm.z + (farm.def.size - 1) * 0.5;
     for (let f = 0; f < farm.fields.length; f++) {
       const field = farm.fields[f];
       const sampled = heightAt(field.x, field.z);
       const baseY = Number.isFinite(sampled) ? sampled : field.y - 0.5;
+      const neighbors: FieldCenter[] = [];
+      for (let j = 0; j < fieldCenters.length; j++) {
+        if (j !== f) neighbors.push(fieldCenters[j]);
+      }
       const group = new THREE.Group();
       const soil = terrainRing(
         0, field.radius, FIELD_LIFT, FIELD_SOIL,
-        field.x, field.z, baseY, heightAt
+        field.x, field.z, baseY, heightAt, neighbors
       );
       group.add(soil);
       fieldGeometries.push(soil.geometry);
@@ -137,7 +250,7 @@ export class CaneFarmRenderer {
         const ring = terrainRing(
           FIELD_FURROW_RADII[r][0], FIELD_FURROW_RADII[r][1],
           FIELD_LIFT + 0.008, FIELD_FURROW,
-          field.x, field.z, baseY, heightAt
+          field.x, field.z, baseY, heightAt, neighbors
         );
         group.add(ring);
         fieldGeometries.push(ring.geometry);
@@ -145,10 +258,11 @@ export class CaneFarmRenderer {
       const border = terrainRing(
         field.radius + FIELD_BORDER_GAP, field.radius + FIELD_BORDER_GAP + FIELD_BORDER_WIDTH,
         FIELD_LIFT + 0.016, FIELD_BORDER,
-        field.x, field.z, baseY, heightAt
+        field.x, field.z, baseY, heightAt, neighbors
       );
       group.add(border);
       fieldGeometries.push(border.geometry);
+      addFieldFence(group, field, baseY, neighbors, heightAt, gateX, gateZ);
       root.add(group);
     }
 
@@ -186,20 +300,9 @@ export class CaneFarmRenderer {
     legRight.position.set(-L.legX, L.hipY, 0);
     farmer.add(legRight);
 
-    const crate = new THREE.Group();
-    const crateBox = makeCrate();
-    crateBox.scale.setScalar(CRATE_SCALE);
-    crate.add(crateBox);
-    const outputMax = Math.max(1, farm.def.outputBufferMax);
-    const pile = new CanePile(outputMax);
-    pile.root.position.y = PILE_Y;
-    pile.root.scale.setScalar(PILE_SCALE);
-    crate.add(pile.root);
-    root.add(crate);
-
     return {
       root, farmer, torso, head, armLeft, armRight, legLeft, legRight,
-      bundle, crate, pile, outputMax, fieldGeometries,
+      bundle, fieldGeometries,
       phase: farm.id * 0.7, lastX: 0, lastZ: 0, initialized: false,
       heading: buildingYaw(farm.rotation)
     };
@@ -234,22 +337,6 @@ export class CaneFarmRenderer {
       view.farmer.rotation.y = view.heading;
       this.animate(view, worker.state, worker.isMoving, worker.carryingCrop, dt);
     }
-
-    const door = farm.getDoorPoint();
-    const lantern = farm.getLanternPoint();
-    const vx = lantern.x - door.x;
-    const vz = lantern.z - door.z;
-    const length = Math.hypot(vx, vz) || 1;
-    const ux = vx / length;
-    const uz = vz / length;
-    const crateX = door.x / 10 + ux * CRATE_FORWARD_OFFSET - uz * CRATE_SIDE_OFFSET;
-    const crateZ = door.z / 10 + uz * CRATE_FORWARD_OFFSET + ux * CRATE_SIDE_OFFSET;
-    const crateGround = heightAt(crateX, crateZ);
-    view.crate.position.set(
-      crateX, Number.isFinite(crateGround) ? crateGround : farm.y - 0.5, crateZ
-    );
-    view.crate.rotation.y = buildingYaw(farm.rotation);
-    view.pile.setCount(farm.getGoodsCount(ResourceType.SugarCane));
   }
 
   private animate(
