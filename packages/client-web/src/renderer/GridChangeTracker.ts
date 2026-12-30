@@ -1,6 +1,7 @@
-import { VoxelGrid } from "@sandtide/core-sim";
+import { PropType, VoxelGrid } from "@sandtide/core-sim";
 
 export type ChangedCellCallback = (x: number, z: number) => void;
+export type TreePlantedCallback = (x: number, y: number, z: number, type: PropType) => void;
 
 /**
  * Detects the cells whose block or prop data changed since the previous
@@ -86,12 +87,21 @@ export class GridChangeTracker {
     return changed;
   }
 
-  public syncProps(onChange: ChangedCellCallback): boolean {
+  public syncProps(onChange: ChangedCellCallback, onTreePlanted?: TreePlantedCallback): boolean {
     if (this.grid.propVersion === this.lastPropVersion) return false;
     this.lastPropVersion = this.grid.propVersion;
     let changed = this.diff(
       this.grid.propType, this.propSnapshot,
-      this.propWords, this.propSnapshotWords, onChange
+      this.propWords, this.propSnapshotWords, onChange,
+      (idx, previous, next) => {
+        if (onTreePlanted === undefined || previous !== PropType.None) return;
+        if (next !== PropType.ForestTree && next !== PropType.PalmTree) return;
+        const rem = idx % this.plane;
+        const z = (rem / this.width) | 0;
+        const x = rem - z * this.width;
+        const y = (idx / this.plane) | 0;
+        onTreePlanted(x, y, z, next as PropType);
+      }
     );
     if (this.diff(
       this.grid.propHp, this.propHpSnapshot,
@@ -110,14 +120,17 @@ export class GridChangeTracker {
     snapshot: Uint8Array,
     currentWords: BigUint64Array | null,
     snapshotWords: BigUint64Array | null,
-    onChange: ChangedCellCallback
+    onChange: ChangedCellCallback,
+    onValueChanged?: (idx: number, previous: number, next: number) => void
   ): boolean {
     let changed = false;
     const len = current.length;
     const width = this.width;
     const plane = this.plane;
-    const report = (idx: number): void => {
+    const report = (idx: number, previous: number, next: number): void => {
       changed = true;
+      snapshot[idx] = next;
+      if (onValueChanged !== undefined) onValueChanged(idx, previous, next);
       const rem = idx % plane;
       const z = (rem / width) | 0;
       const x = rem - z * width;
@@ -132,22 +145,19 @@ export class GridChangeTracker {
         for (let k = 0; k < 8; k++) {
           const idx = base + k;
           if (current[idx] !== snapshot[idx]) {
-            snapshot[idx] = current[idx];
-            report(idx);
+            report(idx, snapshot[idx], current[idx]);
           }
         }
       }
       for (let idx = wordCount << 3; idx < len; idx++) {
         if (current[idx] !== snapshot[idx]) {
-          snapshot[idx] = current[idx];
-          report(idx);
+          report(idx, snapshot[idx], current[idx]);
         }
       }
     } else {
       for (let idx = 0; idx < len; idx++) {
         if (current[idx] !== snapshot[idx]) {
-          snapshot[idx] = current[idx];
-          report(idx);
+          report(idx, snapshot[idx], current[idx]);
         }
       }
     }

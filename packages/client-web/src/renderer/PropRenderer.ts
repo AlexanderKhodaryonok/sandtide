@@ -1,17 +1,18 @@
-import { Building, CaneFarm, PropType, VoxelGrid, getPropMaxHp } from "@sandtide/core-sim";
+import { Building, CaneFarm, ForesterHut, PropType, VoxelGrid, getPropMaxHp } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { CaneFarmRenderer } from "./CaneFarmRenderer";
+import { ForesterHutRenderer } from "./ForesterHutRenderer";
 import {
   CHUNK_SIZE,
   chunkColumns,
   chunkRows,
   parseChunkKey
 } from "./ChunkGrid";
+import { cellHash, PROP_OFFSET_RANGE, PlantedTreeEvent } from "./propPlacement";
 import type { SurfaceProbe, SurfaceSampler } from "./SurfaceProbe";
 
-// Deterministic variation per cell: offsets in cells, full turns, and the requested 0.85..1.25 scale.
-const OFFSET_RANGE = 0.22;
+// Deterministic variation per cell: full turns and the requested 0.85..1.25 scale.
 const SCALE_MIN = 0.85;
 const SCALE_SPAN = 0.4;
 const FULL_TURN = Math.PI * 2;
@@ -40,16 +41,6 @@ interface PreparedProp {
   readonly yaw: number;
   readonly scale: number;
   readonly heightScale: number;
-}
-
-function cellHash(x: number, z: number, salt: number): number {
-  let h =
-    Math.imul(x | 0, 374761393) ^
-    Math.imul(z | 0, 668265263) ^
-    Math.imul(salt | 0, 2246822519);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967295;
 }
 
 function createPalmTrunkGeometry(): THREE.BufferGeometry {
@@ -258,6 +249,7 @@ export class PropRenderer {
   private readonly stoneDepositBatch: PropBatch;
   private readonly caneCropBatch: PropBatch;
   private readonly farmRenderer: CaneFarmRenderer;
+  private readonly foresterRenderer: ForesterHutRenderer;
   private chunks: (PropChunk | null)[] = [];
   private chunkCols = 0;
   private chunkRows = 0;
@@ -272,20 +264,37 @@ export class PropRenderer {
     this.caneCropBatch = this.createBatch(this.caneCropGeometry, this.caneCropMaterial);
     this.scene.add(this.group);
     this.farmRenderer = new CaneFarmRenderer(scene);
+    this.foresterRenderer = new ForesterHutRenderer(scene);
   }
 
-  /** Updates planters and harvest crates; positions are interpolated from the farm workers. */
-  public syncFarms(
+  /** Registers freshly planted tree cells so the forester can walk to them before they are drawn. */
+  public queueForesterTrees(
+    events: readonly PlantedTreeEvent[], buildings: readonly Building[]
+  ): void {
+    const foresters: ForesterHut[] = [];
+    for (let i = 0; i < buildings.length; i++) {
+      const building = buildings[i];
+      if (building instanceof ForesterHut) foresters.push(building);
+    }
+    this.foresterRenderer.queuePlantedTrees(events, foresters);
+  }
+
+  /** Updates planters, harvest crates and foresters. Returns tree cells that became visible. */
+  public syncWorkers(
     buildings: readonly Building[],
     timeTicks: number, tickProgress: number,
-    heightAt: (wx: number, wz: number) => number
-  ): void {
+    heightAt: (wx: number, wz: number) => number,
+    setDoorOpen: (buildingId: number, open: boolean) => void
+  ): PlantedTreeEvent[] {
     const farms: CaneFarm[] = [];
+    const foresters: ForesterHut[] = [];
     for (let i = 0; i < buildings.length; i++) {
       const building = buildings[i];
       if (building instanceof CaneFarm) farms.push(building);
+      else if (building instanceof ForesterHut) foresters.push(building);
     }
     this.farmRenderer.sync(farms, timeTicks, tickProgress, heightAt);
+    return this.foresterRenderer.sync(foresters, timeTicks, heightAt, setDoorOpen);
   }
 
   public rebuildAll(
@@ -353,8 +362,8 @@ export class PropRenderer {
       x: number, y: number, z: number, tall: boolean,
       scaleMultiplier = 1, heightScale = 1
     ): PreparedProp | null => {
-      const offsetX = (cellHash(x, z, 101) - 0.5) * OFFSET_RANGE;
-      const offsetZ = (cellHash(x, z, 211) - 0.5) * OFFSET_RANGE;
+      const offsetX = (cellHash(x, z, 101) - 0.5) * PROP_OFFSET_RANGE;
+      const offsetZ = (cellHash(x, z, 211) - 0.5) * PROP_OFFSET_RANGE;
       const wx = x + offsetX;
       const wz = z + offsetZ;
       let surfaceY = y - 0.5;
@@ -387,6 +396,10 @@ export class PropRenderer {
         for (let x = x0; x <= x1; x++) {
           const idx = grid.getIndex(x, y, z);
           const type = grid.propType[idx] as PropType;
+          if (
+            (type === PropType.PalmTree || type === PropType.ForestTree) &&
+            this.foresterRenderer.isTreeHidden(x, y, z)
+          ) continue;
           if (type === PropType.PalmTree) {
             const growthScale = SAPLING_MIN_SCALE +
               GROWTH_SCALE_SPAN * (grid.propGrowth[idx] / 100);
@@ -609,6 +622,7 @@ export class PropRenderer {
     this.stoneDepositMaterial.dispose();
     this.caneCropMaterial.dispose();
     this.farmRenderer.dispose();
+    this.foresterRenderer.dispose();
     this.pickGeometry.dispose();
     this.pickMaterial.dispose();
   }

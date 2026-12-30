@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { buildingYaw } from "../utils/buildingRotation";
 import { PopIn } from "./buildings/BuildingParts";
-import { BuildingModel, isBuildingWorking } from "./buildings/BuildingModel";
+import { BuildingModel, isBuildingWorking, isDoorAnimatedModel } from "./buildings/BuildingModel";
 import { createCaneFarmModel } from "./buildings/CaneFarmModel";
 import { createCoalMineModel } from "./buildings/CoalMineModel";
 import { createDistilleryModel } from "./buildings/DistilleryModel";
@@ -135,6 +135,14 @@ export class BuildingRenderer {
       if (view.popIn.update(nowMs)) structureChanged = true;
     }
     return structureChanged;
+  }
+
+  /** Drives a forester hut's door so it opens before the worker exits and closes behind him. */
+  public setForesterDoorOpen(buildingId: number, open: boolean): void {
+    const view = this.models.get(buildingId);
+    if (view !== undefined && isDoorAnimatedModel(view.model)) {
+      view.model.setDoorOpen(open);
+    }
   }
 
   /**

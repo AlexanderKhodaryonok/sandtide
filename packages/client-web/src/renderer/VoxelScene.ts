@@ -38,6 +38,7 @@ import { FalconetRenderer } from "./FalconetRenderer";
 import { GpuFrameTimer } from "./GpuFrameTimer";
 import { GridChangeTracker } from "./GridChangeTracker";
 import { MountainMesher } from "./MountainMesher";
+import type { PlantedTreeEvent } from "./propPlacement";
 import { PropRenderer } from "./PropRenderer";
 import { SandTerrainBuilder, WATER_SURFACE_Y } from "./SandTerrainBuilder";
 import { SquadAimPreview, SquadRenderer } from "./SquadRenderer";
@@ -1996,9 +1997,18 @@ export class VoxelScene {
       markChunkForCell(this.dirtyTerrain, x, z, grid.width, grid.depth, terrainMargin);
       this.changedTerrainCells.push({ x, z });
     });
-    this.changeTracker.syncProps((x, z) => {
-      markChunkForCell(this.dirtyProps, x, z, grid.width, grid.depth, 1);
-    });
+    const plantedTrees: PlantedTreeEvent[] = [];
+    this.changeTracker.syncProps(
+      (x, z) => {
+        markChunkForCell(this.dirtyProps, x, z, grid.width, grid.depth, 1);
+      },
+      (x, y, z, type) => {
+        plantedTrees.push({ x, y, z, type });
+      }
+    );
+    if (plantedTrees.length > 0) {
+      this.propRenderer.queueForesterTrees(plantedTrees, this.sim.buildings.getAll());
+    }
     if (!this.initialized) {
       this.initialized = true;
       this.sandBuilder.rebuildAll(grid);
@@ -2073,10 +2083,15 @@ export class VoxelScene {
     if (this.buildingRenderer.sync(this.sim.buildings.getAll(), timeTicks, now)) {
       this.invalidateShadows();
     }
-    this.propRenderer.syncFarms(
+    const revealedTrees = this.propRenderer.syncWorkers(
       this.sim.buildings.getAll(), timeTicks, this.sim.tickProgress,
-      (x, z) => this.getSurfaceHeightAt(x, z)
+      (x, z) => this.getSurfaceHeightAt(x, z),
+      (buildingId, open) => this.buildingRenderer.setForesterDoorOpen(buildingId, open)
     );
+    for (let i = 0; i < revealedTrees.length; i++) {
+      const cell = revealedTrees[i];
+      markChunkForCell(this.dirtyProps, cell.x, cell.z, grid.width, grid.depth, 1);
+    }
     if (this.falconetRenderer.sync(
       this.sim.buildings.getAll(),
       this.sim.enemyManager.getAll(),
