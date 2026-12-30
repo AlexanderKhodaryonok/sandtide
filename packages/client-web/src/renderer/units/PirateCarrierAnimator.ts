@@ -1,5 +1,6 @@
 import { CARRIER_CONFIG, CarrierState, NO_RESOURCE } from "@sandtide/core-sim";
 import * as THREE from "three";
+import { wrapAngle } from "../../utils/angles";
 import { CARRIER_LAYOUT } from "./PirateCarrierModel";
 
 const TAU = Math.PI * 2;
@@ -83,13 +84,6 @@ function clamp(value: number, min: number, max: number): number {
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
-}
-
-function wrapAngle(angle: number): number {
-  let wrapped = angle;
-  while (wrapped > Math.PI) wrapped -= TAU;
-  while (wrapped < -Math.PI) wrapped += TAU;
-  return wrapped;
 }
 
 function approach(current: number, target: number, rate: number, dt: number): number {

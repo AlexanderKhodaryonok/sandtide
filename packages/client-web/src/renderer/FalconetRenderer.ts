@@ -1,72 +1,93 @@
-import { Building, BuildingType } from "@sandtide/core-sim";
+import {
+  Building,
+  BuildingType,
+  EnemySquad,
+  PendingShot,
+  SIEGE_CONFIG,
+  SimEvent,
+  distanceSq
+} from "@sandtide/core-sim";
 import * as THREE from "three";
-import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { shortestAngleDelta, wrapAngle } from "../utils/angles";
 import { buildingYaw } from "../utils/buildingRotation";
+import { createFalconetTowerModel, FalconetTowerModel } from "./buildings/FalconetTowerModel";
+import { FalconetShotEffects, SHOT_IMPACT_LIFT } from "./FalconetShotEffects";
+import { posePirateCannoneer } from "./units/PirateCannoneerModel";
 
-// A falconet on a stone bastion tower: a tapering shaft with a flared corbel,
-// a battlemented top deck and the gun peeking through the embrasure facing +Z.
-// The tower is modelled on a 1×1 base and scaled to fill its 2×2 (four-cell)
-// footprint at twice the height; the gun itself keeps its original size.
-// The floor of the footprint is y = 0, so it rests on the block under the tower.
-const ELEVATION = 0.17; // barrel tilt up, radians
-const GUN_SCALE = 0.8;
-const TOWER_SCALE = 2; // 2×2-cell base and double height
-const TOWER_DECK_Y = 1.16; // top of the unscaled tower platform
-const DECK_Y = TOWER_DECK_Y * TOWER_SCALE; // top of the enlarged platform, where the gun stands
-const GUN_Z = 0.44; // gun stands at the front embrasure of the wider deck
-const CHARGE_SPHERES = 5;
-
-const STONE = new THREE.MeshStandardMaterial({ color: 0xb7a683, roughness: 0.9 });
-const STONE_DARK = new THREE.MeshStandardMaterial({ color: 0x8a7b5e, roughness: 0.9 });
-const WOOD = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.8 });
-const WOOD_DARK = new THREE.MeshStandardMaterial({ color: 0x5c3618, roughness: 0.85 });
-const IRON = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.65 });
-const IRON_DARK = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.6 });
-const BALL = new THREE.MeshStandardMaterial({ color: 0x020617, roughness: 0.3, metalness: 0.35 });
-const SLIT = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.7 });
-
-// Tower
-const PLINTH_GEO = new THREE.CylinderGeometry(0.45, 0.48, 0.16, 12);
-const SHAFT_GEO = new THREE.CylinderGeometry(0.35, 0.41, 0.78, 12);
-const BAND_GEO = new THREE.CylinderGeometry(0.395, 0.405, 0.06, 12);
-const CORBEL_GEO = new THREE.CylinderGeometry(0.47, 0.38, 0.16, 12);
-const PLATFORM_GEO = new THREE.CylinderGeometry(0.43, 0.43, 0.06, 12);
-const MERLON_GEO = new RoundedBoxGeometry(0.20, 0.17, 0.10, 2, 0.025);
-const SLIT_GEO = new THREE.BoxGeometry(0.07, 0.2, 0.03);
-const RACK_GEO = new THREE.BoxGeometry(0.03, 0.52, 0.12);
-const BALL_GEO = new THREE.SphereGeometry(0.04, 14, 10);
-
-// Gun
-const BED_GEO = new RoundedBoxGeometry(0.56, 0.13, 0.62, 2, 0.035);
-const CHEEK_GEO = new RoundedBoxGeometry(0.09, 0.26, 0.66, 2, 0.03);
-const WHEEL_GEO = new THREE.CylinderGeometry(0.115, 0.115, 0.065, 18);
-const HUB_GEO = new THREE.CylinderGeometry(0.04, 0.04, 0.075, 12);
-const BARREL_GEO = new THREE.CylinderGeometry(0.088, 0.118, 0.62, 18);
-const BREECH_BAND_GEO = new THREE.CylinderGeometry(0.121, 0.124, 0.055, 18);
-const MID_BAND_GEO = new THREE.CylinderGeometry(0.106, 0.106, 0.045, 18);
-const MUZZLE_BAND_GEO = new THREE.CylinderGeometry(0.104, 0.098, 0.07, 18);
-const BREECH_KNOB_GEO = new THREE.SphereGeometry(0.092, 16, 12);
-const TRUNNION_GEO = new THREE.CylinderGeometry(0.055, 0.055, 0.74, 12);
+const SECONDS_PER_TICK = 0.1;
+const TURN_RATE = 9; // yaw smoothing rate, 1/s
+const RECOIL_SECONDS = 0.62;
+const RECOIL_DISTANCE = 0.22;
+const RECOIL_HOP = 0.11;
+const RECOIL_PITCH = 0.07;
+const CANNONEER_KICK_BACK = 0.09;
+const CANNONEER_KICK_HOP = 0.055;
 
 interface FalconetView {
-  readonly balls: THREE.Mesh[];
+  readonly root: THREE.Group;
+  readonly model: FalconetTowerModel;
+  readonly centerX: number;
+  readonly centerZ: number;
+  recoilStartTicks: number | null;
 }
 
-/** Draws the island's falconets and the stacks of cannonballs showing how loaded they are. */
+/**
+ * Draws the island's falconet towers. The static crooked tower keeps its shadow-map
+ * entry; the turret pivot on the round deck turns smoothly towards the nearest enemy
+ * (or the locked target of a shot in flight), recoils when it fires, and reveals the
+ * ammo pyramid balls from the building's real cannonball buffer.
+ */
 export class FalconetRenderer {
   private readonly group = new THREE.Group();
   private readonly views = new Map<number, FalconetView>();
+  private readonly effects: FalconetShotEffects;
+  private lastTimeTicks: number | null = null;
+  private readonly tmpMuzzle = new THREE.Vector3();
+  private readonly tmpDirection = new THREE.Vector3();
+  private readonly tmpTarget = new THREE.Vector3();
+  private readonly tmpQuat = new THREE.Quaternion();
 
   constructor(scene: THREE.Scene) {
     scene.add(this.group);
+    this.effects = new FalconetShotEffects(scene);
   }
 
-  /** Returns true when a new tower was added and the cached shadow map needs an update. */
-  public sync(buildings: readonly Building[]): boolean {
+  /** Returns true when a tower was added or removed and the cached shadow map needs an update. */
+  public sync(
+    buildings: readonly Building[],
+    enemies: readonly EnemySquad[],
+    pendingShots: readonly PendingShot[],
+    events: readonly SimEvent[],
+    timeTicks: number
+  ): boolean {
     let structureChanged = false;
+
+    const firedByTurret = new Map<
+      number, { targetX: number; targetY: number; targetZ: number }
+    >();
+    const impacts: {
+      turretId: number; targetX: number; targetY: number; targetZ: number;
+    }[] = [];
+    for (let i = 0; i < events.length; i++) {
+      const event = events[i];
+      if (event.type === "FALCONET_FIRED") firedByTurret.set(event.turretId, event);
+      else if (event.type === "CANNON_IMPACT") impacts.push(event);
+    }
+    const pendingByTurret = new Map<number, PendingShot>();
+    for (let i = 0; i < pendingShots.length; i++) {
+      pendingByTurret.set(pendingShots[i].turretId, pendingShots[i]);
+    }
+
+    const dtTicks = this.lastTimeTicks === null ? 0 : Math.max(0, timeTicks - this.lastTimeTicks);
+    this.lastTimeTicks = timeTicks;
+    const dt = Math.min(dtTicks * SECONDS_PER_TICK, 0.25);
+    const timeSec = timeTicks * SECONDS_PER_TICK;
+
+    const active = new Set<number>();
     for (let i = 0; i < buildings.length; i++) {
       const building = buildings[i];
       if (building.type !== BuildingType.FalconetTurret) continue;
+      active.add(building.id);
 
       let view = this.views.get(building.id);
       if (view === undefined) {
@@ -74,10 +95,38 @@ export class FalconetRenderer {
         this.views.set(building.id, view);
         structureChanged = true;
       }
-      const charge = Math.round(building.getInputFill() * building.def.inputBufferMax);
-      for (let ball = 0; ball < view.balls.length; ball++) {
-        view.balls[ball].visible = ball < charge;
+
+      this.syncAmmo(view, building);
+      this.syncAim(view, building, enemies, pendingByTurret.get(building.id), dt);
+      const fired = firedByTurret.get(building.id);
+      if (fired !== undefined) view.recoilStartTicks = timeTicks;
+      this.syncRecoil(view, timeSec);
+      if (fired !== undefined) {
+        view.root.updateMatrixWorld(true);
+        view.model.muzzle.getWorldPosition(this.tmpMuzzle);
+        view.model.muzzle.getWorldQuaternion(this.tmpQuat);
+        this.tmpDirection.set(0, 1, 0).applyQuaternion(this.tmpQuat).normalize();
+        this.tmpTarget.set(
+          fired.targetX, fired.targetY - 0.5 + SHOT_IMPACT_LIFT, fired.targetZ
+        );
+        this.effects.fire(building.id, this.tmpMuzzle, this.tmpDirection, this.tmpTarget);
       }
+    }
+
+    for (let i = 0; i < impacts.length; i++) {
+      const impact = impacts[i];
+      this.tmpTarget.set(
+        impact.targetX, impact.targetY - 0.5 + SHOT_IMPACT_LIFT, impact.targetZ
+      );
+      this.effects.impact(impact.turretId, this.tmpTarget);
+    }
+    this.effects.update(dt);
+
+    for (const [id, view] of this.views) {
+      if (active.has(id)) continue;
+      this.group.remove(view.root);
+      this.views.delete(id);
+      structureChanged = true;
     }
     return structureChanged;
   }
@@ -92,90 +141,110 @@ export class FalconetRenderer {
       building.z + (size - 1) * 0.5
     );
     root.rotation.y = buildingYaw(building.rotation);
-
-    // The tower structure is built at 1× scale and doubled as a whole to fill the
-    // 2×2 footprint and stand twice as tall; the gun below is added unscaled.
-    const tower = new THREE.Group();
-    tower.scale.setScalar(TOWER_SCALE);
-    root.add(tower);
-
-    // Stone tower: plinth, tapering shaft with a dark band, flared corbel, platform.
-    this.part(tower, PLINTH_GEO, STONE_DARK, 0, 0.08, 0);
-    this.part(tower, SHAFT_GEO, STONE, 0, 0.55, 0);
-    this.part(tower, BAND_GEO, STONE_DARK, 0, 0.55, 0);
-    this.part(tower, CORBEL_GEO, STONE_DARK, 0, 1.02, 0);
-    this.part(tower, PLATFORM_GEO, STONE, 0, 1.13, 0);
-
-    // Battlements around the platform; the +Z slot is left open as an embrasure.
-    for (let i = 1; i < 8; i++) {
-      const angle = (i * Math.PI) / 4;
-      this.part(
-        tower, MERLON_GEO, STONE,
-        Math.sin(angle) * 0.38, TOWER_DECK_Y + 0.085, Math.cos(angle) * 0.38,
-        0, angle, 0
-      );
-    }
-
-    // Arrow slit on the front face of the shaft.
-    this.part(tower, SLIT_GEO, SLIT, 0, 0.58, 0.382);
-
-    // Gun on the platform, aimed out through the embrasure, in its original size.
-    const gun = new THREE.Group();
-    gun.position.set(0, DECK_Y, GUN_Z);
-    gun.scale.setScalar(GUN_SCALE);
-    root.add(gun);
-    this.part(gun, BED_GEO, WOOD, 0, 0.225, 0);
-    this.part(gun, CHEEK_GEO, WOOD_DARK, -0.27, 0.3, -0.02);
-    this.part(gun, CHEEK_GEO, WOOD_DARK, 0.27, 0.3, -0.02);
-    for (const x of [-0.35, 0.35]) {
-      for (const z of [-0.19, 0.19]) {
-        this.part(gun, WHEEL_GEO, WOOD_DARK, x, 0.115, z, 0, 0, Math.PI / 2);
-        this.part(gun, HUB_GEO, IRON, x, 0.115, z, 0, 0, Math.PI / 2);
-      }
-    }
-    const pivot = new THREE.Group();
-    pivot.position.set(0, 0.45, -0.06);
-    pivot.rotation.x = Math.PI / 2 - ELEVATION;
-    gun.add(pivot);
-    this.part(pivot, BARREL_GEO, IRON, 0, 0.1, 0);
-    this.part(pivot, BREECH_BAND_GEO, IRON_DARK, 0, -0.16, 0);
-    this.part(pivot, MID_BAND_GEO, IRON_DARK, 0, 0.15, 0);
-    this.part(pivot, MUZZLE_BAND_GEO, IRON_DARK, 0, 0.41, 0);
-    this.part(pivot, BREECH_KNOB_GEO, IRON_DARK, 0, -0.235, 0);
-    this.part(gun, TRUNNION_GEO, IRON_DARK, 0, 0.45, -0.06, 0, 0, Math.PI / 2);
-
-    // Charge indicator: black balls in a rack on the tower's right side, bottom up.
-    this.part(tower, RACK_GEO, WOOD_DARK, 0.415, 0.58, 0);
-    const balls: THREE.Mesh[] = [];
-    for (let i = 0; i < CHARGE_SPHERES; i++) {
-      const ball = this.part(tower, BALL_GEO, BALL, 0.452, 0.37 + i * 0.092, 0);
-      ball.visible = false;
-      balls.push(ball);
-    }
-
-    root.traverse((object) => {
-      if (object instanceof THREE.Mesh) {
-        object.castShadow = true;
-        object.receiveShadow = true;
-      }
-    });
-    // Charge pips toggle with every shot/resupply; keep them out of the cached shadow map.
-    for (const ball of balls) {
-      ball.castShadow = false;
-      ball.receiveShadow = false;
-    }
+    const model = createFalconetTowerModel(building.def.inputBufferMax);
+    root.add(model.root);
     this.group.add(root);
-    return { balls };
+    return {
+      root,
+      model,
+      centerX: root.position.x,
+      centerZ: root.position.z,
+      recoilStartTicks: null
+    };
   }
 
-  private part(
-    parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material,
-    x: number, y: number, z: number, rx = 0, ry = 0, rz = 0
-  ): THREE.Mesh {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(x, y, z);
-    mesh.rotation.set(rx, ry, rz);
-    parent.add(mesh);
-    return mesh;
+  private syncAmmo(view: FalconetView, building: Building): void {
+    const max = view.model.ballSlots.length;
+    const charge = Math.min(
+      max, Math.max(0, Math.round(building.getInputFill() * building.def.inputBufferMax))
+    );
+    for (let i = 0; i < max; i++) view.model.ballSlots[i].visible = i < charge;
+  }
+
+  private syncAim(
+    view: FalconetView,
+    building: Building,
+    enemies: readonly EnemySquad[],
+    pending: PendingShot | undefined,
+    dt: number
+  ): void {
+    let targetX: number | null = null;
+    let targetZ = 0;
+    if (pending !== undefined) {
+      targetX = pending.targetX;
+      targetZ = pending.targetZ;
+    } else {
+      const enemy = this.findNearestEnemy(building, enemies);
+      if (enemy !== null) {
+        targetX = enemy.x;
+        targetZ = enemy.z;
+      }
+    }
+    if (targetX === null) return;
+
+    const desired = Math.atan2(targetX - view.centerX, targetZ - view.centerZ) -
+      view.root.rotation.y;
+    const pivot = view.model.turretPivot;
+    if (dt <= 0) return;
+    const delta = shortestAngleDelta(pivot.rotation.y, desired);
+    const factor = 1 - Math.exp(-TURN_RATE * dt);
+    pivot.rotation.y = wrapAngle(pivot.rotation.y + delta * factor);
+  }
+
+  /** Nearest living enemy in range, matching ArtillerySystem's target choice. */
+  private findNearestEnemy(
+    building: Building, enemies: readonly EnemySquad[]
+  ): EnemySquad | null {
+    const range = SIEGE_CONFIG.falconet.rangeCells;
+    const rangeSq = range * range + 1e-9;
+    let best: EnemySquad | null = null;
+    let bestDistance = Infinity;
+    for (let i = 0; i < enemies.length; i++) {
+      const enemy = enemies[i];
+      if (!enemy.isAlive) continue;
+      const distance = distanceSq(
+        building.x, building.y, building.z, enemy.x, enemy.y, enemy.z
+      );
+      if (distance > rangeSq || distance >= bestDistance) continue;
+      bestDistance = distance;
+      best = enemy;
+    }
+    return best;
+  }
+
+  private syncRecoil(view: FalconetView, timeSec: number): void {
+    let back = 0;
+    let hop = 0;
+    let brace = 0;
+    let kick = 0;
+
+    if (view.recoilStartTicks !== null) {
+      const elapsed = (timeSec - view.recoilStartTicks * SECONDS_PER_TICK);
+      if (elapsed >= RECOIL_SECONDS || elapsed < 0) {
+        view.recoilStartTicks = null;
+      } else {
+        const p = elapsed / RECOIL_SECONDS;
+        // Fast kick backwards, slower easing back onto the turntable.
+        back = p < 0.16 ? p / 0.16 : Math.pow(1 - (p - 0.16) / 0.84, 2.2);
+        // The carriage hops as it fires, then settles.
+        hop = Math.sin(Math.min(1, p / 0.55) * Math.PI) * (1 - p * 0.15);
+        // Cannoneer clamps his ears under the giant hat and jolts with the shot.
+        brace = p < 0.12 ? p / 0.12 : p > 0.65 ? Math.max(0, 1 - (p - 0.65) / 0.35) : 1;
+        kick = Math.sin(Math.min(1, p / 0.45) * Math.PI);
+      }
+    }
+
+    const { model } = view;
+    model.carriage.position.z = model.carriageBaseZ - back * RECOIL_DISTANCE;
+    model.carriage.position.y = model.carriageBaseY + hop * RECOIL_HOP;
+    model.carriage.rotation.x = -back * RECOIL_PITCH;
+
+    const cannoneer = model.cannoneer;
+    cannoneer.root.position.set(
+      model.cannoneerBase.x,
+      model.cannoneerBase.y + kick * CANNONEER_KICK_HOP,
+      model.cannoneerBase.z - kick * CANNONEER_KICK_BACK
+    );
+    posePirateCannoneer(cannoneer, timeSec, brace, kick);
   }
 }

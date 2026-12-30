@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import {
-  BARK, LOG_END, SLATE, SLATE_LIGHT, SUGAR_GREEN, SUGAR_LIGHT, WOOD_DARK, part, standardMaterial
+  BARK, FISH_BLUE, FISH_EYE, FISH_SILVER, LOG_END, SLATE, SLATE_LIGHT, WOOD_DARK,
+  makeCaneSheaf, part, standardMaterial
 } from "./BuildingParts";
 
 const LOG_GEO = new THREE.CylinderGeometry(0.075, 0.075, 0.56, 10);
@@ -93,10 +94,7 @@ export class IronPile extends BlockPile {
   }
 }
 
-const CANE_ROW_GEO = new THREE.CylinderGeometry(0.018, 0.024, 0.46, 6);
-const CANE_TIE_GEO = new THREE.TorusGeometry(0.055, 0.012, 5, 10);
-const CANE_LEAF_GEO = new THREE.ConeGeometry(0.035, 0.2, 4);
-const CANE_BUNDLE_MATS = [SUGAR_GREEN, SUGAR_LIGHT];
+const CANE_SHEAF_HEIGHT = 0.46;
 
 /** Tied bundles of sugar cane revealed bottom-up; one SugarCane unit per bundle. */
 export class CanePile {
@@ -105,23 +103,7 @@ export class CanePile {
 
   public constructor(maxCount: number) {
     for (let i = 0; i < maxCount; i++) {
-      const bundle = new THREE.Group();
-      for (let s = 0; s < 3; s++) {
-        const angle = (s / 3) * Math.PI * 2 + i * 0.2;
-        const stalk = new THREE.Mesh(CANE_ROW_GEO, CANE_BUNDLE_MATS[(i + s) % 2]);
-        stalk.position.set(Math.cos(angle) * 0.035, 0.21, Math.sin(angle) * 0.035);
-        stalk.rotation.z = Math.cos(angle) * 0.13;
-        stalk.rotation.x = Math.sin(angle) * 0.13;
-        bundle.add(stalk);
-      }
-      const tie = new THREE.Mesh(CANE_TIE_GEO, SUGAR_LIGHT);
-      tie.position.y = 0.19;
-      tie.rotation.x = Math.PI / 2;
-      bundle.add(tie);
-      const leaf = new THREE.Mesh(CANE_LEAF_GEO, SUGAR_GREEN);
-      leaf.position.set(0.04, 0.47, 0.02);
-      leaf.rotation.z = -0.45;
-      bundle.add(leaf);
+      const bundle = makeCaneSheaf(CANE_SHEAF_HEIGHT, i);
       const column = i % 2;
       const row = Math.floor(i / 2);
       bundle.position.set(column === 0 ? -0.11 : 0.11, 0, -0.28 + row * 0.2);
@@ -141,9 +123,6 @@ export class CanePile {
 const FISH_BODY_GEO = new THREE.SphereGeometry(0.085, 10, 8);
 const FISH_TAIL_GEO = new THREE.ConeGeometry(0.055, 0.11, 6);
 const FISH_EYE_GEO = new THREE.SphereGeometry(0.012, 6, 5);
-const FISH_BLUE = standardMaterial(0x38bdf8, 0.55, 0.1);
-const FISH_SILVER = standardMaterial(0xcbd5e1, 0.5, 0.25);
-const FISH_EYE = standardMaterial(0x0f172a, 0.4, 0.1);
 const POST_GEO = new THREE.BoxGeometry(0.075, 0.92, 0.075);
 const BEAM_GEO = new THREE.BoxGeometry(1.25, 0.07, 0.07);
 

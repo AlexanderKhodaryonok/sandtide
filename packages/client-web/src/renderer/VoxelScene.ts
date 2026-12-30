@@ -38,6 +38,8 @@ import { FalconetRenderer } from "./FalconetRenderer";
 import { GpuFrameTimer } from "./GpuFrameTimer";
 import { GridChangeTracker } from "./GridChangeTracker";
 import { MountainMesher } from "./MountainMesher";
+import type { PlantedTreeEvent } from "./propPlacement";
+import type { RemovedTreeEvent } from "./WoodcutterHutRenderer";
 import { PropRenderer } from "./PropRenderer";
 import { SandTerrainBuilder, WATER_SURFACE_Y } from "./SandTerrainBuilder";
 import { SquadAimPreview, SquadRenderer } from "./SquadRenderer";
@@ -1996,9 +1998,25 @@ export class VoxelScene {
       markChunkForCell(this.dirtyTerrain, x, z, grid.width, grid.depth, terrainMargin);
       this.changedTerrainCells.push({ x, z });
     });
-    this.changeTracker.syncProps((x, z) => {
-      markChunkForCell(this.dirtyProps, x, z, grid.width, grid.depth, 1);
-    });
+    const plantedTrees: PlantedTreeEvent[] = [];
+    const removedTrees: RemovedTreeEvent[] = [];
+    this.changeTracker.syncProps(
+      (x, z) => {
+        markChunkForCell(this.dirtyProps, x, z, grid.width, grid.depth, 1);
+      },
+      (x, y, z, type) => {
+        plantedTrees.push({ x, y, z, type });
+      },
+      (x, y, z, type, growth) => {
+        removedTrees.push({ x, y, z, type, growth });
+      }
+    );
+    if (plantedTrees.length > 0) {
+      this.propRenderer.queueForesterTrees(plantedTrees, this.sim.buildings.getAll());
+    }
+    if (removedTrees.length > 0) {
+      this.propRenderer.queueWoodcutterTrees(removedTrees, this.sim.buildings.getAll());
+    }
     if (!this.initialized) {
       this.initialized = true;
       this.sandBuilder.rebuildAll(grid);
@@ -2068,15 +2086,27 @@ export class VoxelScene {
     }
 
     const timeTicks = this.sim.tick + this.sim.tickProgress;
+    const now = performance.now();
     this.waterNormal.offset.set(timeTicks * 0.0021, timeTicks * 0.0013);
-    if (this.buildingRenderer.sync(this.sim.buildings.getAll(), timeTicks)) {
+    if (this.buildingRenderer.sync(this.sim.buildings.getAll(), timeTicks, now)) {
       this.invalidateShadows();
     }
-    this.propRenderer.syncFarms(
-      this.sim.buildings.getAll(), timeTicks, this.sim.tickProgress,
-      (x, z) => this.getSurfaceHeightAt(x, z)
+    const revealedTrees = this.propRenderer.syncWorkers(
+      this.sim.buildings.getAll(), grid, timeTicks, this.sim.tickProgress,
+      (x, z) => this.getSurfaceHeightAt(x, z),
+      (buildingId, open) => this.buildingRenderer.setDoorOpen(buildingId, open)
     );
-    if (this.falconetRenderer.sync(this.sim.buildings.getAll())) this.invalidateShadows();
+    for (let i = 0; i < revealedTrees.length; i++) {
+      const cell = revealedTrees[i];
+      markChunkForCell(this.dirtyProps, cell.x, cell.z, grid.width, grid.depth, 1);
+    }
+    if (this.falconetRenderer.sync(
+      this.sim.buildings.getAll(),
+      this.sim.enemyManager.getAll(),
+      this.sim.artillery.getPendingShots(),
+      events,
+      timeTicks
+    )) this.invalidateShadows();
     this.updateGhost();
     this.syncUnit(events);
     this.carrierRenderer.sync(
@@ -2091,7 +2121,7 @@ export class VoxelScene {
       this.getAimPreview()
     );
     this.enemyRenderer.sync(this.sim.enemyManager.getAll(), this.sim.combatTick, this.sim.combatTickProgress);
-    if (this.townHallRenderer.sync(this.sim.townHall)) this.invalidateShadows();
+    if (this.townHallRenderer.sync(this.sim.townHall, now)) this.invalidateShadows();
     this.cannonWarningRenderer.sync(this.sim.artillery.getPendingShots());
     this.trapRenderer.sync(
       this.sim.grid,
@@ -2099,7 +2129,7 @@ export class VoxelScene {
       this.getDraftLink(),
       this.sim.combatTick
     );
-    if (this.mountainBuilder.updateLod(this.camera.position, performance.now())) {
+    if (this.mountainBuilder.updateLod(this.camera.position, now)) {
       // Mountains are shadow casters: a LOD swap changes what the cached shadow map holds.
       this.invalidateShadows();
     }
