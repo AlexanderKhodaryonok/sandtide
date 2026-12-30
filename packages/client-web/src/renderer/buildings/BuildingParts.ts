@@ -90,6 +90,26 @@ export const CHARCOAL_LIGHT = standardMaterial(0x3f3f46, 0.88, 0.05);
 export const LEATHER = standardMaterial(0x7c4a2d, 0.9, 0.02);
 export const SUGAR_GREEN = standardMaterial(0x4d7c0f, 0.82);
 export const SUGAR_LIGHT = standardMaterial(0x84cc16, 0.76);
+// Shared farm, distillery and fishing accents. Treat these materials as immutable:
+// clone them in a model before animating colour, opacity or emissive state.
+export const STRAW = standardMaterial(0xd9b45c, 0.9);
+export const STRAW_DARK = standardMaterial(0xb98b2e, 0.92);
+export const RIBBON = SCARLET;
+export const BAMBOO = standardMaterial(0xb7a65a, 0.78);
+export const GLASS_GREEN = standardMaterial(0x2e7d5b, 0.2, 0.05, true);
+GLASS_GREEN.transparent = true;
+GLASS_GREEN.opacity = 0.55;
+GLASS_GREEN.depthWrite = false;
+export const STEAM = new THREE.MeshBasicMaterial({
+  color: 0xf6c6a8,
+  transparent: true,
+  opacity: 0.4,
+  depthWrite: false
+});
+export const FISH_BLUE = standardMaterial(0x38bdf8, 0.55, 0.1);
+export const FISH_SILVER = standardMaterial(0xcbd5e1, 0.5, 0.25);
+export const FISH_BELLY = standardMaterial(0xe2e8f0, 0.55, 0.1);
+export const FISH_EYE = standardMaterial(0x0f172a, 0.4, 0.1);
 export const SMOKE_DARK = new THREE.MeshBasicMaterial({
   color: 0x1f2937,
   transparent: true,
@@ -423,6 +443,20 @@ export function addRope(
   return mesh;
 }
 
+/** Adds a curved tube through the local points and returns the mesh. */
+export function addCurvedTube(
+  parent: THREE.Object3D,
+  points: readonly THREE.Vector3[],
+  radius: number,
+  material: THREE.Material,
+  tubularSegments = 20,
+  radialSegments = 6
+): THREE.Mesh {
+  const curve = new THREE.CatmullRomCurve3([...points]);
+  const geometry = new THREE.TubeGeometry(curve, tubularSegments, radius, radialSegments, false);
+  return part(parent, geometry, material, 0, 0, 0);
+}
+
 /** A low-poly coil of rope resting on y = 0. */
 export function makeRopeCoil(radius = 0.22): THREE.Group {
   const group = new THREE.Group();
@@ -493,6 +527,119 @@ export function makeCrate(
   part(group, CRATE_BAND_GEO, trim, 0, CRATE_SIZE * 0.5, 0);
   part(group, CRATE_SLAT_GEO, trim, 0, CRATE_SIZE + 0.004, 0, 0, Math.PI / 4);
   part(group, CRATE_SLAT_GEO, trim, 0, CRATE_SIZE + 0.004, 0, 0, -Math.PI / 4);
+  return group;
+}
+
+const OPEN_CRATE_HEIGHT = 0.3;
+const OPEN_CRATE_WALL = 0.032;
+const OPEN_CRATE_FLOOR = 0.035;
+const OPEN_CRATE_LID_HEIGHT = 0.34;
+const OPEN_CRATE_LID_THICKNESS = 0.03;
+const OPEN_CRATE_LID_TILT = 0.32;
+
+/** Adds a unit box scaled to the requested dimensions. */
+function addBoxPart(
+  parent: THREE.Object3D,
+  material: THREE.Material,
+  x: number, y: number, z: number,
+  width: number, height: number, depth: number,
+  rx = 0, ry = 0, rz = 0
+): THREE.Mesh {
+  const mesh = part(parent, UNIT_BOX_GEO, material, x, y, z, rx, ry, rz);
+  mesh.scale.set(width, height, depth);
+  return mesh;
+}
+
+/**
+ * An open-topped wooden crate of the same footprint as makeCrate, resting on y = 0.
+ * Its lid leans against the side so the opening stays clear for filling indicators.
+ */
+export function makeOpenCrate(
+  body: THREE.Material = WOOD_PALE, trim: THREE.Material = WOOD_DARK
+): THREE.Group {
+  const group = new THREE.Group();
+  const half = CRATE_SIZE * 0.5;
+  const wall = OPEN_CRATE_WALL;
+  const inner = CRATE_SIZE - wall * 2;
+
+  // Dark inner floor, with the walls rising from the ground around it.
+  addBoxPart(group, trim, 0, OPEN_CRATE_FLOOR * 0.5, 0, inner, OPEN_CRATE_FLOOR, inner);
+  const wallY = OPEN_CRATE_HEIGHT * 0.5;
+  addBoxPart(group, body, 0, wallY, half - wall * 0.5, CRATE_SIZE, OPEN_CRATE_HEIGHT, wall);
+  addBoxPart(group, body, 0, wallY, -half + wall * 0.5, CRATE_SIZE, OPEN_CRATE_HEIGHT, wall);
+  addBoxPart(group, body, half - wall * 0.5, wallY, 0, wall, OPEN_CRATE_HEIGHT, inner);
+  addBoxPart(group, body, -half + wall * 0.5, wallY, 0, wall, OPEN_CRATE_HEIGHT, inner);
+
+  // Corner strips and a couple of rim slats reinforce the open box.
+  const corner = wall * 1.12;
+  const cornerOffset = half - corner * 0.35;
+  for (const x of [-cornerOffset, cornerOffset]) {
+    for (const z of [-cornerOffset, cornerOffset]) {
+      addBoxPart(group, trim, x, wallY, z, corner, OPEN_CRATE_HEIGHT, corner);
+    }
+  }
+  addBoxPart(group, trim, 0, OPEN_CRATE_HEIGHT - wall * 0.5, half + 0.004, inner, wall * 0.8, wall * 0.6);
+  addBoxPart(group, trim, 0, OPEN_CRATE_HEIGHT - wall * 0.5, -half - 0.004, inner, wall * 0.8, wall * 0.6);
+
+  // Removable lid leaning on the +X side, clear of the opening.
+  const lid = new THREE.Group();
+  const lidX = half + Math.sin(OPEN_CRATE_LID_TILT) * OPEN_CRATE_LID_HEIGHT
+    + Math.cos(OPEN_CRATE_LID_TILT) * OPEN_CRATE_LID_THICKNESS * 0.5;
+  lid.position.set(lidX, Math.sin(OPEN_CRATE_LID_TILT) * OPEN_CRATE_LID_THICKNESS * 0.5, 0.01);
+  lid.rotation.z = OPEN_CRATE_LID_TILT;
+  addBoxPart(lid, body, 0, OPEN_CRATE_LID_HEIGHT * 0.5, 0,
+    OPEN_CRATE_LID_THICKNESS, OPEN_CRATE_LID_HEIGHT, CRATE_SIZE);
+  for (const y of [0.075, OPEN_CRATE_LID_HEIGHT - 0.075]) {
+    addBoxPart(lid, trim, OPEN_CRATE_LID_THICKNESS * 0.5 + 0.009, y, 0,
+      0.018, 0.04, CRATE_SIZE + 0.02);
+  }
+  group.add(lid);
+  return group;
+}
+
+// Sugar-cane sheaf pieces: a unit-height stalk, a faceted leaf and a binding ring.
+const CANE_STALK_GEO = new THREE.CylinderGeometry(0.018, 0.024, 1, 6);
+const CANE_LEAF_GEO = new THREE.ConeGeometry(0.035, 0.2, 4);
+const CANE_TIE_GEO = new THREE.TorusGeometry(0.055, 0.012, 5, 10);
+
+/** A tied sugar-cane sheaf standing on y = 0, centred on its origin. */
+export function makeCaneSheaf(height: number, variant = 0): THREE.Group {
+  const group = new THREE.Group();
+  const safeHeight = Math.max(height, 0.001);
+  const variantParity = Math.abs(variant) % 2;
+  const stalkCount = 3 + variantParity;
+  const phase = variant * 0.7;
+
+  for (let s = 0; s < stalkCount; s++) {
+    const angle = (s / stalkCount) * Math.PI * 2 + phase;
+    const stalkHeight = safeHeight * (0.88 + (s % 2) * 0.12);
+    const tiltX = Math.sin(angle) * 0.11;
+    const tiltZ = Math.cos(angle) * 0.11;
+    const axis = UP.clone().applyEuler(new THREE.Euler(tiltX, 0, tiltZ));
+    const length = stalkHeight / Math.max(axis.y, 0.001);
+    const baseX = Math.cos(angle) * 0.035;
+    const baseZ = Math.sin(angle) * 0.035;
+    const material = (s + variantParity) % 2 === 0 ? SUGAR_GREEN : SUGAR_LIGHT;
+    const stalk = part(
+      group, CANE_STALK_GEO, material,
+      baseX + axis.x * length * 0.5, stalkHeight * 0.5, baseZ + axis.z * length * 0.5,
+      tiltX, 0, tiltZ
+    );
+    stalk.scale.y = length;
+  }
+
+  const tieHeight = safeHeight * (0.4 + (Math.abs(variant) % 3) * 0.02);
+  part(group, CANE_TIE_GEO, STRAW_DARK, 0, tieHeight, 0, Math.PI / 2);
+  const leafCount = 2 + variantParity;
+  for (let l = 0; l < leafCount; l++) {
+    const angle = phase + (l / leafCount) * Math.PI * 2 + 0.6;
+    const leaf = part(
+      group, CANE_LEAF_GEO, l % 2 === 0 ? SUGAR_LIGHT : SUGAR_GREEN,
+      Math.cos(angle) * 0.06, safeHeight * (0.84 + l * 0.04), Math.sin(angle) * 0.06,
+      Math.sin(angle) * 0.7, angle, -Math.cos(angle) * 0.7
+    );
+    leaf.scale.set(1, 1.1, 0.6);
+  }
   return group;
 }
 
