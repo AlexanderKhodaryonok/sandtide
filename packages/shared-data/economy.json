@@ -180,7 +180,7 @@
     "Quarry": {
       "label": "Каменоломня",
       "note": "добывает гранит из залежей",
-      "size": 2,
+      "size": 3,
       "buildCost": { "Planks": 10 },
       "allowedTerrains": ["Beach", "Grove", "Rock"],
       "spawnsCarrier": true,

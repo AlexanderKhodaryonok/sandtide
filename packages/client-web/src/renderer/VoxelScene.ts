@@ -2092,7 +2092,7 @@ export class VoxelScene {
       this.invalidateShadows();
     }
     const revealedTrees = this.propRenderer.syncWorkers(
-      this.sim.buildings.getAll(), timeTicks, this.sim.tickProgress,
+      this.sim.buildings.getAll(), grid, timeTicks, this.sim.tickProgress,
       (x, z) => this.getSurfaceHeightAt(x, z),
       (buildingId, open) => this.buildingRenderer.setDoorOpen(buildingId, open)
     );

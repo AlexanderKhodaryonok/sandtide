@@ -1,10 +1,12 @@
 import {
-  Building, CaneFarm, ForesterHut, PropType, VoxelGrid, WoodcutterHut, getPropMaxHp
+  Building, CaneFarm, ForesterHut, PropType, Quarry, VoxelGrid, WoodcutterHut,
+  getPropMaxHp
 } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { CaneFarmRenderer } from "./CaneFarmRenderer";
 import { ForesterHutRenderer } from "./ForesterHutRenderer";
+import { QuarryRenderer } from "./QuarryRenderer";
 import { RemovedTreeEvent, WoodcutterHutRenderer } from "./WoodcutterHutRenderer";
 import {
   CHUNK_SIZE,
@@ -254,6 +256,7 @@ export class PropRenderer {
   private readonly farmRenderer: CaneFarmRenderer;
   private readonly foresterRenderer: ForesterHutRenderer;
   private readonly woodcutterRenderer: WoodcutterHutRenderer;
+  private readonly quarryRenderer: QuarryRenderer;
   private chunks: (PropChunk | null)[] = [];
   private chunkCols = 0;
   private chunkRows = 0;
@@ -270,6 +273,7 @@ export class PropRenderer {
     this.farmRenderer = new CaneFarmRenderer(scene);
     this.foresterRenderer = new ForesterHutRenderer(scene);
     this.woodcutterRenderer = new WoodcutterHutRenderer(scene);
+    this.quarryRenderer = new QuarryRenderer(scene);
   }
 
   /** Registers freshly planted tree cells so the forester can walk to them before they are drawn. */
@@ -296,9 +300,10 @@ export class PropRenderer {
     this.woodcutterRenderer.queueRemovedTrees(events, woodcutters);
   }
 
-  /** Updates planters, harvest crates, foresters and woodcutters. Returns tree cells to refresh. */
+  /** Updates planters, harvest crates, foresters, woodcutters and quarrymen. Returns tree cells to refresh. */
   public syncWorkers(
     buildings: readonly Building[],
+    grid: VoxelGrid,
     timeTicks: number, tickProgress: number,
     heightAt: (wx: number, wz: number) => number,
     setDoorOpen: (buildingId: number, open: boolean) => void
@@ -306,15 +311,18 @@ export class PropRenderer {
     const farms: CaneFarm[] = [];
     const foresters: ForesterHut[] = [];
     const woodcutters: WoodcutterHut[] = [];
+    const quarries: Quarry[] = [];
     for (let i = 0; i < buildings.length; i++) {
       const building = buildings[i];
       if (building instanceof CaneFarm) farms.push(building);
       else if (building instanceof ForesterHut) foresters.push(building);
       else if (building instanceof WoodcutterHut) woodcutters.push(building);
+      else if (building instanceof Quarry) quarries.push(building);
     }
     this.farmRenderer.sync(farms, timeTicks, tickProgress, heightAt);
     const revealed = this.foresterRenderer.sync(foresters, timeTicks, heightAt, setDoorOpen);
     const chopped = this.woodcutterRenderer.sync(woodcutters, timeTicks, heightAt, setDoorOpen);
+    this.quarryRenderer.sync(quarries, grid, timeTicks, heightAt);
     for (let i = 0; i < chopped.length; i++) {
       const cell = chopped[i];
       revealed.push({ x: cell.x, y: cell.y, z: cell.z, type: cell.type });
@@ -662,6 +670,7 @@ export class PropRenderer {
     this.farmRenderer.dispose();
     this.foresterRenderer.dispose();
     this.woodcutterRenderer.dispose();
+    this.quarryRenderer.dispose();
     this.pickGeometry.dispose();
     this.pickMaterial.dispose();
   }

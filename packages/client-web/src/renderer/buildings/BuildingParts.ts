@@ -63,6 +63,7 @@ export const CANVAS_DARK = flatMaterial(0xbfa77f, 0.9, 0.02, true);
 export const PALM_LEAF = flatMaterial(0x3f7d3a, 0.82);
 export const PALM_LEAF_DARK = flatMaterial(0x2c5e2e, 0.86);
 export const BONE = flatMaterial(0xf4ead2, 0.82);
+export const RUST = flatMaterial(0xa64b2a, 0.86, 0.18);
 export const WINDOW_LIT = new THREE.MeshStandardMaterial({
   color: 0xffd27a,
   emissive: 0xc76b12,
@@ -408,6 +409,7 @@ const ROPE_SEGMENT_GEO = new THREE.CylinderGeometry(1, 1, 1, 6, 1);
 const ROPE_COIL_GEO = new THREE.TorusGeometry(1, 0.18, 5, 10);
 const LIFEBUOY_RING_GEO = new THREE.TorusGeometry(0.19, 0.065, 6, 12);
 const LIFEBUOY_BAND_GEO = new THREE.TorusGeometry(0.19, 0.071, 6, 3, Math.PI * 0.2);
+const CHAIN_LINK_GEO = new THREE.TorusGeometry(1, 0.28, 5, 8);
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** Raises a crooked timber beam between two local points. */
@@ -441,6 +443,39 @@ export function addRope(
   mesh.scale.set(radius, Math.max(length, 0.001), radius);
   parent.add(mesh);
   return mesh;
+}
+
+/**
+ * Hangs a sagging chain of alternating torus links between two local points.
+ * The curve is a quadratic Bezier whose midpoint drops by `sag`; links use IRON
+ * unless a different material is supplied. Returns the chain group.
+ */
+export function addChain(
+  parent: THREE.Object3D,
+  from: THREE.Vector3,
+  to: THREE.Vector3,
+  linkSize = 0.03,
+  sag = 0,
+  material: THREE.Material = IRON
+): THREE.Group {
+  const group = new THREE.Group();
+  const control = from.clone().add(to).multiplyScalar(0.5);
+  control.y -= sag * 2;
+  const curve = new THREE.QuadraticBezierCurve3(from.clone(), control, to.clone());
+  const length = curve.getLength();
+  const linkLength = Math.max(linkSize * 1.12, 0.001);
+  const count = Math.max(2, Math.round(length / (linkLength * 1.45)));
+  for (let i = 0; i < count; i++) {
+    const t = (i + 0.5) / count;
+    const link = new THREE.Mesh(CHAIN_LINK_GEO, material);
+    link.position.copy(curve.getPoint(t));
+    link.quaternion.setFromUnitVectors(UP, curve.getTangent(t).normalize());
+    if (i % 2 === 1) link.rotateY(Math.PI / 2);
+    link.scale.set(linkSize, linkLength, linkSize * 0.72);
+    group.add(link);
+  }
+  parent.add(group);
+  return group;
 }
 
 /** Adds a curved tube through the local points and returns the mesh. */
