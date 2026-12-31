@@ -1,5 +1,5 @@
 import gridConfig from "../../../shared-data/grid.json";
-import { FORESTRY, SUGAR_CANE_CROP } from "./PropConfig";
+import { FORESTRY, getCropRules } from "./PropConfig";
 import { PropType } from "./PropType";
 import { VoxelGrid } from "./VoxelGrid";
 
@@ -19,23 +19,21 @@ function isGrowingProp(type: PropType): boolean {
   return (
     type === PropType.PalmTree ||
     type === PropType.ForestTree ||
-    type === PropType.SugarCaneCrop
+    getCropRules(type) !== null
   );
 }
 
 function matureGrowthOf(type: PropType): number {
-  return type === PropType.SugarCaneCrop
-    ? SUGAR_CANE_CROP.matureGrowth
-    : FORESTRY.matureGrowth;
+  const crop = getCropRules(type);
+  return crop !== null ? crop.matureGrowth : FORESTRY.matureGrowth;
 }
 
 function defaultGrowSecOf(type: PropType): number {
-  return type === PropType.SugarCaneCrop
-    ? SUGAR_CANE_CROP.growSec
-    : FORESTRY.defaultTreeGrowSec;
+  const crop = getCropRules(type);
+  return crop !== null ? crop.growSec : FORESTRY.defaultTreeGrowSec;
 }
 
-/** Grows planted trees and sugar cane deterministically toward mature growth. */
+/** Grows planted trees and field crops deterministically toward mature growth. */
 export class PropGrowthSystem {
   private readonly tracked: GrowingProp[] = [];
 
@@ -46,9 +44,10 @@ export class PropGrowthSystem {
     this.register(x, y, z, treeGrowSec);
   }
 
-  /** Registers a planted or harvested sugar cane bed; growth lasts cropGrowSec seconds. */
+  /** Registers a planted or harvested crop bed using its terrain.json growth time. */
   public trackCrop(x: number, y: number, z: number): void {
-    this.register(x, y, z, SUGAR_CANE_CROP.growSec);
+    const crop = getCropRules(this.grid.getPropType(x, y, z));
+    if (crop !== null) this.register(x, y, z, crop.growSec);
   }
 
   public get count(): number {

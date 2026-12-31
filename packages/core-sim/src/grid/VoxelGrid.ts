@@ -3,7 +3,7 @@ import materialsConfig from "../../../shared-data/materials.json";
 import {
   BlockType, isClimbableBlock, isNaturalGround, isSlopeOrCliffBlock, isSolidBlock
 } from "./BlockType";
-import { SUGAR_CANE_CROP } from "./PropConfig";
+import { getCropRules } from "./PropConfig";
 import {
   PropType, isBlockingProp, isConstructionBlockingProp, isCropProp, isTreeProp
 } from "./PropType";
@@ -339,16 +339,17 @@ export class VoxelGrid {
     const support = this.blockType[this.getIndex(x, y - 1, z)] as BlockType;
     if (type === PropType.OreVein && support !== BlockType.SlopeRock) return false;
     if (type === PropType.GraniteDeposit && !isNaturalGround(support)) return false;
-    if (type === PropType.SugarCaneCrop && support !== BlockType.GrassSoil) return false;
+    const cropRules = getCropRules(type);
+    if (cropRules !== null && support !== BlockType.GrassSoil) return false;
     this.propType[idx] = type;
     this.propHp[idx] = Math.max(1, Math.min(255, Math.floor(hp)));
     const defaultGrowth =
       type === PropType.PalmTree || type === PropType.ForestTree ? 100 :
-      type === PropType.SugarCaneCrop ? SUGAR_CANE_CROP.minGrowth : 0;
+      cropRules !== null ? cropRules.minGrowth : 0;
     const value = growth === undefined ? defaultGrowth : growth;
     this.propGrowth[idx] = Math.max(0, Math.min(100, Math.floor(value)));
     const growing = type === PropType.PalmTree || type === PropType.ForestTree ||
-      type === PropType.SugarCaneCrop;
+      cropRules !== null;
     if (growing && this.propGrowth[idx] > 0 && this.propGrowth[idx] < 100) {
       this.newGrowingProps.push(idx);
     }

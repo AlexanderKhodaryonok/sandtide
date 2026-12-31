@@ -18,6 +18,8 @@ export interface ModelPreviewOptions {
   readonly shore?: ShorePreviewOptions;
   /** Far zoom limit override for models with a long shore boardwalk. */
   readonly maxDistance?: number;
+  /** Radius of the floating sand diorama disc; defaults to 3. */
+  readonly dioramaRadius?: number;
   /** Explicit buffer limits for planned buildings without an economy.json definition. */
   readonly inputMax?: number;
   readonly outputMax?: number;
@@ -44,9 +46,9 @@ export function startModelPreview(options: ModelPreviewOptions): void {
 
   const canvas = byId<HTMLCanvasElement>("scene");
   const workingInput = byId<HTMLInputElement>("working");
-  const inputRange = byId<HTMLInputElement>("input-fill");
+  const inputRange = document.getElementById("input-fill") as HTMLInputElement | null;
   const outputRange = byId<HTMLInputElement>("output-fill");
-  const inputValue = byId<HTMLElement>("input-value");
+  const inputValue = document.getElementById("input-value");
   const outputValue = byId<HTMLElement>("output-value");
   const statusBadge = byId<HTMLElement>("status");
   const autoRotateInput = byId<HTMLInputElement>("auto-rotate");
@@ -64,9 +66,11 @@ export function startModelPreview(options: ModelPreviewOptions): void {
   renderer.toneMappingExposure = 1.12;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
+  const dioramaRadius = options.dioramaRadius ?? 3;
+  const dioramaExtra = Math.max(0, dioramaRadius - 3);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x8ec5d6);
-  scene.fog = new THREE.Fog(0x8ec5d6, 8.5, 18);
+  scene.fog = new THREE.Fog(0x8ec5d6, 8.5 + dioramaExtra * 1.8, 18 + dioramaExtra * 3.2);
 
   const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 100);
   const HOME_TARGET = options.homeTarget;
@@ -99,12 +103,14 @@ export function startModelPreview(options: ModelPreviewOptions): void {
   sun.target.position.set(0, 0.75, -0.05);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -3.2;
-  sun.shadow.camera.right = 3.2;
-  sun.shadow.camera.top = 3.2;
-  sun.shadow.camera.bottom = -3.2;
+  const shadowExtent = Math.max(3.2, dioramaRadius * 1.04);
+  sun.shadow.camera.left = -shadowExtent;
+  sun.shadow.camera.right = shadowExtent;
+  sun.shadow.camera.top = shadowExtent;
+  sun.shadow.camera.bottom = -shadowExtent;
   sun.shadow.camera.near = 0.5;
-  sun.shadow.camera.far = 16;
+  sun.shadow.camera.far = 16 + dioramaExtra * 2;
+  sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.02;
   scene.add(sun, sun.target);
@@ -114,8 +120,9 @@ export function startModelPreview(options: ModelPreviewOptions): void {
   scene.add(fill);
 
   // Sea plane: either the default floating-sand diorama or a shore bank for a pier.
+  const waterSize = Math.max(40, dioramaRadius * 9);
   const water = new THREE.Mesh(
-    new THREE.PlaneGeometry(40, 40),
+    new THREE.PlaneGeometry(waterSize, waterSize),
     new THREE.MeshStandardMaterial({ color: 0x3f8ea8, roughness: 0.42, metalness: 0.08 })
   );
   water.rotation.x = -Math.PI / 2;
@@ -135,7 +142,7 @@ export function startModelPreview(options: ModelPreviewOptions): void {
     bank.receiveShadow = true;
     scene.add(bank);
   } else {
-    const sand = new THREE.Mesh(new THREE.CircleGeometry(3.0, 64), sandMaterial);
+    const sand = new THREE.Mesh(new THREE.CircleGeometry(dioramaRadius, 64), sandMaterial);
     sand.rotation.x = -Math.PI / 2;
     sand.position.y = -0.006;
     sand.receiveShadow = true;
@@ -157,7 +164,9 @@ export function startModelPreview(options: ModelPreviewOptions): void {
   } as unknown as Building;
 
   function updateLabels(): void {
-    inputValue.textContent = `${Math.round(inputFill * INPUT_MAX)} / ${INPUT_MAX}`;
+    if (inputValue !== null) {
+      inputValue.textContent = `${Math.round(inputFill * INPUT_MAX)} / ${INPUT_MAX}`;
+    }
     outputValue.textContent = `${Math.round(outputFill * OUTPUT_MAX)} / ${OUTPUT_MAX}`;
     statusBadge.textContent = working ? "работает" : "простой";
     statusBadge.dataset.state = working ? "on" : "off";
@@ -168,8 +177,14 @@ export function startModelPreview(options: ModelPreviewOptions): void {
     updateLabels();
   }
 
-  inputRange.max = String(INPUT_MAX);
-  inputRange.value = String(startInput);
+  if (inputRange !== null) {
+    inputRange.max = String(INPUT_MAX);
+    inputRange.value = String(startInput);
+    inputRange.addEventListener("input", () => {
+      inputFill = Number(inputRange.value) / INPUT_MAX;
+      syncBuffers();
+    });
+  }
   outputRange.max = String(OUTPUT_MAX);
   outputRange.value = String(startOutput);
   syncBuffers();
@@ -177,11 +192,6 @@ export function startModelPreview(options: ModelPreviewOptions): void {
   workingInput.addEventListener("change", () => {
     working = workingInput.checked;
     updateLabels();
-  });
-
-  inputRange.addEventListener("input", () => {
-    inputFill = Number(inputRange.value) / INPUT_MAX;
-    syncBuffers();
   });
 
   outputRange.addEventListener("input", () => {

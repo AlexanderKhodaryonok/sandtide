@@ -21,7 +21,8 @@ export enum BuildingType {
   IronMine = 13,
   Tavern = 14,
   Mint = 15,
-  TradingPier = 16
+  TradingPier = 16,
+  WheatFarm = 17
 }
 
 /** Why a building cannot be put where the player asked for it. None when it can. */
@@ -51,7 +52,7 @@ export enum BuildRejectReason {
   NoDeposit = 11,
   /** A quarry or iron mine must stand next to a deposit, not on top of its cells. */
   DepositInFootprint = 12,
-  /** A cane farm cannot fit all of its circular fields around the footprint. */
+  /** A field farm cannot fit all of its circular fields around the footprint. */
   NotEnoughFieldSpace = 13,
   /** A water-footprint building needs its whole footprint over open sea. */
   NotInWater = 14

@@ -95,6 +95,9 @@ export const SUGAR_LIGHT = standardMaterial(0x84cc16, 0.76);
 // clone them in a model before animating colour, opacity or emissive state.
 export const STRAW = standardMaterial(0xd9b45c, 0.9);
 export const STRAW_DARK = standardMaterial(0xb98b2e, 0.92);
+export const WHEAT_GOLD = flatMaterial(0xe7bf55, 0.86);
+export const WHEAT_LIGHT = flatMaterial(0xf3d77a, 0.84);
+export const WHEAT_DARK = flatMaterial(0xc39034, 0.88);
 export const RIBBON = SCARLET;
 export const BAMBOO = standardMaterial(0xb7a65a, 0.78);
 export const GLASS_GREEN = standardMaterial(0x2e7d5b, 0.2, 0.05, true);
@@ -682,6 +685,54 @@ export function makeCaneSheaf(height: number, variant = 0): THREE.Group {
     );
     leaf.scale.set(1, 1.1, 0.6);
   }
+  return group;
+}
+
+// Wheat sheaf pieces: golden stalks, faceted grain ears and a rope binding.
+const WHEAT_STALK_GEO = new THREE.CylinderGeometry(0.012, 0.016, 1, 5);
+const WHEAT_HEAD_GEO = new THREE.SphereGeometry(0.03, 6, 4);
+const WHEAT_AWN_GEO = new THREE.ConeGeometry(0.014, 0.13, 4);
+const WHEAT_TIE_GEO = new THREE.TorusGeometry(0.052, 0.012, 5, 10);
+
+/** A tied golden wheat sheaf standing on y = 0, centred on its origin. */
+export function makeWheatSheaf(height: number, variant = 0): THREE.Group {
+  const group = new THREE.Group();
+  const safeHeight = Math.max(height, 0.001);
+  const parity = Math.abs(variant) % 2;
+  const stalkCount = 4 + parity;
+  const phase = variant * 0.83;
+
+  for (let s = 0; s < stalkCount; s++) {
+    const angle = (s / stalkCount) * Math.PI * 2 + phase;
+    const stalkHeight = safeHeight * (0.86 + (s % 3) * 0.07);
+    const tiltX = Math.sin(angle) * 0.13;
+    const tiltZ = Math.cos(angle) * 0.13;
+    const axis = UP.clone().applyEuler(new THREE.Euler(tiltX, 0, tiltZ));
+    const length = stalkHeight / Math.max(axis.y, 0.001);
+    const baseX = Math.cos(angle) * 0.03;
+    const baseZ = Math.sin(angle) * 0.03;
+    const stalk = part(
+      group, WHEAT_STALK_GEO, s % 2 === 0 ? WHEAT_GOLD : WHEAT_LIGHT,
+      baseX + axis.x * length * 0.5, stalkHeight * 0.5, baseZ + axis.z * length * 0.5,
+      tiltX, 0, tiltZ
+    );
+    stalk.scale.y = length;
+    const headX = baseX + axis.x * length;
+    const headZ = baseZ + axis.z * length;
+    const head = part(
+      group, WHEAT_HEAD_GEO, s % 3 === 0 ? WHEAT_DARK : WHEAT_GOLD,
+      headX, stalkHeight + 0.01, headZ, 0, angle, Math.sin(angle) * 0.25
+    );
+    head.scale.set(0.72, 2.2, 0.72);
+    part(
+      group, WHEAT_AWN_GEO, WHEAT_LIGHT,
+      headX + Math.sin(angle) * 0.015, stalkHeight + 0.12, headZ + Math.cos(angle) * 0.015,
+      Math.sin(angle) * 0.35, angle, -Math.cos(angle) * 0.35
+    );
+  }
+  const tieHeight = safeHeight * (0.38 + (Math.abs(variant) % 3) * 0.025);
+  part(group, WHEAT_TIE_GEO, STRAW_DARK, 0, tieHeight, 0, Math.PI / 2);
+  part(group, WHEAT_TIE_GEO, ROPE, 0, tieHeight + 0.012, 0, Math.PI / 2);
   return group;
 }
 

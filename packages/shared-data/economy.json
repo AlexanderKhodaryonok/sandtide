@@ -17,6 +17,10 @@
       "label": "Сахарный тростник",
       "costLabel": "сахарного тростника"
     },
+    "Grain": {
+      "label": "Зерно",
+      "costLabel": "зерна"
+    },
     "Rum": {
       "label": "Ром",
       "costLabel": "рома"
@@ -72,6 +76,7 @@
     "Planks": 25,
     "Logs": 0,
     "SugarCane": 0,
+    "Grain": 0,
     "Rum": 10,
     "Coal": 0,
     "IronOre": 0,
@@ -88,6 +93,7 @@
     "Planks": 10000,
     "Logs": 10000,
     "SugarCane": 10000,
+    "Grain": 10000,
     "Rum": 10000,
     "Coal": 10000,
     "IronOre": 10000,
@@ -115,6 +121,7 @@
       "Gold",
       "IronOre",
       "SugarCane",
+      "Grain",
       "Fish",
       "Bread",
       "CrabMeat",
@@ -355,6 +362,36 @@
       "inputs": {},
       "outputs": {
         "SugarCane": 2
+      }
+    },
+    "WheatFarm": {
+      "label": "Пшеничная ферма",
+      "note": "выращивает зерно",
+      "size": 2,
+      "buildCost": {
+        "Planks": 8
+      },
+      "allowedTerrains": [
+        "Grove"
+      ],
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
+      "fieldCount": 3,
+      "fieldRadius": 2,
+      "fieldSearchRadius": 7,
+      "harvestSec": 1.5,
+      "plantSec": 1.5,
+      "workerWalkSpeedCellsPerSec": 2.5,
+      "inputBufferMax": 0,
+      "outputBufferMax": 8,
+      "inputs": {},
+      "outputs": {
+        "Grain": 2
       }
     },
     "Quarry": {

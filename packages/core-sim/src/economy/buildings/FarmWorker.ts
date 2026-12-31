@@ -1,6 +1,6 @@
 import { VoxelGrid } from "../../grid/VoxelGrid";
 
-export enum CaneFarmerState {
+export enum FarmWorkerState {
   Idle = 0,
   MovingToPlant = 1,
   Planting = 2,
@@ -30,8 +30,8 @@ function axisStep(from: number, target: number, budget: number): number {
  * thousandths of a cell so renders can interpolate between economy ticks while the
  * simulation only advances through step().
  */
-export class CaneFarmer {
-  public state: CaneFarmerState = CaneFarmerState.Idle;
+export class FarmWorker {
+  public state: FarmWorkerState = FarmWorkerState.Idle;
   public carryingCrop: boolean = false;
   private xMilli: number;
   private yMilli: number;

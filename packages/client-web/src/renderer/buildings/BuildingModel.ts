@@ -19,6 +19,7 @@ export function isDoorAnimatedModel(model: BuildingModel): model is DoorAnimated
   return typeof (model as Partial<DoorAnimatedModel>).setDoorOpen === "function";
 }
 
+
 /** Whether a building is in the middle of a production/work cycle. */
 export function isBuildingWorking(building: Building): boolean {
   return building.isWorking;

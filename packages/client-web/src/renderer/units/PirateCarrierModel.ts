@@ -165,21 +165,23 @@ function buildHeadGeometry(): THREE.BufferGeometry {
   return b.build();
 }
 
-function buildTailsGeometry(): THREE.BufferGeometry {
+function buildTailsGeometry(
+  light: number = P.bandana, dark: number = P.bandanaDark
+): THREE.BufferGeometry {
   const b = new UnitPartBuilder();
   const long = new THREE.ConeGeometry(0.055, 0.19, 4);
   long.translate(0, 0.095, 0);
   long.rotateY(Math.PI / 4);
   long.rotateX(Math.PI + 0.95);
   long.scale(0.65, 1, 1);
-  b.add(long, P.bandana);
+  b.add(long, light);
   const short = new THREE.ConeGeometry(0.05, 0.15, 4);
   short.translate(0, 0.075, 0);
   short.rotateY(Math.PI / 4);
   short.rotateX(Math.PI + 1.18);
   short.rotateY(-0.35);
   short.scale(0.65, 1, 1);
-  b.add(short, P.bandanaDark);
+  b.add(short, dark);
   return b.build();
 }
 
@@ -199,6 +201,153 @@ function buildLegGeometry(): THREE.BufferGeometry {
   b.add(new THREE.CylinderGeometry(0.072, 0.072, 0.026, 8), P.bootCuff, { y: -0.08 });
   b.add(new THREE.CylinderGeometry(0.064, 0.07, 0.065, 8), P.boot, { y: -0.115 });
   b.add(new THREE.SphereGeometry(0.055, 8, 6), P.boot, {
+    y: -0.132, z: 0.035, sx: 1.05, sy: 0.5, sz: 1
+  });
+  return b.build();
+}
+
+// --- Second carrier look: the former wheat-cart driver, now a hauler ---
+
+const D = {
+  skin: 0xc7885a, skinShade: 0xb27348, nose: 0xcf8a58, blush: 0xb87552,
+  bandana: 0x9c2b25, bandanaDark: 0x6c1b18, beard: 0xb8572c, beardDark: 0x8a3b1d,
+  shirt: 0xe7ddc6, stripe: 0x29465b, vest: 0x4a3222, vestDark: 0x312015,
+  belt: 0x3d2818, pants: 0x2e3842, boot: 0x291b13, bootCuff: 0x4b3121,
+  rope: 0xc8a56a, glove: 0x985a2c, gloveCuff: 0x6b3d1d, gold: 0xe8b923,
+  eyeWhite: 0xf8fafc, pupil: 0x141c24, mouth: 0x542a20,
+  pack: 0x7a4d2b, packDark: 0x57341b, blanket: 0x8e2f24
+} as const;
+
+function buildDriverTorsoGeometry(): THREE.BufferGeometry {
+  const b = new UnitPartBuilder();
+  const zs = 0.88;
+  const bands = [
+    { y: 0.015, h: 0.06, top: 0.18, bottom: 0.156, color: D.stripe },
+    { y: 0.075, h: 0.06, top: 0.196, bottom: 0.18, color: D.shirt },
+    { y: 0.135, h: 0.06, top: 0.194, bottom: 0.198, color: D.stripe },
+    { y: 0.195, h: 0.06, top: 0.17, bottom: 0.194, color: D.shirt },
+    { y: 0.25, h: 0.05, top: 0.114, bottom: 0.17, color: D.stripe }
+  ];
+  for (const band of bands) {
+    b.add(new THREE.CylinderGeometry(band.top, band.bottom, band.h, 12, 1), band.color, {
+      y: band.y, sz: zs
+    });
+  }
+  b.add(new THREE.CylinderGeometry(0.104, 0.124, 0.034, 10), D.stripe, { y: 0.274, sz: zs });
+  b.add(new THREE.CylinderGeometry(0.19, 0.186, 0.046, 12, 1), D.belt, { y: 0.032, sz: zs * 1.01 });
+  b.add(new THREE.BoxGeometry(0.064, 0.054, 0.028), D.gold, { y: 0.032, z: 0.166 });
+  b.add(new THREE.BoxGeometry(0.03, 0.024, 0.032), D.belt, { y: 0.032, z: 0.173 });
+  // Open leather vest: back panel, side panels and lapels over the striped shirt.
+  b.add(new THREE.BoxGeometry(0.3, 0.24, 0.055), D.vest, { y: 0.145, z: -0.145 });
+  for (const side of [-1, 1]) {
+    b.add(new THREE.BoxGeometry(0.07, 0.235, 0.14), D.vest, {
+      x: side * 0.155, y: 0.15, z: -0.025, rz: side * 0.055
+    });
+    b.add(new THREE.BoxGeometry(0.065, 0.11, 0.04), D.vestDark, {
+      x: side * 0.108, y: 0.215, z: 0.115, rx: 0.06, rz: side * 0.3
+    });
+    b.add(new THREE.BoxGeometry(0.03, 0.16, 0.026), D.vestDark, {
+      x: side * 0.135, y: 0.11, z: 0.145, rz: side * 0.2
+    });
+    b.add(new THREE.SphereGeometry(0.016, 6, 4), D.gold, {
+      x: side * 0.07, y: 0.18, z: 0.158
+    });
+  }
+  // Stuffed pack with bedroll and rope straps, plus a coil of spare rope at the hip.
+  b.add(new THREE.SphereGeometry(0.145, 10, 8), D.pack, {
+    y: 0.14, z: -0.2, sx: 1.04, sy: 1, sz: 0.7
+  });
+  b.add(new THREE.CylinderGeometry(0.062, 0.09, 0.08, 8), D.packDark, { y: 0.275, z: -0.2 });
+  b.add(new THREE.TorusGeometry(0.064, 0.013, 5, 10).rotateX(Math.PI / 2), D.rope, {
+    y: 0.283, z: -0.2
+  });
+  b.add(new THREE.CylinderGeometry(0.05, 0.05, 0.31, 8), D.blanket, {
+    y: 0.325, z: -0.2, rz: Math.PI / 2
+  });
+  for (const x of [-0.085, 0.085]) {
+    b.add(new THREE.BoxGeometry(0.03, 0.23, 0.024), D.rope, {
+      x, y: 0.15, z: -0.3, rz: x * 0.8
+    });
+  }
+  b.add(new THREE.TorusGeometry(0.058, 0.016, 5, 11), D.rope, {
+    x: 0.175, y: 0.03, z: 0.075, ry: Math.PI / 2, rx: 0.2
+  });
+  b.add(new THREE.TorusGeometry(0.048, 0.014, 5, 11), D.rope, {
+    x: 0.185, y: 0.028, z: 0.07, ry: Math.PI / 2, rx: 0.15
+  });
+  return b.build();
+}
+
+function buildDriverHeadGeometry(): THREE.BufferGeometry {
+  const b = new UnitPartBuilder();
+  b.add(new THREE.CylinderGeometry(0.056, 0.062, 0.055, 8), D.skinShade, { y: 0.03, z: 0.005 });
+  b.add(new THREE.SphereGeometry(0.131, 12, 9), D.skin, {
+    y: 0.115, z: 0.012, sx: 1.05, sy: 0.98, sz: 1
+  });
+  for (const side of [-1, 1]) {
+    b.add(new THREE.SphereGeometry(0.034, 7, 5), D.skinShade, {
+      x: side * 0.136, y: 0.112, z: 0.005, sx: 0.55, sy: 1, sz: 0.8
+    });
+    b.add(new THREE.SphereGeometry(0.038, 7, 5), D.blush, {
+      x: side * 0.076, y: 0.075, z: 0.105, sx: 1, sy: 0.7, sz: 0.5
+    });
+  }
+  b.add(new THREE.SphereGeometry(0.04, 8, 6), D.nose, {
+    y: 0.095, z: 0.13, sy: 0.98, sz: 1.05
+  });
+  for (const side of [-1, 1]) {
+    b.add(new THREE.SphereGeometry(0.029, 8, 6), D.eyeWhite, {
+      x: side * 0.052, y: 0.14, z: 0.12, sy: 1.05, sz: 0.45
+    });
+    b.add(new THREE.SphereGeometry(0.0125, 6, 5), D.pupil, {
+      x: side * 0.052, y: 0.14, z: 0.133, sz: 0.45
+    });
+    b.add(new THREE.BoxGeometry(0.062, 0.016, 0.02), D.beardDark, {
+      x: side * 0.054, y: 0.173, z: 0.115, rz: side * -0.18
+    });
+    b.add(new THREE.SphereGeometry(0.044, 8, 6), D.beard, {
+      x: side * 0.04, y: 0.067, z: 0.132, rz: side * 0.42, sx: 1.18, sy: 0.48, sz: 0.48
+    });
+  }
+  // Full rust beard around the jaw, chin tuft and a dark mouth.
+  b.add(new THREE.SphereGeometry(0.112, 10, 8), D.beard, {
+    y: 0.055, z: 0.04, sx: 1.02, sy: 0.72, sz: 0.84
+  });
+  b.add(new THREE.ConeGeometry(0.052, 0.12, 5), D.beardDark, { y: -0.005, z: 0.075, rx: 0.2 });
+  b.add(new THREE.SphereGeometry(0.03, 7, 5), D.mouth, { y: 0.052, z: 0.132, sx: 1.1, sy: 0.48, sz: 0.4 });
+  // Dark red bandana and knot tails.
+  b.add(new THREE.SphereGeometry(0.141, 12, 7, 0, Math.PI * 2, 0, 1.32), D.bandana, {
+    y: 0.127, z: 0.008, sx: 1.05, sy: 0.88, sz: 1.03
+  });
+  b.add(new THREE.TorusGeometry(0.136, 0.021, 6, 16).rotateX(Math.PI / 2), D.bandana, {
+    y: 0.162, z: 0.008, rx: -0.05
+  });
+  b.add(new THREE.SphereGeometry(0.044, 7, 5), D.bandanaDark, {
+    x: CARRIER_LAYOUT.knotX, y: CARRIER_LAYOUT.knotY, z: CARRIER_LAYOUT.knotZ,
+    sx: 0.9, sy: 0.85, sz: 0.8
+  });
+  return b.build();
+}
+
+function buildDriverArmGeometry(): THREE.BufferGeometry {
+  const b = new UnitPartBuilder();
+  b.add(new THREE.SphereGeometry(0.065, 8, 6), D.stripe, { y: -0.012, sy: 0.9 });
+  b.add(new THREE.CylinderGeometry(0.063, 0.058, 0.09, 8), D.shirt, { y: -0.058 });
+  b.add(new THREE.CylinderGeometry(0.064, 0.063, 0.03, 8), D.stripe, { y: -0.038 });
+  b.add(new THREE.CylinderGeometry(0.065, 0.063, 0.03, 8), D.stripe, { y: -0.105 });
+  b.add(new THREE.CylinderGeometry(0.048, 0.052, 0.085, 8), D.skin, { y: -0.155 });
+  b.add(new THREE.CylinderGeometry(0.057, 0.053, 0.036, 8), D.gloveCuff, { y: -0.2 });
+  b.add(new THREE.SphereGeometry(0.054, 8, 6), D.glove, { y: -0.24, sy: 0.95 });
+  b.add(new THREE.SphereGeometry(0.024, 6, 5), D.glove, { x: 0.03, y: -0.232, z: 0.025 });
+  return b.build();
+}
+
+function buildDriverLegGeometry(): THREE.BufferGeometry {
+  const b = new UnitPartBuilder();
+  b.add(new THREE.CylinderGeometry(0.062, 0.067, 0.08, 8), D.pants, { y: -0.04 });
+  b.add(new THREE.CylinderGeometry(0.074, 0.074, 0.03, 8), D.bootCuff, { y: -0.082 });
+  b.add(new THREE.CylinderGeometry(0.066, 0.072, 0.06, 8), D.boot, { y: -0.116 });
+  b.add(new THREE.SphereGeometry(0.055, 8, 6), D.boot, {
     y: -0.132, z: 0.035, sx: 1.05, sy: 0.5, sz: 1
   });
   return b.build();
@@ -283,6 +432,28 @@ function buildCargoSugarCane(b: UnitPartBuilder): void {
   for (const x of [-0.095, 0.095]) {
     b.add(new THREE.BoxGeometry(0.03, 0.072, 0.18), 0x7a4b26, { x, y: 0.045 });
   }
+}
+
+function buildCargoGrain(b: UnitPartBuilder): void {
+  // Tied golden wheat bundle resting on a small wooden pallet.
+  b.add(new THREE.BoxGeometry(0.31, 0.03, 0.21), 0x6b4423, { y: 0.015 });
+  for (const z of [-0.085, 0.085]) {
+    b.add(new THREE.BoxGeometry(0.326, 0.024, 0.026), 0x4a2d18, { y: 0.04, z });
+  }
+  const zs = [-0.06, -0.02, 0.02, 0.06];
+  for (let i = 0; i < zs.length; i++) {
+    const lift = (i % 2) * 0.008;
+    b.add(new THREE.CylinderGeometry(0.018, 0.022, 0.3, 6), i % 2 === 0 ? 0xe7bf55 : 0xf3d77a, {
+      y: 0.07 + lift, z: zs[i], rz: Math.PI / 2
+    });
+    b.add(new THREE.SphereGeometry(0.036, 6, 5), i % 3 === 0 ? 0xc39034 : 0xe7bf55, {
+      x: 0.155, y: 0.07 + lift, z: zs[i], sx: 1.7, sy: 0.85, sz: 0.85
+    });
+  }
+  b.add(new THREE.TorusGeometry(0.065, 0.014, 5, 10), 0xb98b2e, {
+    x: -0.015, y: 0.085, rz: Math.PI / 2
+  });
+  b.add(new THREE.BoxGeometry(0.024, 0.085, 0.2), 0x7a4b26, { x: 0.1, y: 0.045 });
 }
 
 function buildCargoRum(b: UnitPartBuilder): void {
@@ -511,29 +682,62 @@ const CARGO_BUILDERS: readonly {
   { type: ResourceType.Bread, build: buildCargoBread },
   { type: ResourceType.CrabMeat, build: buildCargoCrabMeat },
   { type: ResourceType.Gold, build: buildCargoGold },
-  { type: ResourceType.Doubloons, build: buildCargoDoubloons }
+  { type: ResourceType.Doubloons, build: buildCargoDoubloons },
+  { type: ResourceType.Grain, build: buildCargoGrain }
 ];
 
-export interface PirateCarrierGeometrySet {
-  readonly material: THREE.MeshStandardMaterial;
+/** Visual carrier variants; all share CARRIER_LAYOUT so one animator drives them. */
+export enum CarrierVariant {
+  Classic = 0,
+  Driver = 1
+}
+
+export const CARRIER_VARIANT_COUNT = 2;
+
+export interface PirateCarrierBodySet {
   readonly torso: THREE.BufferGeometry;
   readonly head: THREE.BufferGeometry;
   readonly tails: THREE.BufferGeometry;
   readonly arm: THREE.BufferGeometry;
   readonly leg: THREE.BufferGeometry;
+  dispose(): void;
+}
+
+export interface PirateCarrierCargoSet {
   readonly cargo: readonly (THREE.BufferGeometry | undefined)[];
   readonly fallbackCargo: THREE.BufferGeometry;
   dispose(): void;
 }
 
-/** Builds every reusable geometry of the carrier miniature once per renderer. */
-export function createPirateCarrierGeometrySet(): PirateCarrierGeometrySet {
-  const material = new THREE.MeshStandardMaterial(VERTEX_COLOR_MATERIAL);
-  const torso = buildTorsoGeometry();
-  const head = buildHeadGeometry();
-  const tails = buildTailsGeometry();
-  const arm = buildArmGeometry();
-  const leg = buildLegGeometry();
+/** Shared vertex-coloured material for every carrier variant and cargo. */
+export function createCarrierMaterial(): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial(VERTEX_COLOR_MATERIAL);
+}
+
+/** Builds the body geometry of one carrier look: classic striped pirate or former driver. */
+export function createPirateCarrierBodySet(variant: CarrierVariant): PirateCarrierBodySet {
+  const driver = variant === CarrierVariant.Driver;
+  const torso = driver ? buildDriverTorsoGeometry() : buildTorsoGeometry();
+  const head = driver ? buildDriverHeadGeometry() : buildHeadGeometry();
+  const tails = driver
+    ? buildTailsGeometry(D.bandana, D.bandanaDark)
+    : buildTailsGeometry();
+  const arm = driver ? buildDriverArmGeometry() : buildArmGeometry();
+  const leg = driver ? buildDriverLegGeometry() : buildLegGeometry();
+  return {
+    torso, head, tails, arm, leg,
+    dispose(): void {
+      torso.dispose();
+      head.dispose();
+      tails.dispose();
+      arm.dispose();
+      leg.dispose();
+    }
+  };
+}
+
+/** Builds one shared cargo silhouette per resource, used by all carrier variants. */
+export function createPirateCarrierCargoSet(): PirateCarrierCargoSet {
   const cargo: (THREE.BufferGeometry | undefined)[] = new Array(RESOURCE_COUNT);
   for (const entry of CARGO_BUILDERS) {
     const builder = new UnitPartBuilder();
@@ -543,16 +747,9 @@ export function createPirateCarrierGeometrySet(): PirateCarrierGeometrySet {
   const fallbackBuilder = new UnitPartBuilder();
   buildCargoFallback(fallbackBuilder);
   const fallbackCargo = fallbackBuilder.build();
-
   return {
-    material, torso, head, tails, arm, leg, cargo, fallbackCargo,
+    cargo, fallbackCargo,
     dispose(): void {
-      material.dispose();
-      torso.dispose();
-      head.dispose();
-      tails.dispose();
-      arm.dispose();
-      leg.dispose();
       fallbackCargo.dispose();
       for (let i = 0; i < cargo.length; i++) cargo[i]?.dispose();
     }

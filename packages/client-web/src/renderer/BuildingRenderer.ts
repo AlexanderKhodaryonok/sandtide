@@ -21,6 +21,7 @@ import { createSmelteryModel } from "./buildings/SmelteryModel";
 import { createTavernModel } from "./buildings/TavernModel";
 import { TradingPierModel, createTradingPierModel } from "./buildings/TradingPierModel";
 import { createWarehouseModel } from "./buildings/WarehouseModel";
+import { createWheatFarmModel } from "./buildings/WheatFarmModel";
 import { createWoodcutterHutModel } from "./buildings/WoodcutterHutModel";
 
 /** Procedural model factories for the buildings this renderer draws. */
@@ -31,6 +32,7 @@ const MODEL_FACTORIES: Partial<Record<BuildingType, () => BuildingModel>> = {
   [BuildingType.Sawmill]: createSawmillModel,
   [BuildingType.FishermanHut]: createFishermanHutModel,
   [BuildingType.CaneFarm]: createCaneFarmModel,
+  [BuildingType.WheatFarm]: createWheatFarmModel,
   [BuildingType.Distillery]: createDistilleryModel,
   [BuildingType.Quarry]: createQuarryModel,
   [BuildingType.CoalMine]: createCoalMineModel,
@@ -153,6 +155,7 @@ export class BuildingRenderer {
       view.model.setDoorOpen(open);
     }
   }
+
 
   /**
    * Shows where the building would go: green when it can be built there, red when it cannot.

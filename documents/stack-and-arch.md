@@ -33,14 +33,14 @@ packages/
 ├── core-sim/      # Детерминированная симуляция без браузерных API
 │   ├── src/grid/    # VoxelGrid, Pathfinder, RoadGraph, PropType, PropGrowthSystem
 │   ├── src/water/   # WaterSystem, WaveSystem
-│   ├── src/economy/ # BuildingManager, Workshop, CaneFarm/CaneField, логистика
+│   ├── src/economy/ # BuildingManager, Workshop, FieldFarm/FarmField, CaneFarm, WheatFarm, логистика
 │   ├── src/combat/  # Отряды, враги, осада, артиллерия
 │   ├── src/math/    # SeededRandom
 │   ├── src/units/   # Walker, TestUnit
 │   └── tests/       # Vitest-тесты критичных алгоритмов
 └── client-web/    # Vite + React + Zustand + Three.js
     └── src/
-        ├── renderer/ # VoxelScene, PropRenderer, BuildingRenderer, CaneFarmRenderer и модели
+        ├── renderer/ # VoxelScene, PropRenderer, BuildingRenderer, FarmFieldView, CaneFarmRenderer, WheatFarmRenderer и модели
         ├── store/    # useGameStore (Zustand)
         ├── ui/       # React-оверлеи
         └── utils/    # Вспомогательные функции HUD и поворотов зданий
@@ -71,8 +71,8 @@ index = x + z * width + y * width * depth;
 - `blockHp: Uint8Array`, `waterLevel: Uint8Array` (`0..4`), `erosionProgress: Uint8Array`.
 - `seaMask: Uint8Array` по колонкам `x/z`.
 - `buildingId: Int16Array` (`-1` — здания нет).
-- `propType: Uint8Array`, `propHp: Uint8Array`, `propGrowth: Uint8Array` (`0=None`, `1=PalmTree`, `2=ForestTree`, `3=Boulder`, `4=OreVein`, `5=SugarCaneCrop`, `6=GraniteDeposit`).
-- `fieldMask: Uint8Array` — клетки, зарезервированные круглыми полями `CaneFarm`; проходимы для рабочих, но закрыты для строительства, дорог и правки блоков.
+- `propType: Uint8Array`, `propHp: Uint8Array`, `propGrowth: Uint8Array` (`0=None`, `1=PalmTree`, `2=ForestTree`, `3=Boulder`, `4=OreVein`, `5=SugarCaneCrop`, `6=GraniteDeposit`, `7=WheatCrop`).
+- `fieldMask: Uint8Array` — клетки, зарезервированные круглыми полями `CaneFarm` и `WheatFarm`; проходимы для рабочих, но закрыты для строительства, дорог и правки блоков.
 
 ### Правило 3: фиксированный шаг симуляции
 
@@ -96,11 +96,12 @@ index = x + z * width + y * width * depth;
 
 Экономика собрана в `packages/shared-data/economy.json`:
 
-- ресурсы, подписи, категория `Food` и `nutrition` у `Fish`/`Bread`/`CrabMeat`;
+- ресурсы, подписи, категория `Food` и `nutrition` у `Fish`/`Bread`/`CrabMeat`; `Grain` — обычный складской ресурс;
 - `startStock` / `devStartStock`, `logistics.carrier`, `priorityOrder`, `recruitment`;
 - цены и рецепты зданий (`buildCost`, `inputs`, `inputCategories`, `outputs`, `cycleSec`, `allowedTerrains`, `inputBufferMax`, `outputBufferMax`, `boostInput`);
-- параметры живой `CaneFarm`: `fieldCount`, `fieldRadius`, `fieldSearchRadius`, `harvestSec`, `plantSec`, `workerWalkSpeedCellsPerSec`;
-- параметры культуры `SugarCaneCrop` (`maxHp`, `minGrowth`, `matureGrowth`, `growSec`) находятся в `terrain.json → props.SugarCaneCrop`.
+- параметры живых ферм `CaneFarm`/`WheatFarm`: `fieldCount`, `fieldRadius`, `fieldSearchRadius`, `harvestSec`, `plantSec`, `workerWalkSpeedCellsPerSec`; логика вынесена в общие `FieldFarm`/`FarmField`/`FarmWorker`/`FarmHome`;
+- параметры культур `SugarCaneCrop` и `WheatCrop` (`maxHp`, `minGrowth`, `matureGrowth`, `growSec`) находятся в `terrain.json → props`.
+- `WheatFarm`: `2×2`, `8 Досок`, `Grove`, буфер `0 / 8`, `2 Grain` за жатву — тот же цикл `FieldFarm`, что и `CaneFarm`. Модель `WheatFarmModel` (конусный амбар с ярусной соломенной крышей, просторная пристройка жнеца, статичная телега с мешками у входа), общие `Scarecrow` и `WheatReaperModel`; рендерер `WheatFarmRenderer` ставит пугало между двумя полями и ведёт только жнеца. Пшеница рисуется плотно: `WHEAT_CLUMPS_PER_CELL = 5` в `cropGeometry.ts`. Носильщики имеют два варианта внешности (`CarrierVariant.Classic`, `CarrierVariant.Driver`) с общей анимацией `PirateCarrierAnimator`; превью `wheat-farm-preview.html`.
 
 Строгие интерфейсы и валидация структуры — в `packages/core-sim/src/economy/EconomyConfig.ts` и `BuildingDef.ts`; `client-web` получает данные через `core-sim` и не дублирует подписи, цены и рецепты.
 

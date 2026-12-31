@@ -27,6 +27,7 @@ export interface ResourceTableJson {
   readonly Planks: ResourceJson;
   readonly Logs: ResourceJson;
   readonly SugarCane: ResourceJson;
+  readonly Grain: ResourceJson;
   readonly Rum: ResourceJson;
   readonly Coal: ResourceJson;
   readonly IronOre: ResourceJson;
@@ -45,6 +46,7 @@ export interface AmountsJson {
   readonly Planks?: number;
   readonly Logs?: number;
   readonly SugarCane?: number;
+  readonly Grain?: number;
   readonly Rum?: number;
   readonly Coal?: number;
   readonly IronOre?: number;
@@ -156,15 +158,15 @@ export interface BuildingJson {
   readonly workRadius?: number;
   /** Seconds a planted sapling needs to reach mature growth. */
   readonly treeGrowSec?: number;
-  /** Number of circular cane fields laid out around a farm building. */
+  /** Number of circular fields laid out around a farm building. */
   readonly fieldCount?: number;
-  /** Radius of one circular cane field in cells. */
+  /** Radius of one circular field in cells. */
   readonly fieldRadius?: number;
   /** Maximum distance from the farm footprint to a candidate field centre. */
   readonly fieldSearchRadius?: number;
-  /** Seconds the farm worker spends harvesting one mature cane bed. */
+  /** Seconds the farm worker spends harvesting one mature bed. */
   readonly harvestSec?: number;
-  /** Seconds the farm worker spends planting one cane bed. */
+  /** Seconds the farm worker spends planting one bed. */
   readonly plantSec?: number;
   /** Farm worker walking speed in cells per second. */
   readonly workerWalkSpeedCellsPerSec?: number;
@@ -188,6 +190,7 @@ export interface BuildingsJson {
   readonly Sawmill: BuildingJson;
   readonly FishermanHut: BuildingJson;
   readonly CaneFarm: BuildingJson;
+  readonly WheatFarm: BuildingJson;
   readonly Quarry: BuildingJson;
   readonly Distillery: BuildingJson;
   readonly CoalMine: BuildingJson;

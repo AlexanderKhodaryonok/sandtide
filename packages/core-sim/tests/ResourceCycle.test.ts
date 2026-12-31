@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BlockType, BuildingManager, BuildingType, CaneFarm, IronMine, PropType, Quarry, ResourceType,
-  VoxelGrid
+  VoxelGrid, WheatFarm
 } from "../src";
 
 function findPropCell(grid: VoxelGrid, type: PropType): { x: number; y: number; z: number; idx: number } | null {
@@ -90,6 +90,43 @@ describe("basic resource cycle", () => {
         Array.from(field.cells).every((idx) => grid.fieldMask[idx] === 0)
       )
     }).toEqual({ crops: true, mask: true });
+  });
+
+  it("grows wheat on reserved fields, harvests Grain and clears the fields on removal", () => {
+    const grid = new VoxelGrid();
+    for (let z = 0; z < 14; z++) {
+      for (let x = 0; x < 18; x++) grid.setBlock(x, 0, z, BlockType.GrassSoil);
+    }
+    const buildings = new BuildingManager(grid);
+    buildings.place(BuildingType.Warehouse, 1, 1, 1);
+    const farm = buildings.place(BuildingType.WheatFarm, 7, 1, 4) as WheatFarm;
+    expect(farm.fields.every((field) =>
+      Array.from(field.cells).every((idx) => grid.fieldMask[idx] === 1)
+    )).toBe(true);
+
+    let cropIdx = -1;
+    for (let i = 0; i < 120 && cropIdx < 0; i++) {
+      buildings.step();
+      for (let y = 1; y < grid.height && cropIdx < 0; y++) {
+        for (let z = 0; z < grid.depth && cropIdx < 0; z++) {
+          for (let x = 0; x < grid.width; x++) {
+            const idx = grid.getIndex(x, y, z);
+            if (grid.propType[idx] === PropType.WheatCrop) { cropIdx = idx; break; }
+          }
+        }
+      }
+    }
+    expect(cropIdx).toBeGreaterThanOrEqual(0);
+    for (let i = 0; i < 200; i++) buildings.step();
+    for (let i = 0; i < 160 && farm.getGoodsCount(ResourceType.Grain) === 0; i++) {
+      buildings.step();
+    }
+    expect(farm.getGoodsCount(ResourceType.Grain)).toBe(2);
+
+    buildings.remove(farm.id);
+    expect(farm.fields.every((field) =>
+      Array.from(field.cells).every((idx) => grid.propType[idx] === PropType.None && grid.fieldMask[idx] === 0)
+    )).toBe(true);
   });
 
   it("feeds a quarry with Food-nutrition cycles and depletes a granite deposit", () => {

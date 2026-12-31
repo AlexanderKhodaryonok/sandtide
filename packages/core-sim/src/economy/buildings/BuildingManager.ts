@@ -17,7 +17,8 @@ import {
 import { BuildingWorld } from "./BuildingWorld";
 import { terrainOfBlock } from "./Terrain";
 import { CaneFarm } from "./CaneFarm";
-import { findCaneFieldSites } from "./CaneField";
+import { findFarmFieldSites } from "./FarmField";
+import { WheatFarm } from "./WheatFarm";
 import { CoalMine } from "./CoalMine";
 import { Distillery } from "./Distillery";
 import { FalconetTurret } from "./FalconetTurret";
@@ -176,7 +177,7 @@ export class BuildingManager {
       if (!isAccessClear(grid, def, x, y, z, rotation)) return BuildRejectReason.AccessBlocked;
     }
     if (def.fieldCount > 0 &&
-      findCaneFieldSites(
+      findFarmFieldSites(
         grid, def, x, y, z, rotation, this.world.roads, this.buildings
       ) === null) {
       return BuildRejectReason.NotEnoughFieldSpace;
@@ -292,6 +293,8 @@ export class BuildingManager {
         return new FishermanHut(id, x, y, z, rotation);
       case BuildingType.CaneFarm:
         return new CaneFarm(id, x, y, z, this.world, rotation);
+      case BuildingType.WheatFarm:
+        return new WheatFarm(id, x, y, z, this.world, rotation);
       case BuildingType.Quarry:
         return new Quarry(id, x, y, z, this.world, rotation);
       case BuildingType.Distillery:

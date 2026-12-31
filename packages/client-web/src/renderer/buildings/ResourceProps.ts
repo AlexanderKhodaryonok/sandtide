@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import {
   BARK, FISH_BLUE, FISH_EYE, FISH_SILVER, GOLD, GOLD_DARK, LOG_END, SLATE, SLATE_LIGHT,
-  WOOD_DARK, makeCaneSheaf, part, standardMaterial
+  WOOD_DARK, makeCaneSheaf, makeWheatSheaf, part, standardMaterial
 } from "./BuildingParts";
 
 const LOG_GEO = new THREE.CylinderGeometry(0.075, 0.075, 0.56, 10);
@@ -182,6 +182,33 @@ export class CanePile {
   public setCount(count: number): void {
     const n = Math.min(Math.max(Math.round(count), 0), this.bundles.length);
     for (let i = 0; i < this.bundles.length; i++) this.bundles[i].visible = i < n;
+  }
+}
+
+const GRAIN_SHEAF_HEIGHT = 0.42;
+
+/** Tied golden wheat sheaves revealed bottom-up; one Grain unit per sheaf. */
+export class GrainPile {
+  public readonly root = new THREE.Group();
+  private readonly sheaves: THREE.Group[] = [];
+
+  public constructor(maxCount: number) {
+    for (let i = 0; i < maxCount; i++) {
+      const group = makeWheatSheaf(GRAIN_SHEAF_HEIGHT, i + 3);
+      const column = i % 2;
+      const row = Math.floor(i / 2);
+      group.position.set(column === 0 ? -0.105 : 0.105, 0, -0.28 + row * 0.19);
+      group.rotation.y = 0.3 * ((i % 3) - 1);
+      group.rotation.z = 0.08 * ((i % 2) * 2 - 1);
+      group.visible = false;
+      this.root.add(group);
+      this.sheaves.push(group);
+    }
+  }
+
+  public setCount(count: number): void {
+    const n = Math.min(Math.max(Math.round(count), 0), this.sheaves.length);
+    for (let i = 0; i < this.sheaves.length; i++) this.sheaves[i].visible = i < n;
   }
 }
 

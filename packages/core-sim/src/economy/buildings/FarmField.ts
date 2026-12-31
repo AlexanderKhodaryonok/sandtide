@@ -1,12 +1,12 @@
 import { BlockType } from "../../grid/BlockType";
 import { distanceSqToFootprint } from "../../grid/GridQuery";
-import { SUGAR_CANE_CROP } from "../../grid/PropConfig";
-import { PropType, isCropProp } from "../../grid/PropType";
+import { isCropProp } from "../../grid/PropType";
 import { RoadGraph } from "../../grid/RoadGraph";
 import { NO_BUILDING, VoxelGrid } from "../../grid/VoxelGrid";
 import { getAccessCells } from "./BuildingAccess";
 import { Building } from "./Building";
 import { BuildingDef, BuildingRotation } from "./BuildingDef";
+import { FarmCropDef } from "./FarmCrop";
 
 interface CircleOffset {
   readonly dx: number;
@@ -29,8 +29,8 @@ function circleOffsets(radius: number): CircleOffset[] {
   return offsets;
 }
 
-/** A circular cane plot owned by one farm: centre cell, radius and all plot cells. */
-export class CaneField {
+/** A circular farm plot: centre cell, radius and all plot cells. */
+export class FarmField {
   public readonly cells: Int32Array;
 
   public constructor(
@@ -46,17 +46,16 @@ export class CaneField {
   }
 }
 
-/** True when the cell index holds a mature sugar cane bed. */
-export function isMatureCane(grid: VoxelGrid, index: number): boolean {
+/** True when the cell index holds a mature bed of this farm's crop. */
+export function isMatureCrop(grid: VoxelGrid, index: number, crop: FarmCropDef): boolean {
   if (index < 0) return false;
-  return grid.getPropType(grid.getX(index), grid.getY(index), grid.getZ(index)) ===
-    PropType.SugarCaneCrop &&
-    grid.propGrowth[index] >= SUGAR_CANE_CROP.matureGrowth;
+  return grid.getPropType(grid.getX(index), grid.getY(index), grid.getZ(index)) === crop.propType &&
+    grid.propGrowth[index] >= crop.rules.matureGrowth;
 }
 
 /** Nearest mature bed across all fields to the worker position; ties keep the lower index. */
-export function findMatureCane(
-  grid: VoxelGrid, fields: readonly CaneField[], fromX: number, fromZ: number
+export function findMatureCrop(
+  grid: VoxelGrid, fields: readonly FarmField[], crop: FarmCropDef, fromX: number, fromZ: number
 ): number {
   let best = -1;
   let bestDistance = 0;
@@ -64,7 +63,7 @@ export function findMatureCane(
     const cells = fields[f].cells;
     for (let i = 0; i < cells.length; i++) {
       const idx = cells[i];
-      if (!isMatureCane(grid, idx)) continue;
+      if (!isMatureCrop(grid, idx, crop)) continue;
       const dx = grid.getX(idx) - fromX;
       const dz = grid.getZ(idx) - fromZ;
       const distance = dx * dx + dz * dz;
@@ -84,14 +83,14 @@ export function isFieldCellPlantable(grid: VoxelGrid, index: number, level: numb
   const y = grid.getY(index);
   const z = grid.getZ(index);
   if (y < 1 || y !== level || grid.fieldMask[index] === 0) return false;
-  if (grid.propType[index] !== PropType.None || grid.buildingId[index] !== NO_BUILDING) return false;
+  if (grid.propType[index] !== 0 || grid.buildingId[index] !== NO_BUILDING) return false;
   if (grid.blockType[index] !== BlockType.Air || grid.waterLevel[index] !== 0) return false;
   return grid.blockType[grid.getIndex(x, y - 1, z)] === BlockType.GrassSoil;
 }
 
 /** Nearest free cell on the farm's own fields to the worker position. */
 export function findFreeFieldCell(
-  grid: VoxelGrid, fields: readonly CaneField[], fromX: number, fromZ: number
+  grid: VoxelGrid, fields: readonly FarmField[], fromX: number, fromZ: number
 ): number {
   let best = -1;
   let bestDistance = 0;
@@ -133,10 +132,10 @@ function addAccessCells(
  * Flat same-level grass is required; existing props inside a chosen circle are
  * cleared when the field is reserved.
  */
-export function findCaneFieldSites(
+export function findFarmFieldSites(
   grid: VoxelGrid, def: BuildingDef, bx: number, by: number, bz: number,
   rotation: BuildingRotation, roads: RoadGraph, buildings: readonly Building[]
-): CaneField[] | null {
+): FarmField[] | null {
   if (def.fieldCount <= 0) return [];
   if (by < 1 || by >= grid.height) return null;
   const blocked = new Set<number>();
@@ -170,20 +169,20 @@ export function findCaneFieldSites(
   const minZ = Math.max(0, bz - def.fieldSearchRadius);
   const maxZ = Math.min(grid.depth - 1, bz + def.size - 1 + def.fieldSearchRadius);
   const maxDistance = def.fieldSearchRadius * def.fieldSearchRadius;
-  const candidates: { field: CaneField; distance: number }[] = [];
+  const candidates: { field: FarmField; distance: number }[] = [];
   for (let cz = minZ; cz <= maxZ; cz++) {
     for (let cx = minX; cx <= maxX; cx++) {
       const distance = distanceSqToFootprint(cx, cz, bx, bz, def.size);
       if (distance > maxDistance || !validCenter(cx, cz)) continue;
       candidates.push({
-        field: new CaneField(grid, cx, by, cz, def.fieldRadius), distance
+        field: new FarmField(grid, cx, by, cz, def.fieldRadius), distance
       });
     }
   }
   candidates.sort((a, b) =>
     a.distance - b.distance || a.field.z - b.field.z || a.field.x - b.field.x
   );
-  const chosen: CaneField[] = [];
+  const chosen: FarmField[] = [];
   const usedCells = new Set<number>();
   for (let c = 0; c < candidates.length && chosen.length < def.fieldCount; c++) {
     const field = candidates[c].field;
@@ -199,7 +198,7 @@ export function findCaneFieldSites(
 }
 
 /** Reserves field cells and clears wild props inside them when a farm is placed. */
-export function reserveCaneFields(grid: VoxelGrid, fields: readonly CaneField[]): void {
+export function reserveFarmFields(grid: VoxelGrid, fields: readonly FarmField[]): void {
   for (let f = 0; f < fields.length; f++) {
     const cells = fields[f].cells;
     for (let i = 0; i < cells.length; i++) {
@@ -207,14 +206,14 @@ export function reserveCaneFields(grid: VoxelGrid, fields: readonly CaneField[])
       const x = grid.getX(idx);
       const y = grid.getY(idx);
       const z = grid.getZ(idx);
-      if (grid.propType[idx] !== PropType.None) grid.clearProp(x, y, z);
+      if (grid.propType[idx] !== 0) grid.clearProp(x, y, z);
       grid.reserveFieldCell(x, y, z);
     }
   }
 }
 
 /** Releases every field cell and clears its crops when a farm is demolished. */
-export function clearCaneFields(grid: VoxelGrid, fields: readonly CaneField[]): void {
+export function clearFarmFields(grid: VoxelGrid, fields: readonly FarmField[]): void {
   for (let f = 0; f < fields.length; f++) {
     const cells = fields[f].cells;
     for (let i = 0; i < cells.length; i++) {
@@ -222,7 +221,7 @@ export function clearCaneFields(grid: VoxelGrid, fields: readonly CaneField[]): 
       const x = grid.getX(idx);
       const y = grid.getY(idx);
       const z = grid.getZ(idx);
-      if (isCropProp(grid.propType[idx] as PropType)) grid.clearProp(x, y, z);
+      if (isCropProp(grid.propType[idx])) grid.clearProp(x, y, z);
       grid.clearFieldCell(x, y, z);
     }
   }
