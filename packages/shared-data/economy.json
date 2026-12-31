@@ -58,6 +58,14 @@
       "costLabel": "крабового мяса",
       "category": "Food",
       "nutrition": 2
+    },
+    "Gold": {
+      "label": "Золото",
+      "costLabel": "золота"
+    },
+    "Doubloons": {
+      "label": "Пиастры",
+      "costLabel": "пиастров"
     }
   },
   "startStock": {
@@ -72,7 +80,9 @@
     "Granite": 0,
     "Fish": 6,
     "Bread": 4,
-    "CrabMeat": 2
+    "CrabMeat": 2,
+    "Gold": 0,
+    "Doubloons": 15
   },
   "devStartStock": {
     "Planks": 10000,
@@ -86,7 +96,9 @@
     "Granite": 10000,
     "Fish": 10000,
     "Bread": 10000,
-    "CrabMeat": 10000
+    "CrabMeat": 10000,
+    "Gold": 10000,
+    "Doubloons": 10000
   },
   "logistics": {
     "carrier": {
@@ -100,6 +112,7 @@
       "Cannonballs",
       "Iron",
       "Coal",
+      "Gold",
       "IronOre",
       "SugarCane",
       "Fish",
@@ -108,7 +121,8 @@
       "Rum",
       "Logs",
       "Planks",
-      "Granite"
+      "Granite",
+      "Doubloons"
     ]
   },
   "tavern": {
@@ -407,7 +421,7 @@
     },
     "IronMine": {
       "label": "Железная шахта",
-      "note": "добывает железную руду",
+      "note": "добывает железную руду и золото",
       "size": 2,
       "buildCost": {
         "Planks": 12
@@ -437,7 +451,8 @@
         "speedMultiplier": 1.5
       },
       "outputs": {
-        "IronOre": 2
+        "IronOre": 2,
+        "Gold": 1
       }
     },
     "Smeltery": {
@@ -498,6 +513,36 @@
       },
       "outputs": {
         "Cannonballs": 3
+      }
+    },
+    "Mint": {
+      "label": "Монетный двор",
+      "note": "чеканит пиастры из золота и угля",
+      "size": 3,
+      "buildCost": {
+        "Planks": 16,
+        "Granite": 8
+      },
+      "allowedTerrains": [
+        "Grove",
+        "Rock"
+      ],
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
+      "cycleSec": 9,
+      "inputBufferMax": 6,
+      "outputBufferMax": 15,
+      "inputs": {
+        "Gold": 1,
+        "Coal": 1
+      },
+      "outputs": {
+        "Doubloons": 5
       }
     },
     "Tavern": {

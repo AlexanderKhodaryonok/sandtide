@@ -36,6 +36,8 @@ export interface ResourceTableJson {
   readonly Fish: ResourceJson;
   readonly Bread: ResourceJson;
   readonly CrabMeat: ResourceJson;
+  readonly Gold: ResourceJson;
+  readonly Doubloons: ResourceJson;
 }
 
 /** Per-resource amounts keyed by resource name; omitted resources mean zero. */
@@ -52,6 +54,8 @@ export interface AmountsJson {
   readonly Fish?: number;
   readonly Bread?: number;
   readonly CrabMeat?: number;
+  readonly Gold?: number;
+  readonly Doubloons?: number;
 }
 
 /** Per-category amounts for recipes that accept any resource in a category. */
@@ -165,6 +169,7 @@ export interface BuildingsJson {
   readonly IronMine: BuildingJson;
   readonly Smeltery: BuildingJson;
   readonly PowderMill: BuildingJson;
+  readonly Mint: BuildingJson;
   readonly Tavern: BuildingJson;
   readonly FalconetTurret: BuildingJson;
 }

@@ -12,6 +12,8 @@ export interface ModelPreviewOptions {
   readonly createModel: () => BuildingModel;
   readonly defaultInputCount?: number;
   readonly defaultOutputCount?: number;
+  /** When true, the page may include a #slow-motion checkbox that plays time at 0.25x. */
+  readonly slowMotionToggle?: boolean;
   readonly homeTarget: THREE.Vector3;
   readonly homeOffset: THREE.Vector3;
 }
@@ -37,6 +39,9 @@ export function startModelPreview(options: ModelPreviewOptions): void {
   const statusBadge = byId<HTMLElement>("status");
   const autoRotateInput = byId<HTMLInputElement>("auto-rotate");
   const resetViewButton = byId<HTMLButtonElement>("reset-view");
+  const slowMotionInput = options.slowMotionToggle
+    ? byId<HTMLInputElement>("slow-motion")
+    : null;
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -175,11 +180,16 @@ export function startModelPreview(options: ModelPreviewOptions): void {
 
   let lastFrameMs = performance.now();
   let timeTicks = 0;
+  let timeScale = 1;
+
+  slowMotionInput?.addEventListener("change", () => {
+    timeScale = slowMotionInput.checked ? 0.25 : 1;
+  });
 
   renderer.setAnimationLoop((nowMs: number) => {
     const deltaMs = Math.min(Math.max(nowMs - lastFrameMs, 0), 100);
     lastFrameMs = nowMs;
-    timeTicks += (deltaMs / 1000) * 10;
+    timeTicks += (deltaMs / 1000) * 10 * timeScale;
     model.animate(timeTicks, working);
     controls.update();
     renderer.render(scene, camera);

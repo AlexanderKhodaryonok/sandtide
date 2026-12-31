@@ -23,6 +23,7 @@ import { FalconetTurret } from "./FalconetTurret";
 import { FishermanHut } from "./FishermanHut";
 import { ForesterHut } from "./ForesterHut";
 import { IronMine } from "./IronMine";
+import { Mint } from "./Mint";
 import { checkPlacementRules } from "./PlacementRules";
 import { PowderMill } from "./PowderMill";
 import { Quarry } from "./Quarry";
@@ -279,6 +280,8 @@ export class BuildingManager {
         return new Smeltery(id, x, y, z, rotation);
       case BuildingType.PowderMill:
         return new PowderMill(id, x, y, z, rotation);
+      case BuildingType.Mint:
+        return new Mint(id, x, y, z, rotation);
       case BuildingType.Tavern:
         return new Tavern(id, x, y, z, rotation);
       case BuildingType.FalconetTurret:

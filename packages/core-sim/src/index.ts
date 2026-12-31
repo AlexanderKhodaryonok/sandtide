@@ -42,6 +42,7 @@ export * from "./economy/buildings/Distillery";
 export * from "./economy/buildings/CoalMine";
 export * from "./economy/buildings/Smeltery";
 export * from "./economy/buildings/PowderMill";
+export * from "./economy/buildings/Mint";
 export * from "./economy/buildings/Tavern";
 export * from "./economy/buildings/DepositMine";
 export * from "./economy/buildings/Quarry";

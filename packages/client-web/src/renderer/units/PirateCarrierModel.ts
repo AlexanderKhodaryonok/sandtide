@@ -439,6 +439,52 @@ function buildCargoCrabMeat(b: UnitPartBuilder): void {
   addClaw(b, -1, 0xd9612e, 0xbf4a20);
 }
 
+function buildCargoDoubloons(b: UnitPartBuilder): void {
+  // Small open treasure chest with a mound of stamped piastres.
+  b.add(new THREE.BoxGeometry(0.3, 0.03, 0.21), 0x6b4423, { y: 0.015 });
+  for (const z of [-0.1, 0.1]) {
+    b.add(new THREE.BoxGeometry(0.315, 0.1, 0.026), 0x5c3618, { y: 0.066, z });
+  }
+  for (const x of [-0.15, 0.15]) {
+    b.add(new THREE.BoxGeometry(0.026, 0.1, 0.216), 0x5c3618, { x, y: 0.066 });
+  }
+  const coins = [
+    { x: -0.075, y: 0.1, z: 0.02, c: 0xfbbf24 },
+    { x: 0, y: 0.105, z: -0.02, c: 0xf59e0b },
+    { x: 0.075, y: 0.1, z: 0.025, c: 0xfde047 },
+    { x: -0.04, y: 0.135, z: -0.005, c: 0xfde047 },
+    { x: 0.04, y: 0.135, z: 0.01, c: 0xfbbf24 },
+    { x: 0, y: 0.165, z: 0.005, c: 0xfacc15 }
+  ];
+  for (const coin of coins) {
+    b.add(new THREE.CylinderGeometry(0.044, 0.044, 0.022, 10), coin.c, {
+      x: coin.x, y: coin.y, z: coin.z, rx: 0.07
+    });
+  }
+  b.add(new THREE.BoxGeometry(0.3, 0.026, 0.11), 0x7c4a2d, { y: 0.14, z: -0.13, rx: -0.75 });
+  b.add(new THREE.BoxGeometry(0.05, 0.04, 0.02), 0xf2b705, { y: 0.11, z: 0.104 });
+}
+
+function buildCargoGold(b: UnitPartBuilder): void {
+  b.add(new THREE.BoxGeometry(0.29, 0.03, 0.21), 0x5c3618, { y: 0.015 });
+  for (const z of [-0.1, 0.1]) {
+    b.add(new THREE.BoxGeometry(0.305, 0.07, 0.026), 0x6b4423, { y: 0.052, z });
+  }
+  const nuggets = [
+    { x: -0.07, y: 0.09, z: 0.025, s: [1, 0.8, 1], c: 0xfde047 },
+    { x: 0.055, y: 0.085, z: -0.035, s: [0.95, 0.85, 0.9], c: 0xf59e0b },
+    { x: 0.06, y: 0.085, z: 0.05, s: [0.85, 0.75, 0.9], c: 0xfacc15 },
+    { x: -0.03, y: 0.14, z: 0.01, s: [0.9, 0.8, 0.85], c: 0xfbbf24 }
+  ];
+  for (const nugget of nuggets) {
+    b.add(new THREE.IcosahedronGeometry(0.064, 0), nugget.c, {
+      x: nugget.x, y: nugget.y, z: nugget.z,
+      sx: nugget.s[0], sy: nugget.s[1], sz: nugget.s[2]
+    });
+  }
+  b.add(new THREE.BoxGeometry(0.026, 0.055, 0.212), P.rope, { y: 0.075 });
+}
+
 function buildCargoFallback(b: UnitPartBuilder): void {
   b.add(new THREE.BoxGeometry(0.29, 0.17, 0.215), 0xffffff, { y: 0.085 });
   for (const y of [0.045, 0.125]) {
@@ -463,7 +509,9 @@ const CARGO_BUILDERS: readonly {
   { type: ResourceType.Granite, build: buildCargoGranite },
   { type: ResourceType.Fish, build: buildCargoFish },
   { type: ResourceType.Bread, build: buildCargoBread },
-  { type: ResourceType.CrabMeat, build: buildCargoCrabMeat }
+  { type: ResourceType.CrabMeat, build: buildCargoCrabMeat },
+  { type: ResourceType.Gold, build: buildCargoGold },
+  { type: ResourceType.Doubloons, build: buildCargoDoubloons }
 ];
 
 export interface PirateCarrierGeometrySet {

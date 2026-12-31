@@ -15,7 +15,9 @@ export const RESOURCE_COLORS: ReadonlyMap<ResourceType, number> = new Map<Resour
   [ResourceType.Granite, 0x94a3b8],
   [ResourceType.Fish, 0x38bdf8],
   [ResourceType.Bread, 0xd6a35c],
-  [ResourceType.CrabMeat, 0xfb7185]
+  [ResourceType.CrabMeat, 0xfb7185],
+  [ResourceType.Gold, 0xfde047],
+  [ResourceType.Doubloons, 0xf59e0b]
 ]);
 
 export function resourceColorHex(type: ResourceType): number {

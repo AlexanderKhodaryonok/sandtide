@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import {
-  BARK, FISH_BLUE, FISH_EYE, FISH_SILVER, LOG_END, SLATE, SLATE_LIGHT, WOOD_DARK,
-  makeCaneSheaf, part, standardMaterial
+  BARK, FISH_BLUE, FISH_EYE, FISH_SILVER, GOLD, GOLD_DARK, LOG_END, SLATE, SLATE_LIGHT,
+  WOOD_DARK, makeCaneSheaf, part, standardMaterial
 } from "./BuildingParts";
 
 const LOG_GEO = new THREE.CylinderGeometry(0.075, 0.075, 0.56, 10);
@@ -102,6 +102,60 @@ const ORE_DARK = standardMaterial(0x7c2d12, 0.94, 0.08);
 export class IronOrePile extends BlockPile {
   public constructor(maxCount: number) {
     super(maxCount, [ORE_RUST, ORE_DARK], ORE_GEO, 0.13, 0.155);
+  }
+}
+
+const NUGGET_GEO = new RoundedBoxGeometry(0.23, 0.15, 0.19, 2, 0.065);
+const NUGGET_LIGHT = standardMaterial(0xfde047, 0.36, 0.55, false, true);
+NUGGET_LIGHT.emissive.setHex(0xfacc15);
+NUGGET_LIGHT.emissiveIntensity = 0.22;
+const NUGGET_DARK = standardMaterial(0xd97706, 0.4, 0.5, false, true);
+NUGGET_DARK.emissive.setHex(0xb45309);
+NUGGET_DARK.emissiveIntensity = 0.14;
+
+/** Chunky gold nuggets revealed bottom-up; one Gold unit per piece. */
+export class GoldNuggetPile extends BlockPile {
+  public constructor(maxCount: number) {
+    super(maxCount, [NUGGET_LIGHT, NUGGET_DARK, GOLD], NUGGET_GEO, 0.13, 0.13);
+  }
+}
+
+const DOUBLOON_GEO = new THREE.CylinderGeometry(0.066, 0.066, 0.021, 12);
+const DOUBLOON_LIGHT = standardMaterial(0xfbbf24, 0.34, 0.62, false, true);
+DOUBLOON_LIGHT.emissive.setHex(0xd97706);
+DOUBLOON_LIGHT.emissiveIntensity = 0.26;
+const DOUBLOON_DARK = standardMaterial(0xd97706, 0.38, 0.56, false, true);
+DOUBLOON_DARK.emissive.setHex(0xb45309);
+DOUBLOON_DARK.emissiveIntensity = 0.18;
+
+/** Stacks of gold piastres revealed bottom-up; one Doubloons unit per coin. */
+export class DoubloonPile {
+  public readonly root = new THREE.Group();
+  private readonly pieces: THREE.Mesh[] = [];
+
+  public constructor(maxCount: number) {
+    for (let i = 0; i < maxCount; i++) {
+      const column = i % 3;
+      const layer = Math.floor(i / 3);
+      const coin = new THREE.Mesh(
+        DOUBLOON_GEO, (i + layer) % 2 === 0 ? DOUBLOON_LIGHT : DOUBLOON_DARK
+      );
+      coin.position.set(
+        (column - 1) * 0.135 + (layer % 2) * 0.008,
+        0.014 + layer * 0.024,
+        (layer % 2 === 0 ? 0.012 : -0.014)
+      );
+      coin.rotation.y = i * 0.47;
+      coin.rotation.z = ((i % 3) - 1) * 0.035;
+      coin.visible = false;
+      this.root.add(coin);
+      this.pieces.push(coin);
+    }
+  }
+
+  public setCount(count: number): void {
+    const n = Math.min(Math.max(Math.round(count), 0), this.pieces.length);
+    for (let i = 0; i < this.pieces.length; i++) this.pieces[i].visible = i < n;
   }
 }
 
