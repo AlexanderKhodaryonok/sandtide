@@ -4,7 +4,11 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { BuildingModel } from "./renderer/buildings/BuildingModel";
 
 export interface ModelPreviewOptions {
-  readonly buildingType: BuildingType;
+  /** Registered building whose buffer limits are used; omit for a planned, not-yet-added building. */
+  readonly buildingType?: BuildingType;
+  /** Explicit buffer limits for planned buildings without an economy.json definition. */
+  readonly inputMax?: number;
+  readonly outputMax?: number;
   readonly createModel: () => BuildingModel;
   readonly defaultInputCount?: number;
   readonly defaultOutputCount?: number;
@@ -20,8 +24,9 @@ function byId<T extends HTMLElement>(id: string): T {
 
 /** Shared orbitable sand-diorama preview for a single building model. */
 export function startModelPreview(options: ModelPreviewOptions): void {
-  const INPUT_MAX = Math.max(1, getBuildingDef(options.buildingType).inputBufferMax);
-  const OUTPUT_MAX = Math.max(1, getBuildingDef(options.buildingType).outputBufferMax);
+  const def = options.buildingType === undefined ? null : getBuildingDef(options.buildingType);
+  const INPUT_MAX = Math.max(1, options.inputMax ?? def?.inputBufferMax ?? 1);
+  const OUTPUT_MAX = Math.max(1, options.outputMax ?? def?.outputBufferMax ?? 1);
 
   const canvas = byId<HTMLCanvasElement>("scene");
   const workingInput = byId<HTMLInputElement>("working");

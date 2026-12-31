@@ -137,7 +137,7 @@ const FISH_EYE_GEO = new THREE.SphereGeometry(0.012, 6, 5);
 const POST_GEO = new THREE.BoxGeometry(0.075, 0.92, 0.075);
 const BEAM_GEO = new THREE.BoxGeometry(1.25, 0.07, 0.07);
 
-function makeFish(index: number): THREE.Group {
+export function makeFish(index: number): THREE.Group {
   const fish = new THREE.Group();
   const body = new THREE.Mesh(FISH_BODY_GEO, index % 2 === 0 ? FISH_BLUE : FISH_SILVER);
   body.scale.set(1.75, 0.85, 0.55);

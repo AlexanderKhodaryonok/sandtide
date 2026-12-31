@@ -18,7 +18,8 @@ export enum BuildingType {
   CoalMine = 10,
   Smeltery = 11,
   PowderMill = 12,
-  IronMine = 13
+  IronMine = 13,
+  Tavern = 14
 }
 
 /** Why a building cannot be put where the player asked for it. None when it can. */

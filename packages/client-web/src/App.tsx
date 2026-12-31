@@ -14,7 +14,9 @@ import {
   getPlayerSquadDef,
   getResourceDef,
   getSquadRecruitDef,
-  MAX_PLAYER_SQUADS
+  MAX_PLAYER_SQUADS,
+  MAX_CARRIERS_PER_BUILDING,
+  TAVERN_HIRE_COST
 } from "@sandtide/core-sim";
 import { CSSProperties, useEffect, useRef, useState } from "react";
 import { VoxelScene } from "./renderer/VoxelScene";
@@ -26,6 +28,8 @@ import {
 import { resourceColorCss } from "./utils/resourceColors";
 
 const DOUBLOON_COST = SIEGE_CONFIG.doubloon.costPlanks;
+const TAVERN_HIRE_TEXT = formatResourceCost(TAVERN_HIRE_COST);
+const TAVERN_QUEUE_MAX = getBuildingDef(BuildingType.Tavern).outputBufferMax;
 
 const TOOLS: { label: string; type: BlockType; note?: string }[] = [
   { label: "Сухой песок", type: BlockType.DrySand },
@@ -199,10 +203,11 @@ export function App() {
   const [runId, setRunId] = useState(0);
   const {
     selectedBlock, selectedBuilding, selectedSquadId, squads, stock, carriers, hasWarehouse, hasTownHall,
-    siege, sluiceTriggerCounter, linkMode, roadTool, setSelectedBlock, setSelectedBuilding, selectSquad,
-    rotatePlacement, setRoadTool, syncSquads, setEconomy, syncSiege, triggerSluices, setLinkMode,
-    resetGame
+    hasTavern, tavernHires, buildings, siege, sluiceTriggerCounter, linkMode, roadTool,
+    setSelectedBlock, setSelectedBuilding, selectSquad, rotatePlacement, setRoadTool, syncSquads,
+    setEconomy, syncSiege, triggerSluices, setLinkMode, resetGame
   } = useGameStore();
+  const [carrierTargetId, setCarrierTargetId] = useState<number | null>(null);
 
   useEffect(() => {
     if (!mountRef.current) return;
@@ -224,11 +229,22 @@ export function App() {
     );
 
     const syncHud = (): void => {
+      const tavern = sim.buildings.tavern;
       setEconomy(
         RESOURCE_TYPES.map((type) => sim.buildings.getStock(type)),
         sim.logistics.carriers.length,
         sim.buildings.hub !== null,
-        sim.buildings.townHall !== null
+        sim.buildings.townHall !== null,
+        tavern !== null,
+        tavern?.getAvailableHires() ?? 0,
+        sim.buildings.getAll().map((building) => ({
+          id: building.id,
+          label: getBuildingDef(building.type).label,
+          x: building.x,
+          z: building.z,
+          carriers: sim.logistics.carrierCountFor(building.id),
+          hasRoad: sim.roads.getAccess(building.id) !== null
+        }))
       );
       syncSquads(sim.squadManager.getAll().map((squad) => ({
         id: squad.id,
@@ -302,6 +318,10 @@ export function App() {
     simRef.current?.executeCommand({ type: "RECRUIT_SQUAD", squadType });
   };
 
+  const hireCarrier = (buildingId: number): void => {
+    simRef.current?.executeCommand({ type: "HIRE_CARRIER", buildingId });
+  };
+
   const startAssault = (): void => {
     simRef.current?.executeCommand({ type: "START_ASSAULT" });
   };
@@ -313,6 +333,22 @@ export function App() {
 
   const commandMode = selectedSquadId !== null;
   const armyFull = squads.length >= MAX_PLAYER_SQUADS;
+  const tavernReady = hasTavern && tavernHires > 0;
+  const carrierTargets = buildings.filter(
+    (building) => building.hasRoad && building.carriers < MAX_CARRIERS_PER_BUILDING
+  );
+  const carrierTarget =
+    carrierTargets.find((building) => building.id === carrierTargetId) ??
+    carrierTargets[0] ??
+    null;
+  const carrierDisabled = carrierTarget === null || !tavernReady;
+  const carrierReason = !hasTavern
+    ? "Сначала постройте Таверну"
+    : !tavernReady
+      ? "В таверне нет 2 рома и 1 рыбы"
+      : carrierTarget === null
+        ? "Нет зданий с дорогой и свободным местом под носильщика"
+        : "Нанять второго носильщика в выбранное здание";
 
   return (
     <div style={{ width: "100vw", height: "100vh", position: "relative" }} onContextMenu={(e) => e.preventDefault()}>
@@ -403,9 +439,17 @@ export function App() {
           <span style={sectionLabelStyle}>Армия {squads.length}/{MAX_PLAYER_SQUADS}</span>
           {SQUAD_ORDER.map((type) => {
             const recruitDef = getSquadRecruitDef(type);
-            const canPay = squadAffordable(type, stock);
-            const disabled = armyFull || !canPay;
-            const reason = armyFull ? "Достигнут лимит отрядов" : !canPay ? "Не хватает ресурсов" : "Нанять отряд у Склада";
+            const canPayStock = squadAffordable(type, stock);
+            const disabled = armyFull || !tavernReady || !canPayStock;
+            const reason = armyFull
+              ? "Достигнут лимит отрядов"
+              : !hasTavern
+                ? "Сначала постройте Таверну"
+                : !tavernReady
+                  ? "В таверне нет 2 рома и 1 рыбы"
+                  : !canPayStock
+                    ? "Не хватает железа или досок на складе"
+                    : "Нанять отряд в Таверне";
             return (
               <button
                 key={type}
@@ -418,10 +462,50 @@ export function App() {
                 {recruitDef.note.length > 0 && (
                   <small style={{ fontWeight: 400, opacity: 0.82 }}>{recruitDef.note}</small>
                 )}
-                <small style={{ fontWeight: 400, opacity: 0.82 }}>{squadCost(type)}</small>
+                <small style={{ fontWeight: 400, opacity: 0.82 }}>
+                  Таверна: {TAVERN_HIRE_TEXT}
+                </small>
+                <small style={{ fontWeight: 400, opacity: 0.82 }}>
+                  Склад: {squadCost(type)}
+                </small>
               </button>
             );
           })}
+          <span style={sectionLabelStyle}>
+            Таверна {hasTavern ? `${tavernHires}/${TAVERN_QUEUE_MAX}` : "—"}
+          </span>
+          <select
+            aria-label="Здание для дополнительного носильщика"
+            title="Выберите здание, к которому прикрепить второго носильщика"
+            value={carrierTarget?.id ?? ""}
+            onChange={(event) => setCarrierTargetId(Number(event.target.value))}
+            disabled={carrierTargets.length === 0}
+            style={{
+              padding: "8px 8px", borderRadius: 6, border: "none", background: "#334155",
+              color: "#fff", fontSize: 12, fontWeight: 600, maxWidth: 220
+            }}
+          >
+            {carrierTargets.length === 0 && <option value="">нет зданий с местом</option>}
+            {carrierTargets.map((building) => (
+              <option key={building.id} value={building.id}>
+                {building.label} [{building.x},{building.z}] · {building.carriers}/{MAX_CARRIERS_PER_BUILDING}
+              </option>
+            ))}
+          </select>
+          <button
+            disabled={carrierDisabled}
+            title={carrierReason}
+            onClick={() => carrierTarget !== null && hireCarrier(carrierTarget.id)}
+            style={buttonStyle(false, carrierDisabled)}
+          >
+            <span>Доп. носильщик</span>
+            <small style={{ fontWeight: 400, opacity: 0.82 }}>
+              Таверна: {TAVERN_HIRE_TEXT}
+            </small>
+            <small style={{ fontWeight: 400, opacity: 0.82 }}>
+              Макс. {MAX_CARRIERS_PER_BUILDING} на здание
+            </small>
+          </button>
         </div>
         </div>
         <div style={bannerSlotStyle}>
@@ -492,6 +576,7 @@ export function App() {
         <div>Дорога: ЛКМ — протянуть между точками, ПКМ — убрать ближайший участок. Трасса сама огибает препятствия и соединяется с фонарями зданий.</div>
         <div>Отряд: 1/2 или клик — выбрать | ЛКМ по клетке — идти | зажать ЛКМ и потянуть — разворот | Space — замедление 20% | Esc — снять выбор</div>
         <div>Дублон ({DOUBLOON_COST} досок) — клик по плите или «Связка», затем клик по шлюзу. Враг на плите открывает шлюз через 0.5 с, перезарядка 15 с.</div>
+        <div>Таверна принимает ром и рыбу; в ней нанимают отряды ({TAVERN_HIRE_TEXT} из буфера таверны + железо и доски со склада) и второго носильщика для любого здания.</div>
         <div>Красное кольцо — пути нет или строить нельзя</div>
       </div>
       {siege.outcome === SiegeOutcome.Defeat && (

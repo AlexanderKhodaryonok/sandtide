@@ -11,8 +11,15 @@ import { DeliveryRequest } from "./DeliveryRequest";
 import {
   CARRIER_CONFIG, RESOURCE_PRIORITY_ORDER, getResourcePriority
 } from "./LogisticsConfig";
+import { CarrierHireRejectReason } from "./CarrierHire";
+import { MAX_CARRIERS_PER_BUILDING } from "../TavernConfig";
 /** Initial renderer capacity for carriers; the simulation pool grows with every building. */
 export const INITIAL_CARRIER_CAPACITY: number = CARRIER_CONFIG.initialCapacity;
+
+export interface CarrierHireResult {
+  readonly reason: CarrierHireRejectReason;
+  readonly carrier: Carrier | null;
+}
 
 /**
  * The island's transport: delivery requests are dispatched to carriers that walk
@@ -55,19 +62,68 @@ export class LogisticsManager {
   }
 
   /** Spawns one carrier on the nearest road node to the given cell. */
-  public spawnCarrier(x: number, y: number, z: number): Carrier | null {
+  public spawnCarrier(
+    x: number, y: number, z: number, homeBuildingId = -1
+  ): Carrier | null {
     const deci = roadsConfig.deciPerCell;
     const deciX = Math.round(x) * deci;
     const deciZ = Math.round(z) * deci;
     const node = this.roads.findNearestNode(deciX, deciZ);
     if (node === null) return null;
-    const home = node.buildingId >= 0 ? this.buildings.tryGet(node.buildingId) : null;
+    const homeId = homeBuildingId >= 0
+      ? homeBuildingId
+      : node.buildingId >= 0 ? node.buildingId : -1;
     const carrier = new Carrier(
       this.roads, this.buildings, node.id, { x: node.x, z: node.z }, this.nextCarrierId++,
-      home !== null ? home.id : -1
+      homeId
     );
     this.carriers.push(carrier);
     return carrier;
+  }
+
+  /** Carriers attached to a building: its automatic ones plus any hired through the tavern. */
+  public carrierCountFor(buildingId: number): number {
+    let count = 0;
+    for (let i = 0; i < this.carriers.length; i++) {
+      if (this.carriers[i].homeBuildingId === buildingId) count++;
+    }
+    return count;
+  }
+
+  /**
+   * Hires one extra carrier for the building through the tavern: pays one hire
+   * set from the tavern buffer and attaches the new carrier to the building.
+   */
+  public hireExtraCarrier(buildingId: number): CarrierHireResult {
+    const tavern = this.buildings.tavern;
+    if (tavern === null) {
+      return { reason: CarrierHireRejectReason.NoTavern, carrier: null };
+    }
+    const target = this.buildings.tryGet(buildingId);
+    if (target === null) {
+      return { reason: CarrierHireRejectReason.UnknownBuilding, carrier: null };
+    }
+    if (this.carrierCountFor(buildingId) >= MAX_CARRIERS_PER_BUILDING) {
+      return { reason: CarrierHireRejectReason.LimitReached, carrier: null };
+    }
+    if (this.roads.getAccess(buildingId) === null) {
+      return { reason: CarrierHireRejectReason.NoRoom, carrier: null };
+    }
+    if (tavern.getAvailableHires() < 1) {
+      return { reason: CarrierHireRejectReason.NotEnoughTavernSupplies, carrier: null };
+    }
+    const cell = this.buildings.findCarrierSpawnCell(
+      target, (cx, _cy, cz) => this.isCarrierInCell(cx, cz)
+    );
+    if (cell === null) {
+      return { reason: CarrierHireRejectReason.NoRoom, carrier: null };
+    }
+    const carrier = this.spawnCarrier(cell.x, cell.y, cell.z, buildingId);
+    if (carrier === null) {
+      return { reason: CarrierHireRejectReason.NoRoom, carrier: null };
+    }
+    tavern.consumeHire();
+    return { reason: CarrierHireRejectReason.None, carrier };
   }
 
   /** Removes one carrier, preferring an idle one; any trip and cargo are returned safely. */
@@ -96,7 +152,7 @@ export class LogisticsManager {
   /** Drops trips tied to a removed or destroyed building and removes the carriers it granted. */
   public onBuildingRemoved(buildingId: number): void {
     this.retiredBuildings.add(buildingId);
-    const spawned = this.spawnedByBuilding.get(buildingId) ?? 0;
+    const homed = this.carrierCountFor(buildingId);
     this.spawnedByBuilding.delete(buildingId);
     for (let i = this.queue.length - 1; i >= 0; i--) {
       const request = this.queue[i];
@@ -105,7 +161,7 @@ export class LogisticsManager {
     for (let i = 0; i < this.carriers.length; i++) {
       if (this.carriers[i].usesBuilding(buildingId)) this.carriers[i].releaseJob();
     }
-    for (let i = 0; i < spawned; i++) this.removeIdleOrLastCarrier(buildingId);
+    for (let i = 0; i < homed; i++) this.removeIdleOrLastCarrier(buildingId);
   }
 
   /** Reconciles the carrier pool with the buildings standing on the island. */

@@ -111,24 +111,23 @@
       "Granite"
     ]
   },
+  "tavern": {
+    "maxCarriersPerBuilding": 2,
+    "squadStockCost": {
+      "Iron": 1,
+      "Planks": 1
+    }
+  },
   "recruitment": {
     "maxSquads": 2,
     "squads": {
       "Shieldbearers": {
         "label": "Абордажники",
-        "note": "6 · павезы",
-        "recruitCost": {
-          "Rum": 2,
-          "Iron": 1
-        }
+        "note": "6 · павезы"
       },
       "Sappers": {
         "label": "Крабы-сапёры",
-        "note": "4 · подкоп",
-        "recruitCost": {
-          "Planks": 6,
-          "Rum": 4
-        }
+        "note": "4 · подкоп"
       }
     }
   },
@@ -145,7 +144,7 @@
       ],
       "unique": true,
       "spawnsCarrier": true,
-      "carrierCount": 3,
+      "carrierCount": 1,
       "access": {
         "side": "south",
         "offset": 0,
@@ -500,6 +499,33 @@
       "outputs": {
         "Cannonballs": 3
       }
+    },
+    "Tavern": {
+      "label": "Таверна",
+      "note": "наём отрядов и носильщиков",
+      "size": 3,
+      "buildCost": {
+        "Planks": 16,
+        "Granite": 4
+      },
+      "allowedTerrains": [
+        "Beach",
+        "Grove"
+      ],
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
+      "inputBufferMax": 18,
+      "outputBufferMax": 6,
+      "inputs": {
+        "Rum": 2,
+        "Fish": 1
+      },
+      "outputs": {}
     },
     "FalconetTurret": {
       "label": "Фальконет",

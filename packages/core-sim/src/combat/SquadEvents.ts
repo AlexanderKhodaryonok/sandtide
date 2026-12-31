@@ -5,7 +5,8 @@ export enum SquadRecruitRejectReason {
   LimitReached = 1,
   NotEnoughResources = 2,
   NoRoom = 3,
-  UnknownType = 4
+  UnknownType = 4,
+  NoTavern = 5
 }
 
 export enum SquadMoveRejectReason {

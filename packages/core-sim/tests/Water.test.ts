@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  BlockDamageCause, BlockType, BuildingType, ResourceType, SimulationEngine, SquadSide, SquadType,
-  VoxelGrid, WaterSystem
+  BlockDamageCause, BlockType, BuildRejectReason, BuildingType, ResourceType, SimulationEngine,
+  SquadSide, SquadType, VoxelGrid, WaterSystem
 } from "../src";
 
 const SLUICE_X = 300;
@@ -20,6 +20,30 @@ function buildHighSluice(sim: SimulationEngine): void {
 
 function worldTicks(sim: SimulationEngine, count: number): void {
   for (let i = 0; i < count; i++) sim.step();
+}
+
+/** Finds clear ground near the warehouse, builds a tavern and stocks one hire set. */
+function buildStockedTavern(sim: SimulationEngine): void {
+  expect(sim.buildings.hub?.receiveGoods(ResourceType.Granite, 4)).toBe(true);
+  let built = false;
+  for (let radius = 1; radius <= 16 && !built; radius++) {
+    for (let dz = -radius; dz <= radius && !built; dz++) {
+      for (let dx = -radius; dx <= radius && !built; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== radius) continue;
+        for (let y = 1; y <= 4 && !built; y++) {
+          const x = 300 + dx;
+          const z = 438 + dz;
+          if (sim.buildings.canPlace(BuildingType.Tavern, x, y, z) === BuildRejectReason.None) {
+            built = sim.buildings.place(BuildingType.Tavern, x, y, z) !== null;
+          }
+        }
+      }
+    }
+  }
+  expect(built).toBe(true);
+  const tavern = sim.buildings.tavern;
+  expect(tavern?.receiveGoods(ResourceType.Rum, 2)).toBe(true);
+  expect(tavern?.receiveGoods(ResourceType.Fish, 1)).toBe(true);
 }
 
 describe("water physics", () => {
@@ -95,6 +119,7 @@ describe("water physics", () => {
     const sim = new SimulationEngine();
     sim.executeCommand({ type: "BUILD", building: BuildingType.Warehouse, x: 300, y: 2, z: 438 });
     expect(sim.buildings.hub?.receiveGoods(ResourceType.Iron, 1)).toBe(true);
+    buildStockedTavern(sim);
     block(sim.grid, HIT_X, 1, TEST_Z, BlockType.WetSand);
     buildHighSluice(sim);
     sim.executeCommand({ type: "RECRUIT_SQUAD", squadType: SquadType.Shieldbearers });

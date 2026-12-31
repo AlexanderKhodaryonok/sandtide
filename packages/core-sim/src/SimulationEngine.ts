@@ -4,6 +4,7 @@ import { BuildRejectReason, BuildingRotation, BuildingType } from "./economy/bui
 import { BuildingManager } from "./economy/buildings/BuildingManager";
 import { TownHall } from "./economy/buildings/TownHall";
 import { DeliveryEvent } from "./economy/logistics/DeliveryEvent";
+import { CarrierHireEvent } from "./economy/logistics/CarrierHire";
 import { LogisticsManager } from "./economy/logistics/LogisticsManager";
 import { SquadEvent, SquadMoveRejectReason } from "./combat/SquadEvents";
 import { SquadManager } from "./combat/SquadManager";
@@ -42,6 +43,7 @@ export type SimCommand =
   | { type: "START_ASSAULT" }
   | { type: "MOVE_TEST_UNIT"; x: number; y: number; z: number }
   | { type: "RECRUIT_SQUAD"; squadType: SquadType }
+  | { type: "HIRE_CARRIER"; buildingId: number }
   | { type: "MOVE_SQUAD"; squadId: number; x: number; y: number; z: number; facing?: SquadFacing }
   | {
     type: "LINK_DOUBLOON";
@@ -62,6 +64,7 @@ export type SimEvent =
     rotation: BuildingRotation; reason: BuildRejectReason;
   }
   | DeliveryEvent
+  | CarrierHireEvent
   | SquadEvent
   | CombatEvent
   | TrapEvent
@@ -190,6 +193,8 @@ export class SimulationEngine {
       this.moveTestUnit(cmd.x, cmd.y, cmd.z);
     } else if (cmd.type === "RECRUIT_SQUAD") {
       this.recruitSquad(cmd.squadType);
+    } else if (cmd.type === "HIRE_CARRIER") {
+      this.hireCarrier(cmd.buildingId);
     } else if (cmd.type === "MOVE_SQUAD") {
       this.moveSquad(cmd.squadId, cmd.x, cmd.y, cmd.z, cmd.facing);
     } else if (cmd.type === "LINK_DOUBLOON") {
@@ -464,6 +469,19 @@ export class SimulationEngine {
       y: squad.y,
       z: squad.z,
       facing: squad.facing
+    });
+  }
+
+  private hireCarrier(buildingId: number): void {
+    const result = this.logistics.hireExtraCarrier(buildingId);
+    if (result.carrier === null) {
+      this.events.push({
+        type: "CARRIER_HIRE_REJECTED", building: buildingId, reason: result.reason
+      });
+      return;
+    }
+    this.events.push({
+      type: "CARRIER_HIRED", building: buildingId, carrier: result.carrier.id
     });
   }
 

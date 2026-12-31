@@ -28,6 +28,7 @@ import { PowderMill } from "./PowderMill";
 import { Quarry } from "./Quarry";
 import { Sawmill } from "./Sawmill";
 import { Smeltery } from "./Smeltery";
+import { Tavern } from "./Tavern";
 import { TownHall } from "./TownHall";
 import { Warehouse } from "./Warehouse";
 import { WoodcutterHut } from "./WoodcutterHut";
@@ -38,6 +39,7 @@ export class BuildingManager {
   private readonly byId: Map<number, Building> = new Map<number, Building>();
   private hubBuilding: Warehouse | null = null;
   private townHallBuilding: TownHall | null = null;
+  private tavernBuilding: Tavern | null = null;
   private nextId = 0;
   private readonly growth: PropGrowthSystem;
   private readonly world: BuildingWorld;
@@ -75,6 +77,11 @@ export class BuildingManager {
   /** The town hall, siege objective, or null until the player builds one. */
   public get townHall(): TownHall | null {
     return this.townHallBuilding;
+  }
+
+  /** The tavern where squads and extra carriers are hired, or null until built. */
+  public get tavern(): Tavern | null {
+    return this.tavernBuilding;
   }
 
   public get count(): number {
@@ -193,6 +200,8 @@ export class BuildingManager {
       }
     } else if (building instanceof TownHall) {
       this.townHallBuilding = building;
+    } else if (building instanceof Tavern) {
+      this.tavernBuilding = building;
     }
     return building;
   }
@@ -223,6 +232,7 @@ export class BuildingManager {
     if (index >= 0) this.buildings.splice(index, 1);
     if (this.hubBuilding === building) this.hubBuilding = null;
     if (this.townHallBuilding === building) this.townHallBuilding = null;
+    if (this.tavernBuilding === building) this.tavernBuilding = null;
     this.grid.touchObstacles();
     return building;
   }
@@ -269,6 +279,8 @@ export class BuildingManager {
         return new Smeltery(id, x, y, z, rotation);
       case BuildingType.PowderMill:
         return new PowderMill(id, x, y, z, rotation);
+      case BuildingType.Tavern:
+        return new Tavern(id, x, y, z, rotation);
       case BuildingType.FalconetTurret:
         return new FalconetTurret(id, x, y, z, rotation);
       case BuildingType.TownHall:

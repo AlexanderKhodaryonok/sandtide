@@ -16,6 +16,7 @@ import { createPowderMillModel } from "./buildings/PowderMillModel";
 import { createQuarryModel } from "./buildings/QuarryModel";
 import { createSawmillModel } from "./buildings/SawmillModel";
 import { createSmelteryModel } from "./buildings/SmelteryModel";
+import { createTavernModel } from "./buildings/TavernModel";
 import { createWarehouseModel } from "./buildings/WarehouseModel";
 import { createWoodcutterHutModel } from "./buildings/WoodcutterHutModel";
 
@@ -32,7 +33,8 @@ const MODEL_FACTORIES: Partial<Record<BuildingType, () => BuildingModel>> = {
   [BuildingType.CoalMine]: createCoalMineModel,
   [BuildingType.IronMine]: createIronMineModel,
   [BuildingType.Smeltery]: createSmelteryModel,
-  [BuildingType.PowderMill]: createPowderMillModel
+  [BuildingType.PowderMill]: createPowderMillModel,
+  [BuildingType.Tavern]: createTavernModel
 };
 
 /** Bounding-box heights of the buildings drawn by their own renderers, for their ghost only. */

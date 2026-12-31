@@ -24,6 +24,16 @@ export interface SquadHud {
   readonly isMoving: boolean;
 }
 
+/** One placed building mirrored into the HUD at 4 Hz, for extra-carrier hiring. */
+export interface BuildingHud {
+  readonly id: number;
+  readonly label: string;
+  readonly x: number;
+  readonly z: number;
+  readonly carriers: number;
+  readonly hasRoad: boolean;
+}
+
 /** Siege status mirrored into the HUD at 4 Hz. */
 export interface SiegeHud {
   readonly phase: SiegePhase;
@@ -53,6 +63,12 @@ interface GameState {
   hasWarehouse: boolean;
   /** Whether the player has already placed the town hall. */
   hasTownHall: boolean;
+  /** Whether a tavern stands on the island. */
+  hasTavern: boolean;
+  /** Complete hire sets stocked in the tavern input buffer. */
+  tavernHires: number;
+  /** Placed buildings with their carrier counts, mirrored for the carrier hire picker. */
+  buildings: BuildingHud[];
   /** Siege phase, wave, town hall and enemy status. */
   siege: SiegeHud;
   sluiceTriggerCounter: number;
@@ -66,7 +82,10 @@ interface GameState {
   selectSquad: (id: number | null) => void;
   setRoadTool: (on: boolean) => void;
   syncSquads: (squads: SquadHud[]) => void;
-  setEconomy: (stock: number[], carriers: number, hasWarehouse: boolean, hasTownHall: boolean) => void;
+  setEconomy: (
+    stock: number[], carriers: number, hasWarehouse: boolean, hasTownHall: boolean,
+    hasTavern: boolean, tavernHires: number, buildings: BuildingHud[]
+  ) => void;
   syncSiege: (siege: SiegeHud) => void;
   triggerSluices: () => void;
   setLinkMode: (on: boolean) => void;
@@ -100,6 +119,9 @@ export const useGameStore = create<GameState>((set) => ({
   carriers: 0,
   hasWarehouse: false,
   hasTownHall: false,
+  hasTavern: false,
+  tavernHires: 0,
+  buildings: [],
   siege: INITIAL_SIEGE,
   sluiceTriggerCounter: 0,
   linkMode: false,
@@ -145,8 +167,8 @@ export const useGameStore = create<GameState>((set) => ({
           ? s.selectedSquadId
           : null
     })),
-  setEconomy: (stock, carriers, hasWarehouse, hasTownHall) =>
-    set({ stock, carriers, hasWarehouse, hasTownHall }),
+  setEconomy: (stock, carriers, hasWarehouse, hasTownHall, hasTavern, tavernHires, buildings) =>
+    set({ stock, carriers, hasWarehouse, hasTownHall, hasTavern, tavernHires, buildings }),
   syncSiege: (siege) => set({ siege }),
   triggerSluices: () => set((s) => ({ sluiceTriggerCounter: s.sluiceTriggerCounter + 1 })),
   setLinkMode: (linkMode) =>
@@ -168,6 +190,9 @@ export const useGameStore = create<GameState>((set) => ({
       carriers: 0,
       hasWarehouse: false,
       hasTownHall: false,
+      hasTavern: false,
+      tavernHires: 0,
+      buildings: [],
       siege: INITIAL_SIEGE,
       sluiceTriggerCounter: 0,
       linkMode: false,

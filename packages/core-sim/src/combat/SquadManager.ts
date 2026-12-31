@@ -61,12 +61,17 @@ export class SquadManager {
     return true;
   }
 
-  /** Hires one squad, paying from the warehouse only when every check succeeds. */
+  /**
+   * Hires one squad in the tavern: one hire set (Rum + Fish) is taken from the
+   * tavern buffer and the shared stock cost (Iron + Planks) from the warehouse.
+   */
   public recruit(type: SquadType): SquadRecruitResult {
     if (!isSquadType(type)) return { reason: SquadRecruitRejectReason.UnknownType, squad: null };
     if (this.squads.length >= MAX_PLAYER_SQUADS) {
       return { reason: SquadRecruitRejectReason.LimitReached, squad: null };
     }
+    const tavern = this.buildings.tavern;
+    if (tavern === null) return { reason: SquadRecruitRejectReason.NoTavern, squad: null };
 
     const cost = getSquadRecruitDef(type).cost;
     const hub = this.buildings.hub;
@@ -76,6 +81,9 @@ export class SquadManager {
         return { reason: SquadRecruitRejectReason.NotEnoughResources, squad: null };
       }
     }
+    if (tavern.getAvailableHires() < 1) {
+      return { reason: SquadRecruitRejectReason.NotEnoughResources, squad: null };
+    }
 
     const spawn = this.findSpawnCell();
     if (spawn === null) return { reason: SquadRecruitRejectReason.NoRoom, squad: null };
@@ -83,6 +91,7 @@ export class SquadManager {
     for (let r = 0; r < RESOURCE_COUNT; r++) {
       if (cost[r] > 0) hub.takeGoods(r as ResourceType, cost[r]);
     }
+    tavern.consumeHire();
 
     const squad = new PlayerSquad(
       this.nextId++, type, this.grid, this.pathfinder, spawn, SquadFacing.South

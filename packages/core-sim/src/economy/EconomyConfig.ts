@@ -76,7 +76,12 @@ export interface LogisticsJson {
 export interface SquadRecruitJson {
   readonly label: string;
   readonly note?: string;
-  readonly recruitCost: AmountsJson;
+}
+
+/** Tavern hiring rules: shared warehouse stock cost for squads and carrier limits. */
+export interface TavernJson {
+  readonly maxCarriersPerBuilding: number;
+  readonly squadStockCost: AmountsJson;
 }
 
 export interface RecruitmentSquadsJson {
@@ -160,6 +165,7 @@ export interface BuildingsJson {
   readonly IronMine: BuildingJson;
   readonly Smeltery: BuildingJson;
   readonly PowderMill: BuildingJson;
+  readonly Tavern: BuildingJson;
   readonly FalconetTurret: BuildingJson;
 }
 
@@ -170,6 +176,7 @@ export interface EconomyJson {
   /** Starting stock used only when the client runs in development mode. */
   readonly devStartStock: AmountsJson;
   readonly logistics: LogisticsJson;
+  readonly tavern: TavernJson;
   readonly recruitment: RecruitmentJson;
   readonly buildings: BuildingsJson;
 }
