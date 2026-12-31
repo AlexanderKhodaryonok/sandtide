@@ -1,6 +1,8 @@
 import { RoadPoint } from "../../grid/RoadTypes";
-import { RESOURCE_COUNT, ResourceType } from "../resources/Resources";
-import { computeBuildingAccess } from "./BuildingAccess";
+import {
+  RESOURCE_COUNT, ResourceCategory, ResourceType, getResourceDef
+} from "../resources/Resources";
+import { computeBuildingAccess, getAccessCells } from "./BuildingAccess";
 import { BuildingDef, BuildingRotation, BuildingType, getBuildingDef } from "./BuildingDef";
 
 /**
@@ -35,6 +37,22 @@ export abstract class Building {
   public getReceiveRoomFor(_resource: ResourceType): number {
     return this.getReceiveRoom();
   }
+  /**
+   * Whether carriers may bring this resource to the building right now. Static
+   * recipes use their BuildingDef; switching buildings such as the trading pier
+   * narrow this down to the active offer.
+   */
+  public acceptsInput(resource: ResourceType): boolean {
+    if (this.def.acceptsConcreteInput(resource)) return true;
+    const category = getResourceDef(resource).category;
+    return category !== ResourceCategory.None && this.def.inputCategories[category] > 0;
+  }
+
+  /** Whether the building currently gives this resource out to carriers. */
+  public providesOutput(resource: ResourceType): boolean {
+    return this.def.outputs[resource] > 0;
+  }
+
   public abstract takeGoods(resource: ResourceType, amount: number): boolean;
   public abstract receiveGoods(resource: ResourceType, amount: number): boolean;
   /**
@@ -65,6 +83,11 @@ export abstract class Building {
   /** Fixed lantern position outside the building in deci-cells. */
   public getLanternPoint(): RoadPoint {
     return computeBuildingAccess(this.def, this.x, this.z, this.rotation).lantern;
+  }
+
+  /** Cells whose trees are cleared to keep the entrance approach open. */
+  public getAccessFootprintCells(): readonly { x: number; z: number }[] {
+    return getAccessCells(this.def, this.x, this.z, this.rotation);
   }
 
   /** Whether the building is actively running its production animation. */

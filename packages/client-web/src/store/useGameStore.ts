@@ -8,7 +8,8 @@ import {
   SiegeOutcome,
   SiegePhase,
   SquadFacing,
-  SquadType
+  SquadType,
+  TradeOffer
 } from "@sandtide/core-sim";
 import { create } from "zustand";
 import { stepBuildingRotation } from "../utils/buildingRotation";
@@ -32,6 +33,20 @@ export interface BuildingHud {
   readonly z: number;
   readonly carriers: number;
   readonly hasRoad: boolean;
+}
+
+/** One trading pier and its live exchange state, mirrored into the HUD at 4 Hz. */
+export interface TradingPierHud {
+  readonly id: number;
+  readonly x: number;
+  readonly z: number;
+  readonly offer: TradeOffer;
+  readonly inputUnits: number;
+  readonly inputMax: number;
+  readonly outputUnits: number;
+  readonly outputMax: number;
+  readonly working: boolean;
+  readonly canChangeOffer: boolean;
 }
 
 /** Siege status mirrored into the HUD at 4 Hz. */
@@ -69,6 +84,8 @@ interface GameState {
   tavernHires: number;
   /** Placed buildings with their carrier counts, mirrored for the carrier hire picker. */
   buildings: BuildingHud[];
+  /** Trading piers on the island with their active offers and buffer fills. */
+  tradingPiers: TradingPierHud[];
   /** Siege phase, wave, town hall and enemy status. */
   siege: SiegeHud;
   sluiceTriggerCounter: number;
@@ -86,6 +103,7 @@ interface GameState {
     stock: number[], carriers: number, hasWarehouse: boolean, hasTownHall: boolean,
     hasTavern: boolean, tavernHires: number, buildings: BuildingHud[]
   ) => void;
+  syncTradingPiers: (piers: TradingPierHud[]) => void;
   syncSiege: (siege: SiegeHud) => void;
   triggerSluices: () => void;
   setLinkMode: (on: boolean) => void;
@@ -122,6 +140,7 @@ export const useGameStore = create<GameState>((set) => ({
   hasTavern: false,
   tavernHires: 0,
   buildings: [],
+  tradingPiers: [],
   siege: INITIAL_SIEGE,
   sluiceTriggerCounter: 0,
   linkMode: false,
@@ -169,6 +188,7 @@ export const useGameStore = create<GameState>((set) => ({
     })),
   setEconomy: (stock, carriers, hasWarehouse, hasTownHall, hasTavern, tavernHires, buildings) =>
     set({ stock, carriers, hasWarehouse, hasTownHall, hasTavern, tavernHires, buildings }),
+  syncTradingPiers: (tradingPiers) => set({ tradingPiers }),
   syncSiege: (siege) => set({ siege }),
   triggerSluices: () => set((s) => ({ sluiceTriggerCounter: s.sluiceTriggerCounter + 1 })),
   setLinkMode: (linkMode) =>
@@ -193,6 +213,7 @@ export const useGameStore = create<GameState>((set) => ({
       hasTavern: false,
       tavernHires: 0,
       buildings: [],
+      tradingPiers: [],
       siege: INITIAL_SIEGE,
       sluiceTriggerCounter: 0,
       linkMode: false,

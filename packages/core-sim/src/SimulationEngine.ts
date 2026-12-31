@@ -3,6 +3,9 @@ import unitsConfig from "../../shared-data/units.json";
 import { BuildRejectReason, BuildingRotation, BuildingType } from "./economy/buildings/BuildingDef";
 import { BuildingManager } from "./economy/buildings/BuildingManager";
 import { TownHall } from "./economy/buildings/TownHall";
+import { TradingPier } from "./economy/buildings/TradingPier";
+import { TradeOffer } from "./economy/TradingPierConfig";
+import { TradeOfferEvent, TradeOfferRejectReason } from "./economy/TradingPierEvents";
 import { DeliveryEvent } from "./economy/logistics/DeliveryEvent";
 import { CarrierHireEvent } from "./economy/logistics/CarrierHire";
 import { LogisticsManager } from "./economy/logistics/LogisticsManager";
@@ -44,6 +47,7 @@ export type SimCommand =
   | { type: "MOVE_TEST_UNIT"; x: number; y: number; z: number }
   | { type: "RECRUIT_SQUAD"; squadType: SquadType }
   | { type: "HIRE_CARRIER"; buildingId: number }
+  | { type: "SET_TRADE_OFFER"; buildingId: number; offer: TradeOffer }
   | { type: "MOVE_SQUAD"; squadId: number; x: number; y: number; z: number; facing?: SquadFacing }
   | {
     type: "LINK_DOUBLOON";
@@ -65,6 +69,7 @@ export type SimEvent =
   }
   | DeliveryEvent
   | CarrierHireEvent
+  | TradeOfferEvent
   | SquadEvent
   | CombatEvent
   | TrapEvent
@@ -195,6 +200,8 @@ export class SimulationEngine {
       this.recruitSquad(cmd.squadType);
     } else if (cmd.type === "HIRE_CARRIER") {
       this.hireCarrier(cmd.buildingId);
+    } else if (cmd.type === "SET_TRADE_OFFER") {
+      this.setTradeOffer(cmd.buildingId, cmd.offer);
     } else if (cmd.type === "MOVE_SQUAD") {
       this.moveSquad(cmd.squadId, cmd.x, cmd.y, cmd.z, cmd.facing);
     } else if (cmd.type === "LINK_DOUBLOON") {
@@ -483,6 +490,30 @@ export class SimulationEngine {
     this.events.push({
       type: "CARRIER_HIRED", building: buildingId, carrier: result.carrier.id
     });
+  }
+
+  private setTradeOffer(buildingId: number, offer: TradeOffer): void {
+    const building = this.buildings.tryGet(buildingId);
+    if (building === null) {
+      this.events.push({
+        type: "TRADE_OFFER_REJECTED", building: buildingId, offer,
+        reason: TradeOfferRejectReason.UnknownBuilding
+      });
+      return;
+    }
+    if (!(building instanceof TradingPier)) {
+      this.events.push({
+        type: "TRADE_OFFER_REJECTED", building: buildingId, offer,
+        reason: TradeOfferRejectReason.NotTradingPier
+      });
+      return;
+    }
+    const reason = building.setOffer(offer);
+    if (reason === TradeOfferRejectReason.None) {
+      this.events.push({ type: "TRADE_OFFER_SET", building: buildingId, offer });
+    } else {
+      this.events.push({ type: "TRADE_OFFER_REJECTED", building: buildingId, offer, reason });
+    }
   }
 
   private moveSquad(squadId: number, x: number, y: number, z: number, facing?: SquadFacing): void {

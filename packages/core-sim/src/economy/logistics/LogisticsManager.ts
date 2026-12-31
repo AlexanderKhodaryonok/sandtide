@@ -2,9 +2,7 @@ import roadsConfig from "../../../../shared-data/roads.json";
 import { RoadGraph } from "../../grid/RoadGraph";
 import { Building } from "../buildings/Building";
 import { BuildingManager } from "../buildings/BuildingManager";
-import {
-  ResourceCategory, ResourceType, getResourceDef
-} from "../resources/Resources";
+import { ResourceType } from "../resources/Resources";
 import { Carrier } from "./Carrier";
 import { DeliveryEvent } from "./DeliveryEvent";
 import { DeliveryRequest } from "./DeliveryRequest";
@@ -203,40 +201,33 @@ export class LogisticsManager {
     return false;
   }
 
-  /** Concrete recipe/boost inputs and category matches such as Food. */
-  private acceptsInput(building: Building, resource: ResourceType): boolean {
-    if (building.def.acceptsConcreteInput(resource)) return true;
-    const category = getResourceDef(resource).category;
-    return category !== ResourceCategory.None && building.def.inputCategories[category] > 0;
-  }
-
   private collectRequests(): void {
     const hub = this.buildings.hub;
     if (hub === null) return;
 
-    // Producer output to consumers, both exact inputs and category matches, in priority order.
+    // Producer output to consumers that accept it right now, in priority order.
     for (let i = 0; i < this.buildings.count; i++) {
       const from = this.buildings.get(i);
       if (from === hub) continue;
       for (let p = 0; p < RESOURCE_PRIORITY_ORDER.length; p++) {
         const resource = RESOURCE_PRIORITY_ORDER[p];
-        if (from.def.outputs[resource] <= 0) continue;
+        if (!from.providesOutput(resource)) continue;
         for (let j = 0; j < this.buildings.count; j++) {
           const to = this.buildings.get(j);
-          if (to === hub || to === from || !this.acceptsInput(to, resource)) continue;
+          if (to === hub || to === from || !to.acceptsInput(resource)) continue;
           const needed = Math.min(from.getGoodsCount(resource), to.getReceiveRoom());
           this.request(from, to, resource, needed);
         }
       }
     }
 
-    // Hub stock to consumers: picks any Food-category resource in priority order.
+    // Hub stock to consumers: picks any accepted resource in priority order.
     for (let i = 0; i < this.buildings.count; i++) {
       const building = this.buildings.get(i);
       if (building === hub) continue;
       for (let p = 0; p < RESOURCE_PRIORITY_ORDER.length; p++) {
         const resource = RESOURCE_PRIORITY_ORDER[p];
-        if (!this.acceptsInput(building, resource)) continue;
+        if (!building.acceptsInput(resource)) continue;
         const missing = Math.min(building.getReceiveRoom(), hub.getGoodsCount(resource));
         this.request(hub, building, resource, missing);
       }
@@ -247,7 +238,7 @@ export class LogisticsManager {
       if (building === hub) continue;
       for (let p = 0; p < RESOURCE_PRIORITY_ORDER.length; p++) {
         const resource = RESOURCE_PRIORITY_ORDER[p];
-        if (building.def.outputs[resource] <= 0) continue;
+        if (!building.providesOutput(resource)) continue;
         this.request(building, hub, resource, building.getGoodsCount(resource));
       }
     }

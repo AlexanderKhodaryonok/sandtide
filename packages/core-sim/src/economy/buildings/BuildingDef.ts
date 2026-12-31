@@ -22,7 +22,7 @@ type BuildingName = keyof BuildingsJson;
 const BUILDING_NAMES: readonly BuildingName[] = [
   "Warehouse", "TownHall", "ForesterHut", "WoodcutterHut", "Sawmill",
   "FishermanHut", "CaneFarm", "Quarry", "Distillery", "CoalMine",
-  "IronMine", "Smeltery", "PowderMill", "Mint", "Tavern", "FalconetTurret"
+  "IronMine", "Smeltery", "PowderMill", "Mint", "Tavern", "TradingPier", "FalconetTurret"
 ];
 
 const BUILDING_TYPE_BY_NAME: ReadonlyMap<string, BuildingType> = new Map<string, BuildingType>([
@@ -41,6 +41,7 @@ const BUILDING_TYPE_BY_NAME: ReadonlyMap<string, BuildingType> = new Map<string,
   ["PowderMill", BuildingType.PowderMill],
   ["Mint", BuildingType.Mint],
   ["Tavern", BuildingType.Tavern],
+  ["TradingPier", BuildingType.TradingPier],
   ["FalconetTurret", BuildingType.FalconetTurret]
 ]);
 
@@ -184,6 +185,16 @@ function readDef(name: BuildingName, row: BuildingJson): BuildingDef {
   if (requiresShore !== undefined && (!Number.isInteger(requiresShore) || requiresShore < 0)) {
     throw new Error(`Bad requiresShoreDistanceMax of ${name}: ${requiresShore}`);
   }
+  const waterFootprint = readBool(row.waterFootprint, false, `waterFootprint of ${name}`);
+  const boardwalkMaxLength = readCount(
+    row.boardwalkMaxLength ?? 0, `boardwalkMaxLength of ${name}`
+  );
+  if (waterFootprint && boardwalkMaxLength < 2) {
+    throw new Error(`waterFootprint of ${name} requires boardwalkMaxLength of at least 2`);
+  }
+  if (!waterFootprint && boardwalkMaxLength > 0) {
+    throw new Error(`boardwalkMaxLength of ${name} requires waterFootprint`);
+  }
   const requiresDeposit = readDeposit(row, name);
   const depositDamage = readCount(row.depositDamage ?? 0, `depositDamage of ${name}`);
   if (requiresDeposit !== PropType.None && (workRadius <= 0 || depositDamage <= 0)) {
@@ -217,7 +228,8 @@ function readDef(name: BuildingName, row: BuildingJson): BuildingDef {
     spawnsCarrier ? carrierCount : 0, access.side, access.offset, access.spur,
     readTerrains(name, row), readBoost(row, name, inputBufferMax),
     workRadius, treeGrowSec, requiresShore ?? -1, requiresDeposit, depositDamage,
-    fieldCount, fieldRadius, fieldSearchRadius, harvestSec, plantSec, workerSpeed
+    fieldCount, fieldRadius, fieldSearchRadius, harvestSec, plantSec, workerSpeed,
+    waterFootprint, boardwalkMaxLength
   );
   copyAmounts(def.buildCost, row.buildCost ?? {});
   copyAmounts(def.inputs, row.inputs ?? {});

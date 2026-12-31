@@ -3,9 +3,21 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { BuildingModel } from "./renderer/buildings/BuildingModel";
 
+export interface ShorePreviewOptions {
+  /** Water surface relative to the model root (matches the game's shore height). */
+  readonly waterY: number;
+  /** Z centre of the shore disc toward which the boardwalk leads. */
+  readonly centerZ: number;
+  readonly radius: number;
+}
+
 export interface ModelPreviewOptions {
   /** Registered building whose buffer limits are used; omit for a planned, not-yet-added building. */
   readonly buildingType?: BuildingType;
+  /** Replaces the default floating sand disc with sea plus a raised shore bank. */
+  readonly shore?: ShorePreviewOptions;
+  /** Far zoom limit override for models with a long shore boardwalk. */
+  readonly maxDistance?: number;
   /** Explicit buffer limits for planned buildings without an economy.json definition. */
   readonly inputMax?: number;
   readonly outputMax?: number;
@@ -65,7 +77,7 @@ export function startModelPreview(options: ModelPreviewOptions): void {
   controls.dampingFactor = 0.075;
   controls.enablePan = false;
   controls.minDistance = 2.2;
-  controls.maxDistance = 8.5;
+  controls.maxDistance = options.maxDistance ?? 8.5;
   controls.minPolarAngle = 0.18;
   controls.maxPolarAngle = Math.PI * 0.49;
   controls.autoRotateSpeed = 1.2;
@@ -101,23 +113,34 @@ export function startModelPreview(options: ModelPreviewOptions): void {
   fill.position.set(-4, 2.5, -3.5);
   scene.add(fill);
 
-  // Floating sand diorama over a quiet strip of sea.
+  // Sea plane: either the default floating-sand diorama or a shore bank for a pier.
   const water = new THREE.Mesh(
     new THREE.PlaneGeometry(40, 40),
     new THREE.MeshStandardMaterial({ color: 0x3f8ea8, roughness: 0.42, metalness: 0.08 })
   );
   water.rotation.x = -Math.PI / 2;
-  water.position.y = -0.22;
+  water.position.y = options.shore?.waterY ?? -0.22;
   scene.add(water);
 
-  const sand = new THREE.Mesh(
-    new THREE.CircleGeometry(3.0, 64),
-    new THREE.MeshStandardMaterial({ color: 0xd9b36c, roughness: 0.96, metalness: 0.01 })
-  );
-  sand.rotation.x = -Math.PI / 2;
-  sand.position.y = -0.006;
-  sand.receiveShadow = true;
-  scene.add(sand);
+  const sandMaterial = new THREE.MeshStandardMaterial({
+    color: 0xd9b36c, roughness: 0.96, metalness: 0.01
+  });
+  if (options.shore !== undefined) {
+    const shore = options.shore;
+    const bank = new THREE.Mesh(
+      new THREE.CylinderGeometry(shore.radius, shore.radius * 0.97, -shore.waterY, 64),
+      sandMaterial
+    );
+    bank.position.set(0, shore.waterY * 0.5, shore.centerZ);
+    bank.receiveShadow = true;
+    scene.add(bank);
+  } else {
+    const sand = new THREE.Mesh(new THREE.CircleGeometry(3.0, 64), sandMaterial);
+    sand.rotation.x = -Math.PI / 2;
+    sand.position.y = -0.006;
+    sand.receiveShadow = true;
+    scene.add(sand);
+  }
 
   const model = options.createModel();
   scene.add(model.root);

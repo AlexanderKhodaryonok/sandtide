@@ -7,8 +7,9 @@ import { NO_BUILDING, VoxelGrid } from "../../grid/VoxelGrid";
 import { SeededRandom } from "../../math/SeededRandom";
 import { RESOURCE_COUNT, ResourceType, createStartStock } from "../resources/Resources";
 import { Building } from "./Building";
+import { findBoardwalkPlan } from "./Boardwalk";
 import {
-  CellOccupancy, SpawnCell, findCarrierSpawnCell, getAccessCells, isAccessClear
+  CellOccupancy, SpawnCell, findCarrierSpawnCell, isAccessClear
 } from "./BuildingAccess";
 import {
   BuildRejectReason, BuildingRotation, BuildingType, getBuildingDef
@@ -31,6 +32,7 @@ import { Sawmill } from "./Sawmill";
 import { Smeltery } from "./Smeltery";
 import { Tavern } from "./Tavern";
 import { TownHall } from "./TownHall";
+import { TradingPier } from "./TradingPier";
 import { Warehouse } from "./Warehouse";
 import { WoodcutterHut } from "./WoodcutterHut";
 
@@ -130,28 +132,49 @@ export class BuildingManager {
       return BuildRejectReason.OutOfBounds;
     }
 
-    for (let dz = 0; dz < def.size; dz++) {
-      for (let dx = 0; dx < def.size; dx++) {
-        const cx = x + dx;
-        const cz = z + dz;
-        const support = grid.blockType[grid.getIndex(cx, y - 1, cz)] as BlockType;
-        if (!isSolidBlock(support) || support === BlockType.CliffRock) {
-          return BuildRejectReason.NoGround;
-        }
-        if (!def.allowsTerrain(terrainOfBlock(support))) {
-          return BuildRejectReason.TerrainNotAllowed;
-        }
-        // The body needs its own cells and the ones above them free; trees are cleared on build.
-        if (!grid.isCellVacant(cx, y, cz, true) || !grid.isCellVacant(cx, y + 1, cz, true)) {
-          return BuildRejectReason.Obstructed;
+    if (def.waterFootprint) {
+      // Stilt buildings stand over open sea; their boardwalk reaches the shore.
+      for (let dz = 0; dz < def.size; dz++) {
+        for (let dx = 0; dx < def.size; dx++) {
+          const cx = x + dx;
+          const cz = z + dz;
+          if (grid.seaMask[grid.getFlatIndex(cx, cz)] !== 1) {
+            return BuildRejectReason.NotInWater;
+          }
+          const below = grid.blockType[grid.getIndex(cx, y - 1, cz)] as BlockType;
+          if (isSolidBlock(below)) return BuildRejectReason.NotInWater;
+          if (!grid.isCellVacant(cx, y, cz, true) || !grid.isCellVacant(cx, y + 1, cz, true)) {
+            return BuildRejectReason.Obstructed;
+          }
         }
       }
+      if (findBoardwalkPlan(grid, def, x, y, z, rotation) === null) {
+        return BuildRejectReason.NotNearShore;
+      }
+    } else {
+      for (let dz = 0; dz < def.size; dz++) {
+        for (let dx = 0; dx < def.size; dx++) {
+          const cx = x + dx;
+          const cz = z + dz;
+          const support = grid.blockType[grid.getIndex(cx, y - 1, cz)] as BlockType;
+          if (!isSolidBlock(support) || support === BlockType.CliffRock) {
+            return BuildRejectReason.NoGround;
+          }
+          if (!def.allowsTerrain(terrainOfBlock(support))) {
+            return BuildRejectReason.TerrainNotAllowed;
+          }
+          // The body needs its own cells and the ones above them free; trees are cleared on build.
+          if (!grid.isCellVacant(cx, y, cz, true) || !grid.isCellVacant(cx, y + 1, cz, true)) {
+            return BuildRejectReason.Obstructed;
+          }
+        }
+      }
+
+      const special = checkPlacementRules(grid, def, x, z);
+      if (special !== BuildRejectReason.None) return special;
+
+      if (!isAccessClear(grid, def, x, y, z, rotation)) return BuildRejectReason.AccessBlocked;
     }
-
-    const special = checkPlacementRules(grid, def, x, z);
-    if (special !== BuildRejectReason.None) return special;
-
-    if (!isAccessClear(grid, def, x, y, z, rotation)) return BuildRejectReason.AccessBlocked;
     if (def.fieldCount > 0 &&
       findCaneFieldSites(
         grid, def, x, y, z, rotation, this.world.roads, this.buildings
@@ -210,7 +233,8 @@ export class BuildingManager {
   /** Nearest free passable cell on the building's level, near its entrance and perimeter. */
   public findCarrierSpawnCell(building: Building, isOccupied?: CellOccupancy): SpawnCell | null {
     return findCarrierSpawnCell(
-      this.grid, building.def, building.x, building.y, building.z, isOccupied, building.rotation
+      this.grid, building.def, building.x, building.y, building.z, isOccupied, building.rotation,
+      building.getDoorPoint()
     );
   }
 
@@ -284,6 +308,10 @@ export class BuildingManager {
         return new Mint(id, x, y, z, rotation);
       case BuildingType.Tavern:
         return new Tavern(id, x, y, z, rotation);
+      case BuildingType.TradingPier:
+        return new TradingPier(
+          id, x, y, z, rotation, findBoardwalkPlan(this.grid, getBuildingDef(type), x, y, z, rotation)
+        );
       case BuildingType.FalconetTurret:
         return new FalconetTurret(id, x, y, z, rotation);
       case BuildingType.TownHall:
@@ -300,7 +328,7 @@ export class BuildingManager {
         this.grid.clearTreeColumn(building.x + dx, building.z + dz);
       }
     }
-    const access = getAccessCells(building.def, building.x, building.z, building.rotation);
+    const access = building.getAccessFootprintCells();
     for (let i = 0; i < access.length; i++) {
       this.grid.clearTreeColumn(access[i].x, access[i].z);
     }

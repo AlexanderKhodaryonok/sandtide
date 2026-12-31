@@ -88,6 +88,27 @@ export interface TavernJson {
   readonly squadStockCost: AmountsJson;
 }
 
+/** One smugglers' pier exchange: give a single resource, receive another after cycleSec. */
+export interface TradeOfferJson {
+  readonly label: string;
+  readonly give: AmountsJson;
+  readonly receive: AmountsJson;
+  readonly cycleSec: number;
+}
+
+export interface TradeOffersJson {
+  readonly BuyCoal: TradeOfferJson;
+  readonly BuyIron: TradeOfferJson;
+  readonly BuyGranite: TradeOfferJson;
+  readonly SellRum: TradeOfferJson;
+  readonly SellIron: TradeOfferJson;
+}
+
+export interface TradingPierJson {
+  readonly defaultOffer: string;
+  readonly offers: TradeOffersJson;
+}
+
 export interface RecruitmentSquadsJson {
   readonly Shieldbearers: SquadRecruitJson;
   readonly Sappers: SquadRecruitJson;
@@ -149,6 +170,10 @@ export interface BuildingJson {
   readonly workerWalkSpeedCellsPerSec?: number;
   /** Buildings that must stand near water check this distance from the footprint. */
   readonly requiresShoreDistanceMax?: number;
+  /** True when the footprint stands on stilts over open sea cells. */
+  readonly waterFootprint?: boolean;
+  /** Maximum cells from the footprint edge to the land cell reached by the boardwalk. */
+  readonly boardwalkMaxLength?: number;
   /** Prop type that must exist within workRadius for placement (e.g. GraniteDeposit). */
   readonly requiresDeposit?: string;
   /** Hit points removed from the nearest deposit per production cycle. */
@@ -171,6 +196,7 @@ export interface BuildingsJson {
   readonly PowderMill: BuildingJson;
   readonly Mint: BuildingJson;
   readonly Tavern: BuildingJson;
+  readonly TradingPier: BuildingJson;
   readonly FalconetTurret: BuildingJson;
 }
 
@@ -182,6 +208,7 @@ export interface EconomyJson {
   readonly devStartStock: AmountsJson;
   readonly logistics: LogisticsJson;
   readonly tavern: TavernJson;
+  readonly tradingPier: TradingPierJson;
   readonly recruitment: RecruitmentJson;
   readonly buildings: BuildingsJson;
 }

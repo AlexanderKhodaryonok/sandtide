@@ -20,6 +20,8 @@ export * from "./units/TestUnit";
 export * from "./water/WaterSystem";
 export * from "./economy/EconomyConfig";
 export * from "./economy/TavernConfig";
+export * from "./economy/TradingPierConfig";
+export * from "./economy/TradingPierEvents";
 export * from "./economy/resources/Resources";
 export * from "./economy/buildings/Terrain";
 export * from "./economy/buildings/BuildingDef";
@@ -28,6 +30,7 @@ export {
   MAX_PLAYER_SQUADS, SQUAD_ORDER, SquadRecruitDef, getSquadRecruitDef
 } from "./economy/RecruitmentConfig";
 export * from "./economy/buildings/BuildingAccess";
+export * from "./economy/buildings/Boardwalk";
 export * from "./economy/buildings/Building";
 export * from "./economy/buildings/BuildingWorld";
 export * from "./economy/buildings/Workshop";
@@ -44,6 +47,7 @@ export * from "./economy/buildings/Smeltery";
 export * from "./economy/buildings/PowderMill";
 export * from "./economy/buildings/Mint";
 export * from "./economy/buildings/Tavern";
+export * from "./economy/buildings/TradingPier";
 export * from "./economy/buildings/DepositMine";
 export * from "./economy/buildings/Quarry";
 export * from "./economy/buildings/IronMine";

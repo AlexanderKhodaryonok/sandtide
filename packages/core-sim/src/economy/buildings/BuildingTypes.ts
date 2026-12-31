@@ -20,7 +20,8 @@ export enum BuildingType {
   PowderMill = 12,
   IronMine = 13,
   Tavern = 14,
-  Mint = 15
+  Mint = 15,
+  TradingPier = 16
 }
 
 /** Why a building cannot be put where the player asked for it. None when it can. */
@@ -51,7 +52,9 @@ export enum BuildRejectReason {
   /** A quarry or iron mine must stand next to a deposit, not on top of its cells. */
   DepositInFootprint = 12,
   /** A cane farm cannot fit all of its circular fields around the footprint. */
-  NotEnoughFieldSpace = 13
+  NotEnoughFieldSpace = 13,
+  /** A water-footprint building needs its whole footprint over open sea. */
+  NotInWater = 14
 }
 
 export enum BuildingAccessSide {
@@ -146,7 +149,11 @@ export class BuildingDef {
     /** Seconds the farm worker spends planting one crop. */
     public readonly plantSec: number,
     /** Farm worker walking speed in cells per second. */
-    public readonly workerWalkSpeedCellsPerSec: number
+    public readonly workerWalkSpeedCellsPerSec: number,
+    /** Whether the footprint stands on stilts over sea cells instead of on ground. */
+    public readonly waterFootprint: boolean = false,
+    /** Maximum cells from the footprint edge to the boardwalk's shore landing; 0 when none. */
+    public readonly boardwalkMaxLength: number = 0
   ) {
     this.cycleTicks = Math.round(cycleSec * ticksPerSec);
     this.harvestTicks = harvestSec > 0 ? Math.max(1, Math.round(harvestSec * ticksPerSec)) : 0;

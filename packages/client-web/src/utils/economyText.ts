@@ -1,6 +1,6 @@
 import {
   BuildingDef, RESOURCE_CATEGORY_COUNT, RESOURCE_ORDER, ResourceCategory, ResourceType,
-  getResourceCategoryDef, getResourceDef
+  TradeOfferDef, getResourceCategoryDef, getResourceDef
 } from "@sandtide/core-sim";
 
 function formatAmounts(amounts: Uint8Array, costForm: boolean): string {
@@ -74,4 +74,11 @@ export function hasBuildCost(amounts: Uint8Array): boolean {
 
 export function resourceLabel(type: ResourceType): string {
   return getResourceDef(type).label;
+}
+
+/** Compact exchange rate of a trading pier offer, e.g. "3 рома → 3 пиастра · 4 с". */
+export function formatTradeOffer(def: TradeOfferDef): string {
+  const give = getResourceDef(def.giveResource);
+  const receive = getResourceDef(def.receiveResource);
+  return `${def.giveAmount} ${give.label} → ${def.receiveAmount} ${receive.label} · ${def.cycleSec} с`;
 }

@@ -1,5 +1,6 @@
 import {
-  Building, BuildingRotation, BuildingType, computeBuildingAccess, getBuildingDef
+  Building, BuildingAccessLayout, BuildingRotation, BuildingType, computeBuildingAccess,
+  getBuildingDef
 } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -18,6 +19,7 @@ import { createQuarryModel } from "./buildings/QuarryModel";
 import { createSawmillModel } from "./buildings/SawmillModel";
 import { createSmelteryModel } from "./buildings/SmelteryModel";
 import { createTavernModel } from "./buildings/TavernModel";
+import { TradingPierModel, createTradingPierModel } from "./buildings/TradingPierModel";
 import { createWarehouseModel } from "./buildings/WarehouseModel";
 import { createWoodcutterHutModel } from "./buildings/WoodcutterHutModel";
 
@@ -36,7 +38,8 @@ const MODEL_FACTORIES: Partial<Record<BuildingType, () => BuildingModel>> = {
   [BuildingType.Smeltery]: createSmelteryModel,
   [BuildingType.PowderMill]: createPowderMillModel,
   [BuildingType.Mint]: createMintModel,
-  [BuildingType.Tavern]: createTavernModel
+  [BuildingType.Tavern]: createTavernModel,
+  [BuildingType.TradingPier]: createTradingPierModel
 };
 
 /** Bounding-box heights of the buildings drawn by their own renderers, for their ghost only. */
@@ -73,8 +76,8 @@ export class BuildingRenderer {
   private readonly models = new Map<number, ModelView>();
   private readonly ghostRoot = new THREE.Group();
   private readonly ghostMaterial: THREE.MeshBasicMaterial;
-  private readonly ghostTemplates = new Map<BuildingType, THREE.Group>();
-  private ghostType: BuildingType | null = null;
+  private readonly ghostTemplates = new Map<string, THREE.Group>();
+  private ghostKey: string | null = null;
   private readonly ghostAccess = new THREE.Group();
   private readonly ghostAccessMaterial: THREE.MeshBasicMaterial;
   private readonly accessShaft: THREE.Mesh;
@@ -157,14 +160,17 @@ export class BuildingRenderer {
    */
   public showGhost(
     type: BuildingType, x: number, y: number, z: number, rotation: BuildingRotation,
-    ok: boolean, accessClear: boolean
+    ok: boolean, accessClear: boolean, accessLayout?: BuildingAccessLayout,
+    boardwalkCells = 0
   ): void {
     const def = getBuildingDef(type);
-    const template = this.ghostTemplate(type);
-    if (this.ghostType !== type) {
+    const variant = type === BuildingType.TradingPier ? boardwalkCells : 0;
+    const key = `${type}:${variant}`;
+    const template = this.ghostTemplate(type, variant);
+    if (this.ghostKey !== key) {
       this.ghostRoot.clear();
       this.ghostRoot.add(template);
-      this.ghostType = type;
+      this.ghostKey = key;
     }
     const offset = (def.size - 1) * 0.5;
     this.ghostRoot.position.set(x + offset, y - 0.5, z + offset);
@@ -172,7 +178,7 @@ export class BuildingRenderer {
     this.ghostMaterial.color.setHex(ok ? GHOST_OK : GHOST_BLOCKED);
     this.ghostRoot.visible = true;
 
-    const layout = computeBuildingAccess(def, x, z, rotation);
+    const layout = accessLayout ?? computeBuildingAccess(def, x, z, rotation);
     const doorX = layout.door.x / DECI_PER_CELL;
     const doorZ = layout.door.z / DECI_PER_CELL;
     const dx = layout.lantern.x / DECI_PER_CELL - doorX;
@@ -198,14 +204,18 @@ export class BuildingRenderer {
     root.rotation.y = buildingYaw(building.rotation);
   }
 
-  /** A silhouette of the type in the unlit ghost material; built once per type and cached. */
-  private ghostTemplate(type: BuildingType): THREE.Group {
-    let template = this.ghostTemplates.get(type);
+  /** A silhouette of the type in the unlit ghost material; built once per type/variant and cached. */
+  private ghostTemplate(type: BuildingType, boardwalkCells: number): THREE.Group {
+    const key = `${type}:${boardwalkCells}`;
+    let template = this.ghostTemplates.get(key);
     if (template !== undefined) return template;
     template = new THREE.Group();
     const factory = MODEL_FACTORIES[type];
     if (factory !== undefined) {
       const model = factory();
+      if (boardwalkCells > 0 && model instanceof TradingPierModel) {
+        model.setBoardwalkCells(boardwalkCells);
+      }
       template.add(model.root);
     } else {
       const size = getBuildingDef(type).size;
@@ -225,7 +235,7 @@ export class BuildingRenderer {
         object.renderOrder = GHOST_RENDER_ORDER;
       }
     });
-    this.ghostTemplates.set(type, template);
+    this.ghostTemplates.set(key, template);
     return template;
   }
 }

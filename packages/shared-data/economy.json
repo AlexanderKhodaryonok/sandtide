@@ -132,6 +132,41 @@
       "Planks": 1
     }
   },
+  "tradingPier": {
+    "defaultOffer": "BuyCoal",
+    "offers": {
+      "BuyCoal": {
+        "label": "Купить уголь",
+        "give": { "Doubloons": 2 },
+        "receive": { "Coal": 3 },
+        "cycleSec": 4
+      },
+      "BuyIron": {
+        "label": "Купить железо",
+        "give": { "Doubloons": 3 },
+        "receive": { "Iron": 1 },
+        "cycleSec": 5
+      },
+      "BuyGranite": {
+        "label": "Купить гранит",
+        "give": { "Doubloons": 2 },
+        "receive": { "Granite": 2 },
+        "cycleSec": 4
+      },
+      "SellRum": {
+        "label": "Продать ром",
+        "give": { "Rum": 2 },
+        "receive": { "Doubloons": 3 },
+        "cycleSec": 4
+      },
+      "SellIron": {
+        "label": "Продать железо",
+        "give": { "Iron": 1 },
+        "receive": { "Doubloons": 2 },
+        "cycleSec": 4
+      }
+    }
+  },
   "recruitment": {
     "maxSquads": 2,
     "squads": {
@@ -571,6 +606,29 @@
         "Fish": 1
       },
       "outputs": {}
+    },
+    "TradingPier": {
+      "label": "Торговый пирс",
+      "note": "ставится в воде у берега, настил к пляжу · покупка дефицита и скупка излишков",
+      "size": 3,
+      "buildCost": {
+        "Planks": 12,
+        "Granite": 4
+      },
+      "allowedTerrains": [
+        "Beach"
+      ],
+      "waterFootprint": true,
+      "boardwalkMaxLength": 5,
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
+      "inputBufferMax": 12,
+      "outputBufferMax": 12
     },
     "FalconetTurret": {
       "label": "Фальконет",
