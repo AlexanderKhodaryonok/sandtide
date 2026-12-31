@@ -22,6 +22,7 @@ import { Distillery } from "./Distillery";
 import { FalconetTurret } from "./FalconetTurret";
 import { FishermanHut } from "./FishermanHut";
 import { ForesterHut } from "./ForesterHut";
+import { IronMine } from "./IronMine";
 import { checkPlacementRules } from "./PlacementRules";
 import { PowderMill } from "./PowderMill";
 import { Quarry } from "./Quarry";
@@ -262,6 +263,8 @@ export class BuildingManager {
         return new Distillery(id, x, y, z, rotation);
       case BuildingType.CoalMine:
         return new CoalMine(id, x, y, z, rotation);
+      case BuildingType.IronMine:
+        return new IronMine(id, x, y, z, this.world, rotation);
       case BuildingType.Smeltery:
         return new Smeltery(id, x, y, z, rotation);
       case BuildingType.PowderMill:

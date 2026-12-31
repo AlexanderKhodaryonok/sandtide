@@ -8,7 +8,7 @@ import {
   WOOD, WOOD_DARK, WOOD_PALE, makeBarrel, makeCrate, part
 } from "./BuildingParts";
 import {
-  CanePile, CoalPile, FishRack, GranitePile, IronPile, LogPile
+  CanePile, CoalPile, FishRack, GranitePile, IronOrePile, IronPile, LogPile
 } from "./ResourceProps";
 
 const CAPACITY = getBuildingDef(BuildingType.Warehouse).outputBufferMax;
@@ -109,6 +109,7 @@ function makeResourcePile(type: ResourceType, accent: THREE.Material): StockPile
     case ResourceType.SugarCane: return pileOf(new CanePile(6), 6, 0.7, 0.04);
     case ResourceType.Rum: return makeBarrelPile(accent);
     case ResourceType.Coal: return pileOf(new CoalPile(6), 6, 0.84);
+    case ResourceType.IronOre: return pileOf(new IronOrePile(6), 6, 0.74);
     case ResourceType.Iron: return pileOf(new IronPile(6), 6, 0.7);
     case ResourceType.Cannonballs: return pileOf(new BallPile(10), 10, 0.56);
     case ResourceType.Granite: return pileOf(new GranitePile(6), 6, 0.72);

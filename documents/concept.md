@@ -4,7 +4,7 @@
 
 ---
 
-> **Пометка о текущей реализации вертикального среза:** этот документ описывает долгосрочное видение. В реализованном прототипе формула пороха и металла отличается от GDD: `PowderMill` производит `Cannonballs` из `Granite + Coal`, а `Smeltery` выплавляет `Iron` из `Granite + Coal` (без селитры и рудных жил). Актуальные ресурсы и рецепты — в `packages/shared-data/economy.json` и `documents/BALANCE.md`.
+> **Пометка о текущей реализации вертикального среза:** этот документ описывает долгосрочное видение. В реализованном прототипе формула пороха и металла отличается от GDD: `IronMine` добывает `IronOre` из жил `OreVein`, `Smeltery` выплавляет `Iron` из `IronOre + Coal`, а `PowderMill` производит `Cannonballs` из `Iron + Coal` (без селитры; гранит идёт только на постройку). Актуальные ресурсы и рецепты — в `packages/shared-data/economy.json` и `documents/BALANCE.md`. Таверна (not added; наём отрядов и дополнительных носильщиков за ром, рыбу, железо и доски) и монетный флоу (Пиастры/`Doubloons`, `Gold`, `Mint` (not added), `TradingPier` (not added), `Infamy`) описаны как ближайшие целевые механики в `documents/BALANCE.md` и `documents/RESOURCE_GRAPH.md`; в коде и `economy.json` их пока нет, модели не делаются. Здания продвинутой провизии (`WheatFarm`, `Windmill`, `Bakery`, `PigFarm`, `Smokehouse` — not added) также описаны как план.
 
 **MASTER GDD (v5.0): Проект «Sand & Rum» / «Tidebound Corsairs» (рабочее название)**
 

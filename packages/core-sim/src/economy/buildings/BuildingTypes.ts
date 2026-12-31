@@ -17,7 +17,8 @@ export enum BuildingType {
   CaneFarm = 9,
   CoalMine = 10,
   Smeltery = 11,
-  PowderMill = 12
+  PowderMill = 12,
+  IronMine = 13
 }
 
 /** Why a building cannot be put where the player asked for it. None when it can. */
@@ -43,9 +44,9 @@ export enum BuildRejectReason {
   TerrainNotAllowed = 9,
   /** A fishing hut needs open water near its footprint. */
   NotNearShore = 10,
-  /** A quarry needs a live granite deposit within its work radius. */
+  /** A quarry or iron mine needs a live deposit within its work radius. */
   NoDeposit = 11,
-  /** A quarry must stand next to a deposit, not on top of its cells. */
+  /** A quarry or iron mine must stand next to a deposit, not on top of its cells. */
   DepositInFootprint = 12,
   /** A cane farm cannot fit all of its circular fields around the footprint. */
   NotEnoughFieldSpace = 13

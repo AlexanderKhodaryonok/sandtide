@@ -22,7 +22,7 @@ type BuildingName = keyof BuildingsJson;
 const BUILDING_NAMES: readonly BuildingName[] = [
   "Warehouse", "TownHall", "ForesterHut", "WoodcutterHut", "Sawmill",
   "FishermanHut", "CaneFarm", "Quarry", "Distillery", "CoalMine",
-  "Smeltery", "PowderMill", "FalconetTurret"
+  "IronMine", "Smeltery", "PowderMill", "FalconetTurret"
 ];
 
 const BUILDING_TYPE_BY_NAME: ReadonlyMap<string, BuildingType> = new Map<string, BuildingType>([
@@ -36,6 +36,7 @@ const BUILDING_TYPE_BY_NAME: ReadonlyMap<string, BuildingType> = new Map<string,
   ["Quarry", BuildingType.Quarry],
   ["Distillery", BuildingType.Distillery],
   ["CoalMine", BuildingType.CoalMine],
+  ["IronMine", BuildingType.IronMine],
   ["Smeltery", BuildingType.Smeltery],
   ["PowderMill", BuildingType.PowderMill],
   ["FalconetTurret", BuildingType.FalconetTurret]

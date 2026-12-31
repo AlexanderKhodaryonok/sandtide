@@ -312,6 +312,26 @@ function buildCargoCoal(b: UnitPartBuilder): void {
   }
 }
 
+function buildCargoIronOre(b: UnitPartBuilder): void {
+  b.add(new THREE.BoxGeometry(0.29, 0.035, 0.205), 0x5c3618, { y: 0.0175 });
+  for (const z of [-0.098, 0.098]) {
+    b.add(new THREE.BoxGeometry(0.305, 0.05, 0.022), 0x3f2410, { y: 0.036, z });
+  }
+  const lumps = [
+    { x: -0.072, y: 0.085, z: 0.005, s: [1, 0.85, 1], c: 0xb45309 },
+    { x: 0.055, y: 0.08, z: -0.035, s: [0.95, 0.8, 0.9], c: 0x7c2d12 },
+    { x: 0.045, y: 0.085, z: 0.048, s: [0.85, 0.85, 0.85], c: 0x9a3412 },
+    { x: -0.02, y: 0.137, z: 0.02, s: [0.85, 0.75, 0.85], c: 0xc2410c },
+    { x: -0.065, y: 0.115, z: -0.04, s: [0.7, 0.65, 0.7], c: 0x8a3b12 }
+  ];
+  for (const lump of lumps) {
+    b.add(new THREE.IcosahedronGeometry(0.065, 0), lump.c, {
+      x: lump.x, y: lump.y, z: lump.z,
+      sx: lump.s[0], sy: lump.s[1], sz: lump.s[2]
+    });
+  }
+}
+
 function buildCargoIron(b: UnitPartBuilder): void {
   b.add(new THREE.BoxGeometry(0.3, 0.028, 0.22), 0x6b4423, { y: 0.014 });
   const ingots = [
@@ -437,6 +457,7 @@ const CARGO_BUILDERS: readonly {
   { type: ResourceType.SugarCane, build: buildCargoSugarCane },
   { type: ResourceType.Rum, build: buildCargoRum },
   { type: ResourceType.Coal, build: buildCargoCoal },
+  { type: ResourceType.IronOre, build: buildCargoIronOre },
   { type: ResourceType.Iron, build: buildCargoIron },
   { type: ResourceType.Cannonballs, build: buildCargoCannonballs },
   { type: ResourceType.Granite, build: buildCargoGranite },

@@ -94,6 +94,17 @@ export class IronPile extends BlockPile {
   }
 }
 
+const ORE_GEO = new RoundedBoxGeometry(0.25, 0.19, 0.23, 2, 0.055);
+const ORE_RUST = standardMaterial(0xb45309, 0.9, 0.12);
+const ORE_DARK = standardMaterial(0x7c2d12, 0.94, 0.08);
+
+/** Rusty iron-ore chunks revealed bottom-up; one IronOre unit per piece. */
+export class IronOrePile extends BlockPile {
+  public constructor(maxCount: number) {
+    super(maxCount, [ORE_RUST, ORE_DARK], ORE_GEO, 0.13, 0.155);
+  }
+}
+
 const CANE_SHEAF_HEIGHT = 0.46;
 
 /** Tied bundles of sugar cane revealed bottom-up; one SugarCane unit per bundle. */

@@ -1,19 +1,64 @@
 {
   "categories": {
-    "Food": { "label": "Еда" }
+    "Food": {
+      "label": "Еда"
+    }
   },
   "resources": {
-    "Planks": { "label": "Доски", "costLabel": "досок" },
-    "Logs": { "label": "Брёвна", "costLabel": "брёвен" },
-    "SugarCane": { "label": "Сахарный тростник", "costLabel": "сахарного тростника" },
-    "Rum": { "label": "Ром", "costLabel": "рома" },
-    "Coal": { "label": "Уголь", "costLabel": "угля" },
-    "Iron": { "label": "Железо", "costLabel": "железа" },
-    "Cannonballs": { "label": "Ядра", "costLabel": "ядер" },
-    "Granite": { "label": "Гранит", "costLabel": "гранита" },
-    "Fish": { "label": "Рыба", "costLabel": "рыбы", "category": "Food", "nutrition": 1 },
-    "Bread": { "label": "Хлеб", "costLabel": "хлеба", "category": "Food", "nutrition": 1 },
-    "CrabMeat": { "label": "Крабовое мясо", "costLabel": "крабового мяса", "category": "Food", "nutrition": 2 }
+    "Planks": {
+      "label": "Доски",
+      "costLabel": "досок"
+    },
+    "Logs": {
+      "label": "Брёвна",
+      "costLabel": "брёвен"
+    },
+    "SugarCane": {
+      "label": "Сахарный тростник",
+      "costLabel": "сахарного тростника"
+    },
+    "Rum": {
+      "label": "Ром",
+      "costLabel": "рома"
+    },
+    "Coal": {
+      "label": "Уголь",
+      "costLabel": "угля"
+    },
+    "IronOre": {
+      "label": "Железная руда",
+      "costLabel": "железной руды"
+    },
+    "Iron": {
+      "label": "Железо",
+      "costLabel": "железа"
+    },
+    "Cannonballs": {
+      "label": "Ядра",
+      "costLabel": "ядер"
+    },
+    "Granite": {
+      "label": "Гранит",
+      "costLabel": "гранита"
+    },
+    "Fish": {
+      "label": "Рыба",
+      "costLabel": "рыбы",
+      "category": "Food",
+      "nutrition": 1
+    },
+    "Bread": {
+      "label": "Хлеб",
+      "costLabel": "хлеба",
+      "category": "Food",
+      "nutrition": 1
+    },
+    "CrabMeat": {
+      "label": "Крабовое мясо",
+      "costLabel": "крабового мяса",
+      "category": "Food",
+      "nutrition": 2
+    }
   },
   "startStock": {
     "Planks": 25,
@@ -21,6 +66,7 @@
     "SugarCane": 0,
     "Rum": 10,
     "Coal": 0,
+    "IronOre": 0,
     "Iron": 0,
     "Cannonballs": 10,
     "Granite": 0,
@@ -34,6 +80,7 @@
     "SugarCane": 10000,
     "Rum": 10000,
     "Coal": 10000,
+    "IronOre": 10000,
     "Iron": 10000,
     "Cannonballs": 10000,
     "Granite": 10000,
@@ -50,8 +97,18 @@
       "loadTicks": 5
     },
     "priorityOrder": [
-      "Cannonballs", "Iron", "Coal", "SugarCane", "Fish", "Bread", "CrabMeat",
-      "Rum", "Logs", "Planks", "Granite"
+      "Cannonballs",
+      "Iron",
+      "Coal",
+      "IronOre",
+      "SugarCane",
+      "Fish",
+      "Bread",
+      "CrabMeat",
+      "Rum",
+      "Logs",
+      "Planks",
+      "Granite"
     ]
   },
   "recruitment": {
@@ -60,12 +117,18 @@
       "Shieldbearers": {
         "label": "Абордажники",
         "note": "6 · павезы",
-        "recruitCost": { "Rum": 2, "Iron": 1 }
+        "recruitCost": {
+          "Rum": 2,
+          "Iron": 1
+        }
       },
       "Sappers": {
         "label": "Крабы-сапёры",
         "note": "4 · подкоп",
-        "recruitCost": { "Planks": 6, "Rum": 4 }
+        "recruitCost": {
+          "Planks": 6,
+          "Rum": 4
+        }
       }
     }
   },
@@ -75,11 +138,19 @@
       "note": "главный склад",
       "size": 3,
       "outputBufferMax": 100,
-      "allowedTerrains": ["Beach", "Grove", "Rock"],
+      "allowedTerrains": [
+        "Beach",
+        "Grove",
+        "Rock"
+      ],
       "unique": true,
       "spawnsCarrier": true,
       "carrierCount": 3,
-      "access": { "side": "south", "offset": 0, "spur": 0.9 }
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      }
     },
     "TownHall": {
       "label": "Ратуша",
@@ -87,21 +158,38 @@
       "size": 3,
       "maxHp": 300,
       "outputBufferMax": 0,
-      "allowedTerrains": ["Beach", "Grove", "Rock"],
+      "allowedTerrains": [
+        "Beach",
+        "Grove",
+        "Rock"
+      ],
       "unique": true,
       "spawnsCarrier": true,
       "carrierCount": 1,
-      "access": { "side": "south", "offset": 0, "spur": 0.9 }
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      }
     },
     "ForesterHut": {
       "label": "Лесничий",
       "note": "сажает деревья",
       "size": 2,
-      "buildCost": { "Planks": 4 },
-      "allowedTerrains": ["Beach", "Grove"],
+      "buildCost": {
+        "Planks": 4
+      },
+      "allowedTerrains": [
+        "Beach",
+        "Grove"
+      ],
       "spawnsCarrier": true,
       "carrierCount": 1,
-      "access": { "side": "south", "offset": 0, "spur": 0.9 },
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
       "cycleSec": 10,
       "treeGrowSec": 20,
       "workRadius": 5,
@@ -114,58 +202,100 @@
       "label": "Дровосек",
       "note": "рубит взрослые деревья",
       "size": 2,
-      "buildCost": { "Planks": 4 },
-      "allowedTerrains": ["Beach", "Grove"],
+      "buildCost": {
+        "Planks": 4
+      },
+      "allowedTerrains": [
+        "Beach",
+        "Grove"
+      ],
       "spawnsCarrier": true,
       "carrierCount": 1,
-      "access": { "side": "south", "offset": 0, "spur": 0.9 },
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
       "cycleSec": 8,
       "workRadius": 6,
       "inputBufferMax": 0,
       "outputBufferMax": 8,
       "inputs": {},
-      "outputs": { "Logs": 1 }
+      "outputs": {
+        "Logs": 1
+      }
     },
     "Sawmill": {
       "label": "Лесопилка",
       "note": "брёвна → доски",
       "size": 2,
-      "buildCost": { "Planks": 6 },
-      "allowedTerrains": ["Beach", "Grove"],
+      "buildCost": {
+        "Planks": 6
+      },
+      "allowedTerrains": [
+        "Beach",
+        "Grove"
+      ],
       "spawnsCarrier": true,
       "carrierCount": 1,
-      "access": { "side": "south", "offset": 0, "spur": 0.9 },
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
       "cycleSec": 4,
       "inputBufferMax": 4,
       "outputBufferMax": 8,
-      "inputs": { "Logs": 1 },
-      "outputs": { "Planks": 2 }
+      "inputs": {
+        "Logs": 1
+      },
+      "outputs": {
+        "Planks": 2
+      }
     },
     "FishermanHut": {
       "label": "Причал рыбака",
       "note": "ловит рыбу у берега",
       "size": 2,
-      "buildCost": { "Planks": 5 },
-      "allowedTerrains": ["Beach"],
+      "buildCost": {
+        "Planks": 5
+      },
+      "allowedTerrains": [
+        "Beach"
+      ],
       "requiresShoreDistanceMax": 2,
       "spawnsCarrier": true,
       "carrierCount": 1,
-      "access": { "side": "south", "offset": 0, "spur": 0.9 },
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
       "cycleSec": 8,
       "inputBufferMax": 0,
       "outputBufferMax": 6,
       "inputs": {},
-      "outputs": { "Fish": 1 }
+      "outputs": {
+        "Fish": 1
+      }
     },
     "CaneFarm": {
       "label": "Плантация тростника",
       "note": "выращивает сахарный тростник",
       "size": 2,
-      "buildCost": { "Planks": 6 },
-      "allowedTerrains": ["Grove"],
+      "buildCost": {
+        "Planks": 6
+      },
+      "allowedTerrains": [
+        "Grove"
+      ],
       "spawnsCarrier": true,
       "carrierCount": 1,
-      "access": { "side": "south", "offset": 0, "spur": 0.9 },
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
       "fieldCount": 3,
       "fieldRadius": 2,
       "fieldSearchRadius": 7,
@@ -175,99 +305,226 @@
       "inputBufferMax": 0,
       "outputBufferMax": 8,
       "inputs": {},
-      "outputs": { "SugarCane": 2 }
+      "outputs": {
+        "SugarCane": 2
+      }
     },
     "Quarry": {
       "label": "Каменоломня",
       "note": "добывает гранит из залежей",
       "size": 3,
-      "buildCost": { "Planks": 10 },
-      "allowedTerrains": ["Beach", "Grove", "Rock"],
+      "buildCost": {
+        "Planks": 10
+      },
+      "allowedTerrains": [
+        "Beach",
+        "Grove",
+        "Rock"
+      ],
       "spawnsCarrier": true,
       "carrierCount": 1,
-      "access": { "side": "south", "offset": 0, "spur": 0.9 },
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
       "cycleSec": 9,
       "workRadius": 4,
       "requiresDeposit": "GraniteDeposit",
       "depositDamage": 10,
       "inputBufferMax": 4,
       "outputBufferMax": 10,
-      "inputCategories": { "Food": 1 },
-      "boostInput": { "resource": "Rum", "amount": 1, "speedMultiplier": 1.5 },
-      "outputs": { "Granite": 2 }
+      "inputCategories": {
+        "Food": 1
+      },
+      "boostInput": {
+        "resource": "Rum",
+        "amount": 1,
+        "speedMultiplier": 1.5
+      },
+      "outputs": {
+        "Granite": 2
+      }
     },
     "Distillery": {
       "label": "Винокурня",
       "note": "тростник → ром",
       "size": 2,
-      "buildCost": { "Planks": 8 },
-      "allowedTerrains": ["Beach", "Grove"],
+      "buildCost": {
+        "Planks": 8
+      },
+      "allowedTerrains": [
+        "Beach",
+        "Grove"
+      ],
       "spawnsCarrier": true,
       "carrierCount": 1,
-      "access": { "side": "south", "offset": 0, "spur": 0.9 },
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
       "cycleSec": 5,
       "inputBufferMax": 6,
       "outputBufferMax": 6,
-      "inputs": { "SugarCane": 2 },
-      "outputs": { "Rum": 1 }
+      "inputs": {
+        "SugarCane": 2
+      },
+      "outputs": {
+        "Rum": 1
+      }
     },
     "CoalMine": {
       "label": "Угольная шахта",
       "note": "добывает уголь из скалы",
       "size": 2,
-      "buildCost": { "Planks": 12 },
-      "allowedTerrains": ["Rock"],
+      "buildCost": {
+        "Planks": 12
+      },
+      "allowedTerrains": [
+        "Rock"
+      ],
       "spawnsCarrier": true,
       "carrierCount": 1,
-      "access": { "side": "south", "offset": 0, "spur": 0.9 },
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
       "cycleSec": 10,
       "inputBufferMax": 4,
       "outputBufferMax": 12,
-      "inputCategories": { "Food": 1 },
-      "boostInput": { "resource": "Rum", "amount": 1, "speedMultiplier": 1.5 },
-      "outputs": { "Coal": 3 }
+      "inputCategories": {
+        "Food": 1
+      },
+      "boostInput": {
+        "resource": "Rum",
+        "amount": 1,
+        "speedMultiplier": 1.5
+      },
+      "outputs": {
+        "Coal": 3
+      }
+    },
+    "IronMine": {
+      "label": "Железная шахта",
+      "note": "добывает железную руду",
+      "size": 2,
+      "buildCost": {
+        "Planks": 12
+      },
+      "allowedTerrains": [
+        "Rock"
+      ],
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
+      "cycleSec": 9,
+      "workRadius": 4,
+      "requiresDeposit": "OreVein",
+      "depositDamage": 10,
+      "inputBufferMax": 4,
+      "outputBufferMax": 10,
+      "inputCategories": {
+        "Food": 1
+      },
+      "boostInput": {
+        "resource": "Rum",
+        "amount": 1,
+        "speedMultiplier": 1.5
+      },
+      "outputs": {
+        "IronOre": 2
+      }
     },
     "Smeltery": {
       "label": "Плавильня",
-      "note": "плавит железо из гранита и угля",
+      "note": "плавит железо из руды и угля",
       "size": 2,
-      "buildCost": { "Planks": 10, "Granite": 4 },
-      "allowedTerrains": ["Grove", "Rock"],
+      "buildCost": {
+        "Planks": 10,
+        "Granite": 4
+      },
+      "allowedTerrains": [
+        "Grove",
+        "Rock"
+      ],
       "spawnsCarrier": true,
       "carrierCount": 1,
-      "access": { "side": "south", "offset": 0, "spur": 0.9 },
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
       "cycleSec": 8,
       "inputBufferMax": 4,
       "outputBufferMax": 4,
-      "inputs": { "Granite": 1, "Coal": 1 },
-      "outputs": { "Iron": 1 }
+      "inputs": {
+        "IronOre": 1,
+        "Coal": 1
+      },
+      "outputs": {
+        "Iron": 1
+      }
     },
     "PowderMill": {
       "label": "Пороховая мастерская",
-      "note": "делает ядра из гранита и угля",
+      "note": "делает ядра из железа и угля",
       "size": 2,
-      "buildCost": { "Planks": 12, "Granite": 4 },
-      "allowedTerrains": ["Beach", "Grove"],
+      "buildCost": {
+        "Planks": 12,
+        "Granite": 4
+      },
+      "allowedTerrains": [
+        "Beach",
+        "Grove"
+      ],
       "spawnsCarrier": true,
       "carrierCount": 1,
-      "access": { "side": "south", "offset": 0, "spur": 0.9 },
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
       "cycleSec": 7,
       "inputBufferMax": 4,
       "outputBufferMax": 9,
-      "inputs": { "Granite": 1, "Coal": 1 },
-      "outputs": { "Cannonballs": 3 }
+      "inputs": {
+        "Iron": 1,
+        "Coal": 1
+      },
+      "outputs": {
+        "Cannonballs": 3
+      }
     },
     "FalconetTurret": {
       "label": "Фальконет",
       "size": 2,
-      "buildCost": { "Planks": 6, "Iron": 1 },
-      "allowedTerrains": ["Beach", "Grove", "Rock"],
+      "buildCost": {
+        "Planks": 6,
+        "Iron": 1
+      },
+      "allowedTerrains": [
+        "Beach",
+        "Grove",
+        "Rock"
+      ],
       "spawnsCarrier": true,
       "carrierCount": 1,
-      "access": { "side": "south", "offset": 0, "spur": 0.9 },
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
       "inputBufferMax": 5,
       "outputBufferMax": 0,
-      "inputs": { "Cannonballs": 1 },
+      "inputs": {
+        "Cannonballs": 1
+      },
       "outputs": {}
     }
   }

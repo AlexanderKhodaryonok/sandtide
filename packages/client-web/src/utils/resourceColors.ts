@@ -9,6 +9,7 @@ export const RESOURCE_COLORS: ReadonlyMap<ResourceType, number> = new Map<Resour
   [ResourceType.SugarCane, 0x65a30d],
   [ResourceType.Rum, 0xfb923c],
   [ResourceType.Coal, 0x71717a],
+  [ResourceType.IronOre, 0xc2703f],
   [ResourceType.Iron, 0xdbe4ee],
   [ResourceType.Cannonballs, 0xe2e8f0],
   [ResourceType.Granite, 0x94a3b8],
