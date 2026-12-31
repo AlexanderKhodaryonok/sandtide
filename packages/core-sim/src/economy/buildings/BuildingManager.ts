@@ -35,6 +35,7 @@ import { Tavern } from "./Tavern";
 import { TownHall } from "./TownHall";
 import { TradingPier } from "./TradingPier";
 import { Warehouse } from "./Warehouse";
+import { Workshop } from "./Workshop";
 import { WoodcutterHut } from "./WoodcutterHut";
 
 /** The buildings standing on the island, by id, and the rules for placing them. */
@@ -295,6 +296,8 @@ export class BuildingManager {
         return new CaneFarm(id, x, y, z, this.world, rotation);
       case BuildingType.WheatFarm:
         return new WheatFarm(id, x, y, z, this.world, rotation);
+      case BuildingType.Windmill:
+        return new Workshop(id, BuildingType.Windmill, x, y, z, rotation);
       case BuildingType.Quarry:
         return new Quarry(id, x, y, z, this.world, rotation);
       case BuildingType.Distillery:

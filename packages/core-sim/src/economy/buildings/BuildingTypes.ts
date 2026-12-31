@@ -22,7 +22,8 @@ export enum BuildingType {
   Tavern = 14,
   Mint = 15,
   TradingPier = 16,
-  WheatFarm = 17
+  WheatFarm = 17,
+  Windmill = 18
 }
 
 /** Why a building cannot be put where the player asked for it. None when it can. */

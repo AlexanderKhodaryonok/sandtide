@@ -212,6 +212,71 @@ export class GrainPile {
   }
 }
 
+const FLOUR_SACK_GEO = new THREE.LatheGeometry([
+  new THREE.Vector2(0.001, 0), new THREE.Vector2(0.074, 0), new THREE.Vector2(0.108, 0.038),
+  new THREE.Vector2(0.118, 0.095), new THREE.Vector2(0.102, 0.15), new THREE.Vector2(0.062, 0.195),
+  new THREE.Vector2(0.038, 0.21)
+], 8);
+const FLOUR_RUFFLE_GEO = new THREE.CylinderGeometry(0.055, 0.035, 0.034, 7);
+const FLOUR_TIE_GEO = new THREE.TorusGeometry(0.041, 0.011, 5, 9);
+const FLOUR_PATCH_GEO = new THREE.BoxGeometry(0.07, 0.055, 0.012);
+const FLOUR_LABEL_GEO = new THREE.BoxGeometry(0.042, 0.024, 0.014);
+export const FLOUR_SACK = standardMaterial(0xe7d5b3, 0.94, 0.01, false, true);
+const FLOUR_SACK_SHADE = standardMaterial(0xd0bb95, 0.95, 0.01, false, true);
+const FLOUR_TIE = standardMaterial(0x9c6b3c, 0.92, 0.01, false, true);
+const FLOUR_LABEL = standardMaterial(0xb45309, 0.9, 0.02, false, true);
+
+/** A plump tied, patched flour sack standing on y = 0, centred on its origin. */
+export function makeFlourSack(variant = 0): THREE.Group {
+  const sack = new THREE.Group();
+  const body = part(
+    sack, FLOUR_SACK_GEO, (variant & 1) === 0 ? FLOUR_SACK : FLOUR_SACK_SHADE,
+    0, 0, 0, 0, 0.2 * variant, 0.03 * ((variant % 3) - 1)
+  );
+  body.scale.set(1.02, 1, 0.84);
+  const ruffle = part(sack, FLOUR_RUFFLE_GEO, FLOUR_SACK_SHADE,
+    0.004, 0.222, 0, 0.04, 0, 0.1 * ((variant % 2) * 2 - 1));
+  ruffle.scale.set(1.1, 1, 0.9);
+  part(sack, FLOUR_TIE_GEO, FLOUR_TIE, 0.003, 0.202, 0, Math.PI / 2, 0, 0.07);
+  const patch = part(
+    sack, FLOUR_PATCH_GEO, FLOUR_SACK_SHADE,
+    0.004, 0.108, 0.095 * (variant % 2 === 0 ? 1 : -1), 0, 0.2 * variant, 0.15 * (variant % 2 === 0 ? 1 : -1)
+  );
+  patch.scale.setScalar(0.85);
+  const label = part(sack, FLOUR_LABEL_GEO, FLOUR_LABEL, 0.004, 0.093, 0.095);
+  label.rotation.z = 0.08;
+  return sack;
+}
+
+/** Two-column stack of flour sacks revealed bottom-up; one Flour unit per sack. */
+export class FlourSackPile {
+  public readonly root = new THREE.Group();
+  private readonly sacks: THREE.Group[] = [];
+
+  public constructor(maxCount: number, spacing = 0.12, rise = 0.115) {
+    for (let i = 0; i < maxCount; i++) {
+      const layer = Math.floor(i / 2);
+      const column = i % 2;
+      const sack = makeFlourSack(i);
+      sack.scale.setScalar(0.68);
+      sack.position.set(
+        column === 0 ? -spacing : spacing,
+        layer * rise,
+        (layer % 2 === 0 ? 0.015 : -0.015)
+      );
+      sack.rotation.y = 0.18 * ((i % 3) - 1);
+      sack.visible = false;
+      this.root.add(sack);
+      this.sacks.push(sack);
+    }
+  }
+
+  public setCount(count: number): void {
+    const n = Math.min(Math.max(Math.round(count), 0), this.sacks.length);
+    for (let i = 0; i < this.sacks.length; i++) this.sacks[i].visible = i < n;
+  }
+}
+
 const FISH_BODY_GEO = new THREE.SphereGeometry(0.085, 10, 8);
 const FISH_TAIL_GEO = new THREE.ConeGeometry(0.055, 0.11, 6);
 const FISH_EYE_GEO = new THREE.SphereGeometry(0.012, 6, 5);

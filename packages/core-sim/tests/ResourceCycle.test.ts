@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BlockType, BuildingManager, BuildingType, CaneFarm, IronMine, PropType, Quarry, ResourceType,
-  VoxelGrid, WheatFarm
+  VoxelGrid, WheatFarm, Workshop
 } from "../src";
 
 function findPropCell(grid: VoxelGrid, type: PropType): { x: number; y: number; z: number; idx: number } | null {
@@ -127,6 +127,20 @@ describe("basic resource cycle", () => {
     expect(farm.fields.every((field) =>
       Array.from(field.cells).every((idx) => grid.propType[idx] === PropType.None && grid.fieldMask[idx] === 0)
     )).toBe(true);
+  });
+
+  it("mills Grain into Flour at the Windmill through the standard workshop cycle", () => {
+    const grid = new VoxelGrid();
+    for (let z = 0; z < 14; z++) {
+      for (let x = 0; x < 16; x++) grid.setBlock(x, 0, z, BlockType.GrassSoil);
+    }
+    const buildings = new BuildingManager(grid, undefined, undefined, true);
+    expect(buildings.place(BuildingType.Warehouse, 1, 1, 1)).not.toBeNull();
+    const mill = buildings.place(BuildingType.Windmill, 7, 1, 4) as Workshop | null;
+    expect(mill).not.toBeNull();
+    expect(mill!.receiveGoods(ResourceType.Grain, 1)).toBe(true);
+    for (let i = 0; i < 60; i++) mill!.step();
+    expect(mill!.getGoodsCount(ResourceType.Flour)).toBe(1);
   });
 
   it("feeds a quarry with Food-nutrition cycles and depletes a granite deposit", () => {

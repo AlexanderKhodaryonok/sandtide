@@ -21,6 +21,10 @@
       "label": "Зерно",
       "costLabel": "зерна"
     },
+    "Flour": {
+      "label": "Мука",
+      "costLabel": "муки"
+    },
     "Rum": {
       "label": "Ром",
       "costLabel": "рома"
@@ -77,6 +81,7 @@
     "Logs": 0,
     "SugarCane": 0,
     "Grain": 0,
+    "Flour": 0,
     "Rum": 10,
     "Coal": 0,
     "IronOre": 0,
@@ -94,6 +99,7 @@
     "Logs": 10000,
     "SugarCane": 10000,
     "Grain": 10000,
+    "Flour": 10000,
     "Rum": 10000,
     "Coal": 10000,
     "IronOre": 10000,
@@ -122,6 +128,7 @@
       "IronOre",
       "SugarCane",
       "Grain",
+      "Flour",
       "Fish",
       "Bread",
       "CrabMeat",
@@ -392,6 +399,35 @@
       "inputs": {},
       "outputs": {
         "Grain": 2
+      }
+    },
+    "Windmill": {
+      "label": "Ветряная мельница",
+      "note": "зерно → мука",
+      "size": 3,
+      "buildCost": {
+        "Planks": 14,
+        "Granite": 6
+      },
+      "allowedTerrains": [
+        "Grove",
+        "Rock"
+      ],
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
+      "cycleSec": 6,
+      "inputBufferMax": 4,
+      "outputBufferMax": 8,
+      "inputs": {
+        "Grain": 1
+      },
+      "outputs": {
+        "Flour": 1
       }
     },
     "Quarry": {

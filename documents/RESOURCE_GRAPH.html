@@ -2372,7 +2372,7 @@ body.has-fullscreen {
       </div>
 
       <h1>Ресурсы и <em>логистика</em><br>Sandtide</h1>
-      <p class="hero-lead">Все цепочки добычи, переработки, расходов и монетный флоу на одном экране: 15 ресурсов, 18 реализованных зданий и три графа, по которым видно, что из чего получается и куда уходит.</p>
+      <p class="hero-lead">Все цепочки добычи, переработки, расходов и монетный флоу на одном экране: 16 ресурсов, 19 реализованных зданий и три графа, по которым видно, что из чего получается и куда уходит.</p>
 
       <div class="hero-actions">
         <a class="btn btn--primary" href="#production">
@@ -2383,8 +2383,8 @@ body.has-fullscreen {
       </div>
 
       <div class="hero-stats" aria-label="Кратко о документе">
-        <div class="hero-stat"><strong>15</strong><span>ресурсов</span></div>
-        <div class="hero-stat"><strong>18</strong><span>зданий</span></div>
+        <div class="hero-stat"><strong>16</strong><span>ресурсов</span></div>
+        <div class="hero-stat"><strong>19</strong><span>зданий</span></div>
         <div class="hero-stat"><strong>3</strong><span>графа</span></div>
       </div>
     </div>
@@ -2808,7 +2808,7 @@ body.has-fullscreen {
           <p class="eyebrow">Справочник ресурсов</p>
           <h2 id="resources-title">Все ресурсы</h2>
         </div>
-        <p class="section-lead">Пятнадцать ресурсов склада, включая реализованные Пиастры (<code>Doubloons</code>), Золото (<code>Gold</code>) и Зерно (<code>Grain</code>). Поиск ищет по русскому и английскому названию.</p>
+        <p class="section-lead">Шестнадцать ресурсов склада, включая реализованные Пиастры (<code>Doubloons</code>), Золото (<code>Gold</code>), Зерно (<code>Grain</code>) и Муку (<code>Flour</code>). Поиск ищет по русскому и английскому названию.</p>
       </div>
 
       <div class="table-card">
@@ -2818,7 +2818,7 @@ body.has-fullscreen {
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="m10.6 10.6 3 3"/></svg>
             <input type="search" placeholder="Найти ресурс: ром, Пиастры, Granite…" data-table-search="resources-table" autocomplete="off" spellcheck="false">
           </label>
-          <div class="table-meta" data-table-count="resources-table">15 из 15</div>
+          <div class="table-meta" data-table-count="resources-table">16 из 16</div>
         </div>
         <div class="table-scroll">
           <table class="data-table" id="resources-table">
@@ -2852,7 +2852,13 @@ body.has-fullscreen {
               <tr data-search="зерно grain пшеница">
                 <td><div class="entity"><span class="entity-mark entity-mark--raw" aria-hidden="true"></span><div class="entity-text"><strong>Зерно</strong><code>Grain</code></div></div></td>
                 <td><strong>Пшеничная ферма</strong>: +2 зерна за жатву спелой грядки (1,5 с), до 39 грядок <code>WheatCrop</code></td>
-                <td>Пока хранится на Складе и переносится носильщиками; мельница, пекарня и свиноферма — план</td>
+                <td><strong>Ветряная мельница</strong>: 1 зерно → 1 мука за 6 с <span class="dot-sep">·</span> хранится на Складе и переносится носильщиками; свиноферма — план</td>
+                <td class="num-col"><span class="stock stock--zero">0</span></td>
+              </tr>
+              <tr data-search="мука flour мельница провизия">
+                <td><div class="entity"><span class="entity-mark entity-mark--processed" aria-hidden="true"></span><div class="entity-text"><strong>Мука</strong><code>Flour</code></div></div></td>
+                <td><strong>Ветряная мельница</strong>: 1 зерно → 1 мука за 6 с, буфер выхода 8</td>
+                <td>Хранится на Складе и переносится носильщиками <span class="dot-sep">·</span> пекарня: 1 мука → 2 галеты (план)</td>
                 <td class="num-col"><span class="stock stock--zero">0</span></td>
               </tr>
               <tr data-search="ром rum алкоголь">
@@ -2864,7 +2870,7 @@ body.has-fullscreen {
               <tr data-search="гранит granite камень">
                 <td><div class="entity"><span class="entity-mark entity-mark--raw" aria-hidden="true"></span><div class="entity-text"><strong>Гранит</strong><code>Granite</code></div></div></td>
                 <td><strong>Каменоломня</strong>: 2 гранита за 9 с из залежи <code>GraniteDeposit</code></td>
-                <td>Постройка плавильни (4), пороховой мастерской (4), таверны (4), монетного двора (8) и торгового пирса (4) <span class="dot-sep">·</span> покупка на пирсе: 2 пиастра → 2 гранита</td>
+                <td>Постройка плавильни (4), пороховой мастерской (4), таверны (4), ветряной мельницы (6), монетного двора (8) и торгового пирса (4) <span class="dot-sep">·</span> покупка на пирсе: 2 пиастра → 2 гранита</td>
                 <td class="num-col"><span class="stock stock--zero">0</span></td>
               </tr>
               <tr data-search="уголь coal">
@@ -2950,7 +2956,7 @@ body.has-fullscreen {
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="m10.6 10.6 3 3"/></svg>
             <input type="search" placeholder="Найти здание: шахта, Sawmill, фальконет…" data-table-search="buildings-table" autocomplete="off" spellcheck="false">
           </label>
-          <div class="table-meta" data-table-count="buildings-table">18 из 18</div>
+          <div class="table-meta" data-table-count="buildings-table">19 из 19</div>
         </div>
         <div class="table-scroll">
           <table class="data-table data-table--buildings" id="buildings-table">
@@ -3028,6 +3034,14 @@ body.has-fullscreen {
                 <td class="cycle-cell">1,5 с жатва<span class="sub-note">посадка 1,5 с · рост 20 с</span></td>
                 <td><span class="buffer-value">0 / 8</span></td>
                 <td><div class="tags"><span class="tag tag--terrain">Grove</span><span class="tag tag--soft">3 поля R=2</span><span class="tag tag--soft">нужны все 3</span><span class="tag tag--soft">5 пучков на клетку</span></div><span class="sub-note">Конусный амбар, просторная пристройка жнеца, статичная телега у ворот; пугало между двумя полями; превью <code>wheat-farm-preview.html</code>.</span></td>
+              </tr>
+              <tr data-search="ветряная мельница windmill мука flour зерно grain">
+                <td><div class="entity-text"><strong>Ветряная мельница</strong><code>Windmill</code></div></td>
+                <td><div class="cost-wrap"><span class="cost-chip">14 досок</span><span class="cost-chip">6 гранита</span></div><span class="sub-note">3×3 · Grove, Rock</span></td>
+                <td><span class="recipe-line">1 зерно <span class="recipe-arrow">→</span> 1 мука</span></td>
+                <td class="cycle-cell">6 с</td>
+                <td><span class="buffer-value">4 / 8</span></td>
+                <td><div class="tags"><span class="tag tag--terrain">Grove</span><span class="tag tag--terrain">Rock</span><span class="tag tag--soft">реализовано</span></div><span class="sub-note">Модель <code>WindmillModel</code>: покосившаяся каменная башня, вынесенные вперёд четыре рваных паруса, череп-флюгер, воронка, высокий лоток, мешки муки и открытый расписной привод справа; пират-мельник работает при <code>isWorking</code>; превью <code>windmill-preview.html</code>.</span></td>
               </tr>
               <tr data-search="каменоломня quarry карьер гранит">
                 <td><div class="entity-text"><strong>Каменоломня</strong><code>Quarry</code></div></td>
@@ -3115,7 +3129,7 @@ body.has-fullscreen {
             </tbody>
           </table>
         </div>
-        <p class="table-foot"><code>Rock</code> в условиях размещения соответствует ровному скальному полу <code>SlopeRock</code>; отвесные скалы <code>CliffRock</code> для построек не используются. Таверна, Монетный двор, Торговый пирс и Пшеничная ферма (<code>WheatFarm</code>, конусный амбар, просторная пристройка, статичная телега, пугало между полями, густые поля) реализованы. Каждое здание даёт 1 носильщика, максимум 2 на здание (второго нанимают в таверне). Пиастры, Золото, Зерно и их грузы реализованы; <code>Infamy</code>, откуп Флота Короны и остальная продвинутая провизия остаются планом.</p>
+        <p class="table-foot"><code>Rock</code> в условиях размещения соответствует ровному скальному полу <code>SlopeRock</code>; отвесные скалы <code>CliffRock</code> для построек не используются. Таверна, Монетный двор, Торговый пирс, Пшеничная ферма (<code>WheatFarm</code>) и Ветряная мельница (<code>Windmill</code>: каменная башня с четырьмя рваными парусами, череп-флюгер, воронка, лоток и мешки муки; пират-мельник) реализованы. Каждое здание даёт 1 носильщика, максимум 2 на здание (второго нанимают в таверне). Пиастры, Золото, Зерно, Мука и их грузы реализованы; <code>Infamy</code>, откуп Флота Короны и остальная продвинутая провизия остаются планом.</p>
       </div>
     </section>
 
@@ -3135,7 +3149,7 @@ body.has-fullscreen {
         <article class="note-card">
           <span class="note-tag">Источник истины</span>
           <h3>JSON и код, а не старые описания</h3>
-          <p>Схема собрана из <code>economy.json</code>, <code>siege.json</code>, <code>terrain.json</code> и кода <code>core-sim</code>. Таверна, Пиастры (<code>Doubloons</code>), Золото (<code>Gold</code>), Зерно (<code>Grain</code>), Пшеничная ферма (<code>WheatFarm</code>; 2 зерна за жатву, густые поля), Монетный двор и Торговый пирс (<code>TradingPier</code>) реализованы. <code>Infamy</code>, откуп Флота Короны, Сокровищница, сундуки из рейдов и остальная продвинутая провизия показаны как план: их цен и моделей пока нет. <code>AGENTS.md</code> говорит о крабовой ферме, которой тоже нет.</p>
+          <p>Схема собрана из <code>economy.json</code>, <code>siege.json</code>, <code>terrain.json</code> и кода <code>core-sim</code>. Таверна, Пиастры (<code>Doubloons</code>), Золото (<code>Gold</code>), Зерно (<code>Grain</code>), Мука (<code>Flour</code>), Пшеничная ферма (<code>WheatFarm</code>), Ветряная мельница (<code>Windmill</code>; 1 зерно → 1 мука за 6 с, пират-мельник), Монетный двор и Торговый пирс (<code>TradingPier</code>) реализованы. <code>Infamy</code>, откуп Флота Короны, Сокровищница, сундуки из рейдов и остальная продвинутая провизия показаны как план: их цен и моделей пока нет. <code>AGENTS.md</code> говорит о крабовой ферме, которой тоже нет.</p>
         </article>
         <article class="note-card note-card--gold">
           <span class="note-tag">Отладочный режим</span>

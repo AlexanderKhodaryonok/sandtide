@@ -456,6 +456,23 @@ function buildCargoGrain(b: UnitPartBuilder): void {
   b.add(new THREE.BoxGeometry(0.024, 0.085, 0.2), 0x7a4b26, { x: 0.1, y: 0.045 });
 }
 
+function buildCargoFlour(b: UnitPartBuilder): void {
+  // A small pair of tied flour sacks on a low wooden tray.
+  b.add(new THREE.BoxGeometry(0.3, 0.028, 0.21), 0x6b4423, { y: 0.014 });
+  for (const x of [-0.075, 0.075]) {
+    b.add(new THREE.SphereGeometry(0.085, 8, 6), x < 0 ? 0xf1e5cd : 0xe6d8bc, {
+      x, y: 0.105, sx: 0.9, sy: 1.25, sz: 0.85
+    });
+    b.add(new THREE.CylinderGeometry(0.032, 0.05, 0.06, 7), 0xf1e5cd, { x, y: 0.225 });
+    b.add(new THREE.TorusGeometry(0.036, 0.01, 5, 9), 0x9c6b3c, {
+      x, y: 0.205, rx: Math.PI / 2
+    });
+  }
+  b.add(new THREE.BoxGeometry(0.032, 0.024, 0.015), 0xb45309, { x: -0.075, y: 0.11, z: 0.072 });
+  b.add(new THREE.BoxGeometry(0.032, 0.024, 0.015), 0xb45309, { x: 0.075, y: 0.11, z: 0.072 });
+  b.add(new THREE.BoxGeometry(0.027, 0.09, 0.214), P.rope, { y: 0.065 });
+}
+
 function buildCargoRum(b: UnitPartBuilder): void {
   addBarrel(b);
 }
@@ -683,7 +700,8 @@ const CARGO_BUILDERS: readonly {
   { type: ResourceType.CrabMeat, build: buildCargoCrabMeat },
   { type: ResourceType.Gold, build: buildCargoGold },
   { type: ResourceType.Doubloons, build: buildCargoDoubloons },
-  { type: ResourceType.Grain, build: buildCargoGrain }
+  { type: ResourceType.Grain, build: buildCargoGrain },
+  { type: ResourceType.Flour, build: buildCargoFlour }
 ];
 
 /** Visual carrier variants; all share CARRIER_LAYOUT so one animator drives them. */

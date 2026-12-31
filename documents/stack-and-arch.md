@@ -40,7 +40,7 @@ packages/
 │   └── tests/       # Vitest-тесты критичных алгоритмов
 └── client-web/    # Vite + React + Zustand + Three.js
     └── src/
-        ├── renderer/ # VoxelScene, PropRenderer, BuildingRenderer, FarmFieldView, CaneFarmRenderer, WheatFarmRenderer и модели
+        ├── renderer/ # VoxelScene, PropRenderer, BuildingRenderer, FarmFieldView, CaneFarmRenderer, WheatFarmRenderer, WindmillModel и модели
         ├── store/    # useGameStore (Zustand)
         ├── ui/       # React-оверлеи
         └── utils/    # Вспомогательные функции HUD и поворотов зданий
@@ -96,12 +96,13 @@ index = x + z * width + y * width * depth;
 
 Экономика собрана в `packages/shared-data/economy.json`:
 
-- ресурсы, подписи, категория `Food` и `nutrition` у `Fish`/`Bread`/`CrabMeat`; `Grain` — обычный складской ресурс;
+- ресурсы, подписи, категория `Food` и `nutrition` у `Fish`/`Bread`/`CrabMeat`; `Grain` и `Flour` — обычные складские ресурсы;
 - `startStock` / `devStartStock`, `logistics.carrier`, `priorityOrder`, `recruitment`;
 - цены и рецепты зданий (`buildCost`, `inputs`, `inputCategories`, `outputs`, `cycleSec`, `allowedTerrains`, `inputBufferMax`, `outputBufferMax`, `boostInput`);
 - параметры живых ферм `CaneFarm`/`WheatFarm`: `fieldCount`, `fieldRadius`, `fieldSearchRadius`, `harvestSec`, `plantSec`, `workerWalkSpeedCellsPerSec`; логика вынесена в общие `FieldFarm`/`FarmField`/`FarmWorker`/`FarmHome`;
 - параметры культур `SugarCaneCrop` и `WheatCrop` (`maxHp`, `minGrowth`, `matureGrowth`, `growSec`) находятся в `terrain.json → props`.
 - `WheatFarm`: `2×2`, `8 Досок`, `Grove`, буфер `0 / 8`, `2 Grain` за жатву — тот же цикл `FieldFarm`, что и `CaneFarm`. Модель `WheatFarmModel` (конусный амбар с ярусной соломенной крышей, просторная пристройка жнеца, статичная телега с мешками у входа), общие `Scarecrow` и `WheatReaperModel`; рендерер `WheatFarmRenderer` ставит пугало между двумя полями и ведёт только жнеца. Пшеница рисуется плотно: `WHEAT_CLUMPS_PER_CELL = 5` в `cropGeometry.ts`. Носильщики имеют два варианта внешности (`CarrierVariant.Classic`, `CarrierVariant.Driver`) с общей анимацией `PirateCarrierAnimator`; превью `wheat-farm-preview.html`.
+- `Windmill`: `3×3`, `14 Досок + 6 Гранита`, `Grove`/`Rock`, цикл `6 сек`, `1 Grain → 1 Flour`, буферы `4 / 8`, общий `Workshop`; `Flour` — 16-й складской ресурс с цветом, грузом носильщика и местом на складе. Модель `WindmillModel` + `WindmillSails` + `WindmillMechanism` + `WindmillMiller`: покосившаяся каменная башня, вынесенные вперёд четыре рваных паруса (замедляются в простое), череп-флюгер, открытый расписной привод (колесо → шестерня → вертикальный вал), пират-мельник, воронка, высокий лоток и мешки муки по буферам. Превью `windmill-preview.html`.
 
 Строгие интерфейсы и валидация структуры — в `packages/core-sim/src/economy/EconomyConfig.ts` и `BuildingDef.ts`; `client-web` получает данные через `core-sim` и не дублирует подписи, цены и рецепты.
 

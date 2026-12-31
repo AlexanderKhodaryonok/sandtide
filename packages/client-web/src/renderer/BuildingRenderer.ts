@@ -22,6 +22,7 @@ import { createTavernModel } from "./buildings/TavernModel";
 import { TradingPierModel, createTradingPierModel } from "./buildings/TradingPierModel";
 import { createWarehouseModel } from "./buildings/WarehouseModel";
 import { createWheatFarmModel } from "./buildings/WheatFarmModel";
+import { createWindmillModel } from "./buildings/WindmillModel";
 import { createWoodcutterHutModel } from "./buildings/WoodcutterHutModel";
 
 /** Procedural model factories for the buildings this renderer draws. */
@@ -33,6 +34,7 @@ const MODEL_FACTORIES: Partial<Record<BuildingType, () => BuildingModel>> = {
   [BuildingType.FishermanHut]: createFishermanHutModel,
   [BuildingType.CaneFarm]: createCaneFarmModel,
   [BuildingType.WheatFarm]: createWheatFarmModel,
+  [BuildingType.Windmill]: createWindmillModel,
   [BuildingType.Distillery]: createDistilleryModel,
   [BuildingType.Quarry]: createQuarryModel,
   [BuildingType.CoalMine]: createCoalMineModel,
