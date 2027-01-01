@@ -25,7 +25,7 @@ export interface GenerationContext {
   readonly used: Uint8Array;
   /** Flat cells reserved for paths (canyons) where no props may grow. */
   readonly reserved: Uint8Array;
-  /** Flat cells next to mountain rock where tall vegetation must not grow. */
+  /** Land cells next to mountain rock where tall vegetation must not grow. */
   readonly mountainBuffer: Uint8Array;
   /** Flat cells flattened to grove ground so units and squads always have a clear spawn. */
   readonly clearing: Uint8Array;

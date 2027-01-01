@@ -37,32 +37,6 @@
     "minCoastCells": 3,
     "attemptsPerBoulder": 40
   },
-  "mountain": {
-    "radiusXRatio": 0.33,
-    "radiusZRatio": 0.29,
-    "edgeNoiseScale": 0.05,
-    "edgeJitter": 0.24,
-    "terraceInnerRadiusRatio": 0.5,
-    "terraceMinTopY": 1,
-    "terraceMaxTopY": 3,
-    "terraceNoiseScale": 0.06,
-    "terraceNoiseAmplitude": 0.15,
-    "cliffMinTopY": 3,
-    "cliffMaxTopY": 5,
-    "cliffNoiseScale": 0.1,
-    "cliffNoiseAmplitude": 0.8,
-    "cliffEdgeNoiseAmplitude": 0.26,
-    "cliffPeaks": [
-      { "u": -0.38, "v": -0.28, "radiusRatio": 0.42, "topY": 5 },
-      { "u": -0.16, "v": 0.34, "radiusRatio": 0.38, "topY": 5 },
-      { "u": 0.4, "v": 0.0, "radiusRatio": 0.44, "topY": 5 }
-    ],
-    "gorgeAnglesDeg": [90],
-    "gorgeWidthCells": 5,
-    "gorgeMeanderCells": 1.5,
-    "gorgeMeanderFrequency": 2.4,
-    "treeBufferCells": 2
-  },
   "oreVeins": {
     "countPerRadius": 0.2,
     "minVeins": 14,
@@ -102,12 +76,184 @@
     "defaultTreeGrowSec": 20
   },
   "props": {
-    "PalmTree": { "maxHp": 30 },
-    "ForestTree": { "maxHp": 40 },
-    "Boulder": { "maxHp": 120 },
-    "OreVein": { "maxHp": 80 },
-    "SugarCaneCrop": { "maxHp": 10, "minGrowth": 10, "matureGrowth": 100, "growSec": 20 },
-    "WheatCrop": { "maxHp": 10, "minGrowth": 10, "matureGrowth": 100, "growSec": 20 },
-    "GraniteDeposit": { "maxHp": 85 }
+    "PalmTree": {
+      "maxHp": 30
+    },
+    "ForestTree": {
+      "maxHp": 40
+    },
+    "Boulder": {
+      "maxHp": 120
+    },
+    "OreVein": {
+      "maxHp": 80
+    },
+    "SugarCaneCrop": {
+      "maxHp": 10,
+      "minGrowth": 10,
+      "matureGrowth": 100,
+      "growSec": 20
+    },
+    "WheatCrop": {
+      "maxHp": 10,
+      "minGrowth": 10,
+      "matureGrowth": 100,
+      "growSec": 20
+    },
+    "GraniteDeposit": {
+      "maxHp": 85
+    }
+  },
+  "mountain": {
+    "massifs": [
+      {
+        "u": 0.0,
+        "v": -0.43,
+        "lobes": [
+          {
+            "dx": -26,
+            "dz": 0,
+            "radiusX": 34,
+            "radiusZ": 30,
+            "topY": 16
+          },
+          {
+            "dx": 18,
+            "dz": -8,
+            "radiusX": 28,
+            "radiusZ": 27,
+            "topY": 14
+          },
+          {
+            "dx": 26,
+            "dz": 18,
+            "radiusX": 25,
+            "radiusZ": 23,
+            "topY": 12
+          }
+        ],
+        "apronWidthCells": 8,
+        "bays": [
+          {
+            "facing": "south",
+            "offsetCells": -18,
+            "deposit": "OreVein"
+          },
+          {
+            "facing": "south",
+            "offsetCells": 2,
+            "deposit": "GraniteDeposit"
+          },
+          {
+            "facing": "south",
+            "offsetCells": 22,
+            "deposit": "None"
+          }
+        ]
+      },
+      {
+        "u": -0.45,
+        "v": 0.05,
+        "lobes": [
+          {
+            "dx": -6,
+            "dz": 2,
+            "radiusX": 28,
+            "radiusZ": 24,
+            "topY": 12
+          },
+          {
+            "dx": 18,
+            "dz": -10,
+            "radiusX": 26,
+            "radiusZ": 20,
+            "topY": 13
+          },
+          {
+            "dx": 10,
+            "dz": 18,
+            "radiusX": 22,
+            "radiusZ": 18,
+            "topY": 10
+          }
+        ],
+        "apronWidthCells": 7,
+        "bays": [
+          {
+            "facing": "south",
+            "offsetCells": -14,
+            "deposit": "OreVein"
+          },
+          {
+            "facing": "south",
+            "offsetCells": 0,
+            "deposit": "GraniteDeposit"
+          },
+          {
+            "facing": "south",
+            "offsetCells": 14,
+            "deposit": "None"
+          }
+        ]
+      },
+      {
+        "u": 0.46,
+        "v": 0.1,
+        "lobes": [
+          {
+            "dx": -8,
+            "dz": -4,
+            "radiusX": 28,
+            "radiusZ": 24,
+            "topY": 13
+          },
+          {
+            "dx": 16,
+            "dz": 2,
+            "radiusX": 24,
+            "radiusZ": 22,
+            "topY": 12
+          },
+          {
+            "dx": -2,
+            "dz": 18,
+            "radiusX": 22,
+            "radiusZ": 18,
+            "topY": 10
+          }
+        ],
+        "apronWidthCells": 7,
+        "bays": [
+          {
+            "facing": "south",
+            "offsetCells": -16,
+            "deposit": "OreVein"
+          },
+          {
+            "facing": "south",
+            "offsetCells": 0,
+            "deposit": "GraniteDeposit"
+          },
+          {
+            "facing": "south",
+            "offsetCells": 16,
+            "deposit": "None"
+          }
+        ]
+      }
+    ],
+    "edgeNoiseScale": 0.075,
+    "edgeNoiseAmplitude": 0.2,
+    "ridgeNoiseScale": 0.23,
+    "ridgeNoiseAmplitude": 1.4,
+    "cliffMinTopY": 8,
+    "bayWidthCells": 7,
+    "bayDepthCells": 5,
+    "bayPadTopY": 1,
+    "treeBufferCells": 2,
+    "snowMinSurfaceY": 15.0,
+    "apronFringeCells": 4,
+    "apronFringeNoiseScale": 0.09,
+    "minCoastCells": 8
   }
 }

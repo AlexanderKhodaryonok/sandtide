@@ -1,5 +1,5 @@
 import terrainConfig from "../../../shared-data/terrain.json";
-import { BlockType, isSlopeOrCliffBlock, isSolidBlock } from "./BlockType";
+import { BlockType } from "./BlockType";
 import { PropType } from "./PropType";
 import {
   FULL_TURN, GenerationContext, GridPoint, clamp, isExcluded
@@ -93,7 +93,7 @@ export function placeBeachProps(ctx: GenerationContext): void {
     count * cfg.palmAttemptsPerProp,
     cfg.palmSpacingCells,
     cfg.palmMinCoastCells,
-    true,
+    false,
     (ground, standY) => ground === BlockType.DrySand && standY === 1
   );
 }
@@ -116,34 +116,6 @@ export function placeForestTrees(ctx: GenerationContext): void {
     true,
     (ground, standY) => ground === BlockType.GrassSoil && standY === groveStandY
   );
-}
-
-/** Marks a tree-free border around every mountain rock cell, diagonals included. */
-export function markMountainTreeBuffer(ctx: GenerationContext): void {
-  const grid = ctx.grid;
-  const radius = Math.max(0, terrainConfig.mountain.treeBufferCells);
-  for (let z = 0; z < grid.depth; z++) {
-    for (let x = 0; x < grid.width; x++) {
-      const flat = grid.getFlatIndex(x, z);
-      let mountain = false;
-      for (let y = grid.height - 1; y >= 0; y--) {
-        const type = grid.blockType[grid.getIndex(x, y, z)] as BlockType;
-        if (!isSolidBlock(type)) continue;
-        mountain = isSlopeOrCliffBlock(type);
-        break;
-      }
-      if (!mountain) continue;
-      for (let dz = -radius; dz <= radius; dz++) {
-        const nz = z + dz;
-        if (nz < 0 || nz >= grid.depth) continue;
-        for (let dx = -radius; dx <= radius; dx++) {
-          const nx = x + dx;
-          if (nx < 0 || nx >= grid.width) continue;
-          ctx.mountainBuffer[grid.getFlatIndex(nx, nz)] = 1;
-        }
-      }
-    }
-  }
 }
 
 /** Dark ore veins embedded in the terraced slope rock, where mines can be cut. */

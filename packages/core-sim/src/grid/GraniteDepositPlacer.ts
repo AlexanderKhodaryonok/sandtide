@@ -78,8 +78,8 @@ function largestBlob(grid: VoxelGrid, cells: readonly DepositCell[]): DepositCel
 }
 
 /**
- * Places separate clusters of granite: some on the rocky plateau and some on
- * flat dry land so quarries can work both by the mountain and on the plains.
+ * Places separate clusters of granite: some on rocky ground and some on flat
+ * dry land so quarries can work both on rock and on the plains.
  */
 export function placeGraniteDeposits(ctx: GenerationContext): void {
   const cfg = terrainConfig.stoneDeposits;
@@ -105,11 +105,11 @@ export function placeGraniteDeposits(ctx: GenerationContext): void {
       const flat0 = grid.getFlatIndex(x0, z0);
       if (grid.seaMask[flat0] !== 0 || ctx.coastDistance[flat0] <= cfg.minCoastCells) continue;
       if (ctx.reserved[flat0] !== 0 || isExcluded(ctx, x0, z0)) continue;
+      if (kind === DepositKind.Flat && ctx.mountainBuffer[flat0] !== 0) continue;
       const stand0 = findStandableY(grid, x0, z0);
       if (stand0 < 1 || grid.hasBlockingProp(x0, stand0, z0)) continue;
       const ground0 = groundBlockAt(grid, x0, stand0, z0);
       if (!matchesDepositGround(kind, ground0)) continue;
-      if (kind === DepositKind.Flat && ctx.mountainBuffer[flat0] !== 0) continue;
       let tooClose = false;
       for (let i = 0; i < centers.length; i++) {
         const ddx = centers[i].x - x0;

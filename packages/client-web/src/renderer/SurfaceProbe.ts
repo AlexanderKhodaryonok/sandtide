@@ -3,7 +3,7 @@ export interface SurfaceProbe {
   height: number;
   /** Vertical component of the geometric triangle normal, in 0..1. */
   normalY: number;
-  /** True when the mountain mesh is the topmost surface at this point. */
+  /** True when the rock surface is the topmost surface at this point. */
   rock: boolean;
 }
 

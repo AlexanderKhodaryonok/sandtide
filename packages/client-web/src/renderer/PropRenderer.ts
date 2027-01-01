@@ -349,16 +349,14 @@ export class PropRenderer {
     return revealed;
   }
 
-  public rebuildAll(
-    grid: VoxelGrid, sample: SurfaceSampler, rockGreenCeiling: number
-  ): void {
+  public rebuildAll(grid: VoxelGrid, sample: SurfaceSampler): void {
     this.clearAllChunks();
     this.chunkCols = chunkColumns(grid.width);
     this.chunkRows = chunkRows(grid.depth);
     this.chunks = new Array(this.chunkCols * this.chunkRows).fill(null);
     for (let cz = 0; cz < this.chunkRows; cz++) {
       for (let cx = 0; cx < this.chunkCols; cx++) {
-        this.rebuildChunk(grid, cx, cz, sample, rockGreenCeiling);
+        this.rebuildChunk(grid, cx, cz, sample);
       }
     }
     this.syncVisuals();
@@ -367,14 +365,13 @@ export class PropRenderer {
   public rebuildDirty(
     grid: VoxelGrid,
     dirty: Set<string>,
-    sample: SurfaceSampler,
-    rockGreenCeiling: number
+    sample: SurfaceSampler
   ): void {
     let changed = false;
     for (const key of dirty) {
       const [cx, cz] = parseChunkKey(key);
       if (cx < 0 || cz < 0 || cx >= this.chunkCols || cz >= this.chunkRows) continue;
-      this.rebuildChunk(grid, cx, cz, sample, rockGreenCeiling);
+      this.rebuildChunk(grid, cx, cz, sample);
       changed = true;
     }
     if (changed) this.syncVisuals();
@@ -395,8 +392,7 @@ export class PropRenderer {
     grid: VoxelGrid,
     cx: number,
     cz: number,
-    sample: SurfaceSampler,
-    rockGreenCeiling: number
+    sample: SurfaceSampler
   ): void {
     this.clearChunk(cx, cz);
     const x0 = cx * CHUNK_SIZE;
@@ -421,15 +417,11 @@ export class PropRenderer {
       const wz = z + offsetZ;
       let surfaceY = y - 0.5;
       let normalY = 1;
-      let onRock = false;
       if (sample(wx, wz, probe)) {
         surfaceY = probe.height;
         normalY = probe.normalY;
-        onRock = probe.rock;
       }
       if (tall && normalY < STEEP_NORMAL_Y) return null;
-      // Rock above the grassy belt is bare granite or snow: no lifted forest there.
-      if (tall && onRock && surfaceY > rockGreenCeiling) return null;
       const sink = tall
         ? ROOT_SINK
         : normalY < STEEP_NORMAL_Y ? STEEP_STONE_SINK : ROOT_SINK;
