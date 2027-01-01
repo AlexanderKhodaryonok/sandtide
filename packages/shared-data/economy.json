@@ -21,6 +21,10 @@
       "label": "Зерно",
       "costLabel": "зерна"
     },
+    "Pig": {
+      "label": "Свинья",
+      "costLabel": "свиней"
+    },
     "Flour": {
       "label": "Мука",
       "costLabel": "муки"
@@ -87,6 +91,7 @@
     "Logs": 0,
     "SugarCane": 0,
     "Grain": 0,
+    "Pig": 0,
     "Flour": 0,
     "Hardtack": 0,
     "Rum": 10,
@@ -106,6 +111,7 @@
     "Logs": 10000,
     "SugarCane": 10000,
     "Grain": 10000,
+    "Pig": 10000,
     "Flour": 10000,
     "Hardtack": 10000,
     "Rum": 10000,
@@ -136,6 +142,7 @@
       "IronOre",
       "SugarCane",
       "Grain",
+      "Pig",
       "Flour",
       "Hardtack",
       "Fish",
@@ -466,6 +473,34 @@
       },
       "outputs": {
         "Hardtack": 2
+      }
+    },
+    "PigFarm": {
+      "label": "Свиноферма",
+      "note": "откармливает свиней зерном",
+      "size": 4,
+      "buildCost": {
+        "Planks": 10,
+        "Granite": 4
+      },
+      "allowedTerrains": [
+        "Grove"
+      ],
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
+      "cycleSec": 7,
+      "inputBufferMax": 6,
+      "outputBufferMax": 4,
+      "inputs": {
+        "Grain": 2
+      },
+      "outputs": {
+        "Pig": 1
       }
     },
     "Quarry": {

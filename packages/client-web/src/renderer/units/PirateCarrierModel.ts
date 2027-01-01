@@ -1,6 +1,7 @@
 import { RESOURCE_COUNT, ResourceType } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { PIG_SPOTTED, addPigToBuilder } from "../buildings/PigFigure";
 import { UnitPartBuilder } from "./UnitGeometry";
 
 /** Local rig layout of the pirate miniature; all heights are in world cells. */
@@ -700,6 +701,19 @@ function buildCargoHardtack(b: UnitPartBuilder): void {
   b.add(new THREE.BoxGeometry(0.2, 0.016, 0.018), P.rope, { y: 0.07, ry: 0.3 });
 }
 
+function buildCargoPig(b: UnitPartBuilder): void {
+  // A straw-bedded plank sled with one bandana pig riding sideways.
+  b.add(new THREE.BoxGeometry(0.32, 0.032, 0.215), 0x6b4423, { y: 0.016 });
+  for (const z of [-0.088, 0.088]) {
+    b.add(new THREE.BoxGeometry(0.336, 0.028, 0.026), 0x4a2d18, { y: 0.038, z });
+  }
+  for (const x of [-0.065, 0, 0.065]) {
+    b.add(new THREE.BoxGeometry(0.042, 0.024, 0.205), 0xe7bf55, { x, y: 0.048, ry: x * 0.9 });
+  }
+  addPigToBuilder(b, PIG_SPOTTED, 0.005, 0.052, -0.002, 0.48, Math.PI * 0.52);
+  b.add(new THREE.BoxGeometry(0.026, 0.15, 0.2), P.rope, { y: 0.1, rz: 0.1 });
+}
+
 function buildCargoFallback(b: UnitPartBuilder): void {
   b.add(new THREE.BoxGeometry(0.29, 0.17, 0.215), 0xffffff, { y: 0.085 });
   for (const y of [0.045, 0.125]) {
@@ -728,6 +742,7 @@ const CARGO_BUILDERS: readonly {
   { type: ResourceType.Gold, build: buildCargoGold },
   { type: ResourceType.Doubloons, build: buildCargoDoubloons },
   { type: ResourceType.Grain, build: buildCargoGrain },
+  { type: ResourceType.Pig, build: buildCargoPig },
   { type: ResourceType.Flour, build: buildCargoFlour },
   { type: ResourceType.Hardtack, build: buildCargoHardtack }
 ];

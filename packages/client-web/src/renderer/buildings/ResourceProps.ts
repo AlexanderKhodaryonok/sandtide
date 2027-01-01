@@ -4,6 +4,7 @@ import {
   BARK, FISH_BLUE, FISH_EYE, FISH_SILVER, GOLD, GOLD_DARK, LOG_END, SLATE, SLATE_LIGHT,
   WOOD_DARK, makeCaneSheaf, makeWheatSheaf, part, standardMaterial
 } from "./BuildingParts";
+import { PIG_MATERIAL, PIG_PINK, pigStaticGeometry } from "./PigFigure";
 
 const LOG_GEO = new THREE.CylinderGeometry(0.075, 0.075, 0.56, 10);
 const LOG_MATS = [BARK, LOG_END, LOG_END];
@@ -209,6 +210,37 @@ export class GrainPile {
   public setCount(count: number): void {
     const n = Math.min(Math.max(Math.round(count), 0), this.sheaves.length);
     for (let i = 0; i < this.sheaves.length; i++) this.sheaves[i].visible = i < n;
+  }
+}
+
+const PIG_PILE_GEO = pigStaticGeometry(PIG_PINK);
+
+/** Tidy pigpen stack revealed bottom-up; one Pig unit per bandana pig. */
+export class PigPile {
+  public readonly root = new THREE.Group();
+  private readonly pigs: THREE.Mesh[] = [];
+
+  public constructor(maxCount: number) {
+    for (let i = 0; i < maxCount; i++) {
+      const layer = Math.floor(i / 2);
+      const column = i % 2;
+      const pig = new THREE.Mesh(PIG_PILE_GEO, PIG_MATERIAL);
+      pig.scale.setScalar(0.46);
+      pig.position.set(
+        column === 0 ? -0.085 : 0.085,
+        layer * 0.155,
+        (layer % 2 === 0 ? 0.02 : -0.02) + (column === 0 ? 0.01 : -0.012)
+      );
+      pig.rotation.y = (column === 0 ? 1 : -1) * (Math.PI * 0.5) + (i % 3 - 1) * 0.12;
+      pig.visible = false;
+      this.root.add(pig);
+      this.pigs.push(pig);
+    }
+  }
+
+  public setCount(count: number): void {
+    const n = Math.min(Math.max(Math.round(count), 0), this.pigs.length);
+    for (let i = 0; i < this.pigs.length; i++) this.pigs[i].visible = i < n;
   }
 }
 
