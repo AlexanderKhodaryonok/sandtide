@@ -673,6 +673,33 @@ function buildCargoGold(b: UnitPartBuilder): void {
   b.add(new THREE.BoxGeometry(0.026, 0.055, 0.212), P.rope, { y: 0.075 });
 }
 
+function buildCargoHardtack(b: UnitPartBuilder): void {
+  // A short pile of round, docked ship's biscuits tied with butcher's twine.
+  const layers = [
+    { x: -0.065, z: -0.035, y: 0.024, c: 0xe3b563 },
+    { x: 0.068, z: 0.02, y: 0.024, c: 0xd6a151 },
+    { x: 0, z: 0.048, y: 0.024, c: 0xe8bd6d },
+    { x: -0.008, z: -0.004, y: 0.066, c: 0xdba856 },
+    { x: 0.062, z: -0.048, y: 0.066, c: 0xe3b563 },
+    { x: 0.002, z: 0.006, y: 0.108, c: 0xe8bd6d }
+  ];
+  for (let i = 0; i < layers.length; i++) {
+    const biscuit = layers[i];
+    b.add(new THREE.CylinderGeometry(0.076, 0.082, 0.038, 10), biscuit.c, {
+      x: biscuit.x, y: biscuit.y, z: biscuit.z, ry: i * 0.7
+    });
+    b.add(new THREE.CylinderGeometry(0.06, 0.065, 0.012, 10), 0xb97732, {
+      x: biscuit.x, y: biscuit.y - 0.017, z: biscuit.z
+    });
+  }
+  for (const [x, z] of [[-0.02, 0.018], [0.025, 0.012], [0.005, -0.028], [0.052, 0.035], [-0.036, -0.025]]) {
+    b.add(new THREE.CylinderGeometry(0.009, 0.01, 0.008, 6), 0x8a5424, {
+      x, y: 0.129, z
+    });
+  }
+  b.add(new THREE.BoxGeometry(0.2, 0.016, 0.018), P.rope, { y: 0.07, ry: 0.3 });
+}
+
 function buildCargoFallback(b: UnitPartBuilder): void {
   b.add(new THREE.BoxGeometry(0.29, 0.17, 0.215), 0xffffff, { y: 0.085 });
   for (const y of [0.045, 0.125]) {
@@ -701,7 +728,8 @@ const CARGO_BUILDERS: readonly {
   { type: ResourceType.Gold, build: buildCargoGold },
   { type: ResourceType.Doubloons, build: buildCargoDoubloons },
   { type: ResourceType.Grain, build: buildCargoGrain },
-  { type: ResourceType.Flour, build: buildCargoFlour }
+  { type: ResourceType.Flour, build: buildCargoFlour },
+  { type: ResourceType.Hardtack, build: buildCargoHardtack }
 ];
 
 /** Visual carrier variants; all share CARRIER_LAYOUT so one animator drives them. */

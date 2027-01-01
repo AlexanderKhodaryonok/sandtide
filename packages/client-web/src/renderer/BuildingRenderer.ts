@@ -7,6 +7,7 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { buildingYaw } from "../utils/buildingRotation";
 import { PopIn } from "./buildings/BuildingParts";
 import { BuildingModel, isBuildingWorking, isDoorAnimatedModel } from "./buildings/BuildingModel";
+import { createBakeryModel } from "./buildings/BakeryModel";
 import { createCaneFarmModel } from "./buildings/CaneFarmModel";
 import { createCoalMineModel } from "./buildings/CoalMineModel";
 import { createDistilleryModel } from "./buildings/DistilleryModel";
@@ -35,6 +36,7 @@ const MODEL_FACTORIES: Partial<Record<BuildingType, () => BuildingModel>> = {
   [BuildingType.CaneFarm]: createCaneFarmModel,
   [BuildingType.WheatFarm]: createWheatFarmModel,
   [BuildingType.Windmill]: createWindmillModel,
+  [BuildingType.Bakery]: createBakeryModel,
   [BuildingType.Distillery]: createDistilleryModel,
   [BuildingType.Quarry]: createQuarryModel,
   [BuildingType.CoalMine]: createCoalMineModel,

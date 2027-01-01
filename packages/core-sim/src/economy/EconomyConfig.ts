@@ -29,6 +29,7 @@ export interface ResourceTableJson {
   readonly SugarCane: ResourceJson;
   readonly Grain: ResourceJson;
   readonly Flour: ResourceJson;
+  readonly Hardtack: ResourceJson;
   readonly Rum: ResourceJson;
   readonly Coal: ResourceJson;
   readonly IronOre: ResourceJson;
@@ -49,6 +50,7 @@ export interface AmountsJson {
   readonly SugarCane?: number;
   readonly Grain?: number;
   readonly Flour?: number;
+  readonly Hardtack?: number;
   readonly Rum?: number;
   readonly Coal?: number;
   readonly IronOre?: number;
@@ -194,6 +196,7 @@ export interface BuildingsJson {
   readonly CaneFarm: BuildingJson;
   readonly WheatFarm: BuildingJson;
   readonly Windmill: BuildingJson;
+  readonly Bakery: BuildingJson;
   readonly Quarry: BuildingJson;
   readonly Distillery: BuildingJson;
   readonly CoalMine: BuildingJson;

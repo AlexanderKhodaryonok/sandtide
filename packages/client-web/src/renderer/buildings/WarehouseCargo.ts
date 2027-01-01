@@ -9,7 +9,7 @@ import {
 } from "./BuildingParts";
 import {
   CanePile, CoalPile, DoubloonPile, FishRack, FlourSackPile, GoldNuggetPile, GrainPile,
-  GranitePile, IronOrePile, IronPile, LogPile
+  GranitePile, HardtackPile, IronOrePile, IronPile, LogPile
 } from "./ResourceProps";
 
 const CAPACITY = getBuildingDef(BuildingType.Warehouse).outputBufferMax;
@@ -121,6 +121,7 @@ function makeResourcePile(type: ResourceType, accent: THREE.Material): StockPile
     case ResourceType.Doubloons: return pileOf(new DoubloonPile(6), 6, 0.92, 0.03);
     case ResourceType.Grain: return pileOf(new GrainPile(6), 6, 0.72, 0.04);
     case ResourceType.Flour: return pileOf(new FlourSackPile(6), 6, 0.72);
+    case ResourceType.Hardtack: return pileOf(new HardtackPile(6), 6, 0.78);
     default: return makeCratePile(WOOD_PALE, accent);
   }
 }

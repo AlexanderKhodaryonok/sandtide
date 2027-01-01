@@ -298,6 +298,8 @@ export class BuildingManager {
         return new WheatFarm(id, x, y, z, this.world, rotation);
       case BuildingType.Windmill:
         return new Workshop(id, BuildingType.Windmill, x, y, z, rotation);
+      case BuildingType.Bakery:
+        return new Workshop(id, BuildingType.Bakery, x, y, z, rotation);
       case BuildingType.Quarry:
         return new Quarry(id, x, y, z, this.world, rotation);
       case BuildingType.Distillery:

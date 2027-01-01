@@ -25,6 +25,12 @@
       "label": "Мука",
       "costLabel": "муки"
     },
+    "Hardtack": {
+      "label": "Морские галеты",
+      "costLabel": "морских галет",
+      "category": "Food",
+      "nutrition": 2
+    },
     "Rum": {
       "label": "Ром",
       "costLabel": "рома"
@@ -82,6 +88,7 @@
     "SugarCane": 0,
     "Grain": 0,
     "Flour": 0,
+    "Hardtack": 0,
     "Rum": 10,
     "Coal": 0,
     "IronOre": 0,
@@ -100,6 +107,7 @@
     "SugarCane": 10000,
     "Grain": 10000,
     "Flour": 10000,
+    "Hardtack": 10000,
     "Rum": 10000,
     "Coal": 10000,
     "IronOre": 10000,
@@ -129,6 +137,7 @@
       "SugarCane",
       "Grain",
       "Flour",
+      "Hardtack",
       "Fish",
       "Bread",
       "CrabMeat",
@@ -428,6 +437,35 @@
       },
       "outputs": {
         "Flour": 1
+      }
+    },
+    "Bakery": {
+      "label": "Пекарня",
+      "note": "мука → морские галеты",
+      "size": 3,
+      "buildCost": {
+        "Planks": 12,
+        "Granite": 6
+      },
+      "allowedTerrains": [
+        "Grove",
+        "Rock"
+      ],
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
+      "cycleSec": 8,
+      "inputBufferMax": 4,
+      "outputBufferMax": 8,
+      "inputs": {
+        "Flour": 1
+      },
+      "outputs": {
+        "Hardtack": 2
       }
     },
     "Quarry": {

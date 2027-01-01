@@ -277,6 +277,66 @@ export class FlourSackPile {
   }
 }
 
+const HARDTACK_TOP = standardMaterial(0xe3b563, 0.9, 0.01, false, true);
+const HARDTACK_RIM = standardMaterial(0xb97732, 0.94, 0.01, false, true);
+const HARDTACK_DOCK = standardMaterial(0x8a5424, 0.96, 0.01, false, true);
+const HARDTACK_GEO = new THREE.CylinderGeometry(0.098, 0.108, 0.042, 12);
+const HARDTACK_DOCK_GEO = new THREE.CylinderGeometry(0.012, 0.014, 0.008, 6);
+const HARDTACK_MATS = [HARDTACK_RIM, HARDTACK_TOP, HARDTACK_RIM];
+const HARDTACK_DOCKS: readonly (readonly [number, number])[] = [
+  [-0.042, -0.02], [0.042, -0.02], [0, 0.044], [-0.026, 0.025], [0.026, 0.025]
+];
+
+/** One thick, round, docked ship's biscuit; origin at the bottom face. */
+export function makeHardtack(index = 0): THREE.Group {
+  const biscuit = new THREE.Group();
+  const body = new THREE.Mesh(HARDTACK_GEO, HARDTACK_MATS);
+  body.position.y = 0.021;
+  body.rotation.y = index * 0.63;
+  body.castShadow = true;
+  biscuit.add(body);
+  for (let i = 0; i < HARDTACK_DOCKS.length; i++) {
+    const [x, z] = HARDTACK_DOCKS[i];
+    const angle = index * 0.63;
+    const dock = new THREE.Mesh(HARDTACK_DOCK_GEO, HARDTACK_DOCK);
+    dock.position.set(
+      x * Math.cos(angle) + z * Math.sin(angle),
+      0.044,
+      -x * Math.sin(angle) + z * Math.cos(angle)
+    );
+    biscuit.add(dock);
+  }
+  return biscuit;
+}
+
+/** Shallow stack of round hardtacks revealed bottom-up; two biscuits per unit pair. */
+export class HardtackPile {
+  public readonly root = new THREE.Group();
+  private readonly biscuits: THREE.Group[] = [];
+
+  public constructor(maxCount: number) {
+    for (let i = 0; i < maxCount; i++) {
+      const layer = Math.floor(i / 2);
+      const column = i % 2;
+      const biscuit = makeHardtack(i);
+      biscuit.position.set(
+        column === 0 ? -0.108 : 0.108,
+        0.004 + layer * 0.041,
+        (column === 0 ? -0.026 : 0.032) + (layer % 2) * 0.018
+      );
+      biscuit.rotation.z = (column === 0 ? 1 : -1) * 0.025;
+      biscuit.visible = false;
+      this.root.add(biscuit);
+      this.biscuits.push(biscuit);
+    }
+  }
+
+  public setCount(count: number): void {
+    const n = Math.min(Math.max(Math.round(count), 0), this.biscuits.length);
+    for (let i = 0; i < this.biscuits.length; i++) this.biscuits[i].visible = i < n;
+  }
+}
+
 const FISH_BODY_GEO = new THREE.SphereGeometry(0.085, 10, 8);
 const FISH_TAIL_GEO = new THREE.ConeGeometry(0.055, 0.11, 6);
 const FISH_EYE_GEO = new THREE.SphereGeometry(0.012, 6, 5);
