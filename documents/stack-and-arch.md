@@ -33,17 +33,18 @@ packages/
 ├── core-sim/      # Детерминированная симуляция без браузерных API
 │   ├── src/grid/    # VoxelGrid, Pathfinder, RoadGraph, PropType, PropGrowthSystem
 │   ├── src/water/   # WaterSystem, WaveSystem
-│   ├── src/economy/ # BuildingManager, Workshop, CaneFarm/CaneField, логистика
+│   ├── src/economy/ # BuildingManager, Workshop, FieldFarm/FarmField, CaneFarm, WheatFarm, логистика
 │   ├── src/combat/  # Отряды, враги, осада, артиллерия
 │   ├── src/math/    # SeededRandom
+│   ├── src/utils/   # IntegerHash: общий 0..1-хэш для генерации острова и рендера
 │   ├── src/units/   # Walker, TestUnit
 │   └── tests/       # Vitest-тесты критичных алгоритмов
 └── client-web/    # Vite + React + Zustand + Three.js
     └── src/
-        ├── renderer/ # VoxelScene, PropRenderer, BuildingRenderer, CaneFarmRenderer и модели
+        ├── renderer/ # VoxelScene, PropRenderer, BuildingRenderer, FarmFieldView, CaneFarmRenderer, WheatFarmRenderer, WindmillModel и модели
         ├── store/    # useGameStore (Zustand)
         ├── ui/       # React-оверлеи
-        └── utils/    # Вспомогательные функции HUD и поворотов зданий
+        └── utils/    # Вспомогательные функции HUD, поворотов зданий и общая математика (math.ts, angles.ts)
 ```
 
 Никакой файл внутри `packages/core-sim` не импортирует код из `packages/client-web`; `packages/shared-data` содержит только JSON и метаданные пакета.
@@ -71,8 +72,8 @@ index = x + z * width + y * width * depth;
 - `blockHp: Uint8Array`, `waterLevel: Uint8Array` (`0..4`), `erosionProgress: Uint8Array`.
 - `seaMask: Uint8Array` по колонкам `x/z`.
 - `buildingId: Int16Array` (`-1` — здания нет).
-- `propType: Uint8Array`, `propHp: Uint8Array`, `propGrowth: Uint8Array` (`0=None`, `1=PalmTree`, `2=ForestTree`, `3=Boulder`, `4=OreVein`, `5=SugarCaneCrop`, `6=GraniteDeposit`).
-- `fieldMask: Uint8Array` — клетки, зарезервированные круглыми полями `CaneFarm`; проходимы для рабочих, но закрыты для строительства, дорог и правки блоков.
+- `propType: Uint8Array`, `propHp: Uint8Array`, `propGrowth: Uint8Array` (`0=None`, `1=PalmTree`, `2=ForestTree`, `3=Boulder`, `4=OreVein`, `5=SugarCaneCrop`, `6=GraniteDeposit`, `7=WheatCrop`).
+- `fieldMask: Uint8Array` — клетки, зарезервированные круглыми полями `CaneFarm` и `WheatFarm`; проходимы для рабочих, но закрыты для строительства, дорог и правки блоков.
 
 ### Правило 3: фиксированный шаг симуляции
 
@@ -86,7 +87,7 @@ index = x + z * width + y * width * depth;
 
 `core-sim` не знает, как рисуются объекты. Внешний мир работает через типизированные команды и события:
 
-- **Команды:** `SimCommand` в `SimulationEngine.ts` (`PLACE_BLOCK`, `BUILD_ROAD`, `REMOVE_ROAD`, `BUILD`, `TOGGLE_SLUICES`, `START_ASSAULT`, `MOVE_TEST_UNIT`, `RECRUIT_SQUAD`, `MOVE_SQUAD`, `LINK_DOUBLOON`).
+- **Команды:** `SimCommand` в `SimulationEngine.ts` (`PLACE_BLOCK`, `BUILD_ROAD`, `REMOVE_ROAD`, `BUILD`, `TOGGLE_SLUICES`, `START_ASSAULT`, `MOVE_TEST_UNIT`, `RECRUIT_SQUAD`, `HIRE_CARRIER`, `SET_TRADE_OFFER`, `MOVE_SQUAD`, `LINK_DOUBLOON`).
 - **События:** `SimEvent` (`BUILDING_PLACED`, `BUILD_REJECTED`, `DeliveryEvent`, боевые/ловушечные события и события изменения блоков), забираются через `drainEvents()`.
 - **Состояние:** `VoxelGrid`, `BuildingManager`, `LogisticsManager`, `SquadManager` и другие системы доступны рендереру для чтения; `VoxelScene` синхронизирует изменения по версиям сетки и списку зданий.
 
@@ -96,13 +97,17 @@ index = x + z * width + y * width * depth;
 
 Экономика собрана в `packages/shared-data/economy.json`:
 
-- ресурсы, подписи, категория `Food` и `nutrition` у `Fish`/`Bread`/`CrabMeat`;
+- ресурсы, подписи, категория `Food` и `nutrition` у `Fish`/`Bread`/`CrabMeat`/`Hardtack` (`nutrition: 2`)/`SaltPork` (`nutrition: 4`); `Grain`, `Pig` и `Flour` — обычные складские ресурсы;
 - `startStock` / `devStartStock`, `logistics.carrier`, `priorityOrder`, `recruitment`;
 - цены и рецепты зданий (`buildCost`, `inputs`, `inputCategories`, `outputs`, `cycleSec`, `allowedTerrains`, `inputBufferMax`, `outputBufferMax`, `boostInput`);
-- параметры живой `CaneFarm`: `fieldCount`, `fieldRadius`, `fieldSearchRadius`, `harvestSec`, `plantSec`, `workerWalkSpeedCellsPerSec`;
-- параметры культуры `SugarCaneCrop` (`maxHp`, `minGrowth`, `matureGrowth`, `growSec`) находятся в `terrain.json → props.SugarCaneCrop`.
+- параметры живых ферм `CaneFarm`/`WheatFarm`: `fieldCount`, `fieldRadius`, `fieldSearchRadius`, `harvestSec`, `plantSec`, `workerWalkSpeedCellsPerSec`; логика вынесена в общие `FieldFarm`/`FarmField`/`FarmWorker`/`FarmHome`;
+- параметры культур `SugarCaneCrop` и `WheatCrop` (`maxHp`, `minGrowth`, `matureGrowth`, `growSec`) находятся в `terrain.json → props`.
+- `WheatFarm`: `2×2`, `8 Досок`, `Grove`, буфер `0 / 8`, `2 Grain` за жатву — тот же цикл `FieldFarm`, что и `CaneFarm`. Модель — `WheatFarmModel` (общий `Scarecrow`); рендерер `WheatFarmRenderer` ставит пугало между двумя полями и ведёт только жнеца (`renderer/units/WheatReaperModel.ts`); пшеница рисуется плотно (`WHEAT_CLUMPS_PER_CELL = 5` в `cropGeometry.ts`). Носильщики имеют два варианта внешности (`CarrierVariant.Classic`, `CarrierVariant.Driver`) с общей анимацией `PirateCarrierAnimator`.
+- `Windmill`: `3×3`, `14 Досок + 6 Гранита`, `Grove`/`Rock`, цикл `6 сек`, `1 Grain → 1 Flour`, буферы `4 / 8`, общий `Workshop`; `Flour` — 16-й складской ресурс с цветом, грузом носильщика и местом на складе. Модель — `WindmillModel` + `WindmillSails` + `WindmillMechanism` + `WindmillMiller`.
+- `Bakery`: `3×3`, `12 Досок + 6 Гранита`, `Grove`/`Rock`, цикл `8 сек`, `1 Flour → 2 Hardtack`, буферы `4 / 8`, общий `Workshop`; `Hardtack` («Морские галеты») — 17-й складской ресурс, `Food` с `nutrition: 2`, с цветом, грузом носильщика и местом на складе. Модель — `BakeryModel` + `BakeryBaker`.
+- `Smokehouse`: `3×3`, `12 Досок + 4 Гранита`, `Grove`/`Rock`, цикл `8 сек`, `1 Pig → 2 SaltPork`, буферы `4 / 8`, общий `Workshop`; `SaltPork` («Солонина») — 19-й складской ресурс, `Food` с `nutrition: 4`, с цветом, грузом носильщика и местом на складе. Модель — `SmokehouseModel` + `SmokehousePirate` + `SmokehouseSmoke`.
 
-Строгие интерфейсы и валидация структуры — в `packages/core-sim/src/economy/EconomyConfig.ts` и `BuildingDef.ts`; `client-web` получает данные через `core-sim` и не дублирует подписи, цены и рецепты.
+Строгие интерфейсы и валидация структуры — в `packages/core-sim/src/economy/EconomyConfig.ts` и `BuildingDef.ts`; `client-web` получает данные через `core-sim` и не дублирует подписи, цены и рецепты. Внешний вид и поведение 3D-моделей зданий, страницы превью — только в `documents/BUILDING_STYLE_GUIDE.md`; рабочие и носильщики — `documents/UNIT_STYLE_GUIDE.md`.
 
 ---
 

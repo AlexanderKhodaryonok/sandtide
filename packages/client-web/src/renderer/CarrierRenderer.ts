@@ -3,9 +3,9 @@ import * as THREE from "three";
 import { resourceColorHex } from "../utils/resourceColors";
 import { BlobShadowBatch } from "./BlobShadows";
 import {
-  CARRIER_LAYOUT,
-  PirateCarrierGeometrySet,
-  createPirateCarrierGeometrySet
+  CARRIER_LAYOUT, CARRIER_VARIANT_COUNT, CarrierVariant, PirateCarrierBodySet,
+  PirateCarrierCargoSet, createCarrierMaterial, createPirateCarrierBodySet,
+  createPirateCarrierCargoSet
 } from "./units/PirateCarrierModel";
 import {
   CarrierRig,
@@ -36,16 +36,24 @@ interface RigBatches {
 }
 
 interface CarrierBatches {
-  readonly rig: RigBatches;
+  readonly rigs: readonly RigBatches[];
   readonly cargo: readonly (THREE.InstancedMesh | undefined)[];
   readonly fallback: THREE.InstancedMesh;
   readonly all: readonly THREE.InstancedMesh[];
 }
 
-/** Draws the instanced pirate carriers, their distinct cargo and waddle/work animations. */
+/** Stable per-carrier look: adjacent carriers alternate between the available models. */
+function carrierVariant(id: number): CarrierVariant {
+  const mod = ((id % CARRIER_VARIANT_COUNT) + CARRIER_VARIANT_COUNT) % CARRIER_VARIANT_COUNT;
+  return mod as CarrierVariant;
+}
+
+/** Draws instanced pirate carriers in several looks, with shared cargo and animations. */
 export class CarrierRenderer {
   private readonly group = new THREE.Group();
-  private readonly geometry: PirateCarrierGeometrySet;
+  private readonly material: THREE.MeshStandardMaterial;
+  private readonly bodies: PirateCarrierBodySet[];
+  private readonly cargoSet: PirateCarrierCargoSet;
   private readonly blobs: BlobShadowBatch;
   private readonly animator = new PirateCarrierAnimator();
   private readonly rig: CarrierRig = createCarrierRig();
@@ -57,7 +65,12 @@ export class CarrierRenderer {
 
   constructor(private readonly scene: THREE.Scene, capacity: number) {
     this.capacity = capacity;
-    this.geometry = createPirateCarrierGeometrySet();
+    this.material = createCarrierMaterial();
+    this.bodies = [];
+    for (let i = 0; i < CARRIER_VARIANT_COUNT; i++) {
+      this.bodies.push(createPirateCarrierBodySet(i as CarrierVariant));
+    }
+    this.cargoSet = createPirateCarrierCargoSet();
     this.group.name = "pirate-carriers";
     this.scene.add(this.group);
     this.batches = this.createBatches(capacity);
@@ -65,7 +78,7 @@ export class CarrierRenderer {
   }
 
   private createBatch(geometry: THREE.BufferGeometry, capacity: number): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(geometry, this.geometry.material, capacity);
+    const mesh = new THREE.InstancedMesh(geometry, this.material, capacity);
     mesh.castShadow = false;
     mesh.receiveShadow = false;
     mesh.frustumCulled = false;
@@ -82,21 +95,25 @@ export class CarrierRenderer {
       all.push(mesh);
       return mesh;
     };
-    const rig: RigBatches = {
-      torso: add(this.createBatch(this.geometry.torso, capacity)),
-      head: add(this.createBatch(this.geometry.head, capacity)),
-      tails: add(this.createBatch(this.geometry.tails, capacity)),
-      armLeft: add(this.createBatch(this.geometry.arm, capacity)),
-      armRight: add(this.createBatch(this.geometry.arm, capacity)),
-      legLeft: add(this.createBatch(this.geometry.leg, capacity)),
-      legRight: add(this.createBatch(this.geometry.leg, capacity))
-    };
+    const rigs: RigBatches[] = [];
+    for (let v = 0; v < CARRIER_VARIANT_COUNT; v++) {
+      const body = this.bodies[v];
+      rigs.push({
+        torso: add(this.createBatch(body.torso, capacity)),
+        head: add(this.createBatch(body.head, capacity)),
+        tails: add(this.createBatch(body.tails, capacity)),
+        armLeft: add(this.createBatch(body.arm, capacity)),
+        armRight: add(this.createBatch(body.arm, capacity)),
+        legLeft: add(this.createBatch(body.leg, capacity)),
+        legRight: add(this.createBatch(body.leg, capacity))
+      });
+    }
     for (let type = 0; type < RESOURCE_COUNT; type++) {
-      const geometry = this.geometry.cargo[type];
+      const geometry = this.cargoSet.cargo[type];
       if (geometry !== undefined) cargo[type] = add(this.createBatch(geometry, capacity));
     }
-    const fallback = add(this.createBatch(this.geometry.fallbackCargo, capacity));
-    return { rig, cargo, fallback, all };
+    const fallback = add(this.createBatch(this.cargoSet.fallbackCargo, capacity));
+    return { rigs, cargo, fallback, all };
   }
 
   /** Rebuilds instance buffers at a larger power-of-two size only when the pool outgrows them. */
@@ -125,7 +142,7 @@ export class CarrierRenderer {
     this.blobs.begin();
     this.cargoCounts.fill(0);
     this.fallbackCount = 0;
-    let rigCount = 0;
+    const rigCounts = new Int32Array(CARRIER_VARIANT_COUNT);
 
     for (let i = 0; i < carriers.length; i++) {
       const carrier = carriers[i];
@@ -144,8 +161,9 @@ export class CarrierRenderer {
         state: carrier.state,
         cargo: carrier.cargo
       }, this.rig);
-      const slot = rigCount++;
-      const rig = this.batches.rig;
+      const variant = carrierVariant(carrier.id);
+      const slot = rigCounts[variant]++;
+      const rig = this.batches.rigs[variant];
       rig.torso.setMatrixAt(slot, this.rig.torso.matrixWorld);
       rig.head.setMatrixAt(slot, this.rig.head.matrixWorld);
       rig.tails.setMatrixAt(slot, this.rig.tails.matrixWorld);
@@ -169,21 +187,15 @@ export class CarrierRenderer {
       }
     }
 
-    const rig = this.batches.rig;
-    rig.torso.count = rigCount;
-    rig.head.count = rigCount;
-    rig.tails.count = rigCount;
-    rig.armLeft.count = rigCount;
-    rig.armRight.count = rigCount;
-    rig.legLeft.count = rigCount;
-    rig.legRight.count = rigCount;
-    rig.torso.instanceMatrix.needsUpdate = true;
-    rig.head.instanceMatrix.needsUpdate = true;
-    rig.tails.instanceMatrix.needsUpdate = true;
-    rig.armLeft.instanceMatrix.needsUpdate = true;
-    rig.armRight.instanceMatrix.needsUpdate = true;
-    rig.legLeft.instanceMatrix.needsUpdate = true;
-    rig.legRight.instanceMatrix.needsUpdate = true;
+    for (let v = 0; v < CARRIER_VARIANT_COUNT; v++) {
+      const count = rigCounts[v];
+      const rig = this.batches.rigs[v];
+      const meshes = [rig.torso, rig.head, rig.tails, rig.armLeft, rig.armRight, rig.legLeft, rig.legRight];
+      for (let m = 0; m < meshes.length; m++) {
+        meshes[m].count = count;
+        if (count > 0) meshes[m].instanceMatrix.needsUpdate = true;
+      }
+    }
     for (let type = 0; type < RESOURCE_COUNT; type++) {
       const mesh = this.batches.cargo[type];
       if (mesh === undefined) continue;
@@ -205,7 +217,9 @@ export class CarrierRenderer {
     this.group.removeFromParent();
     for (let i = 0; i < this.batches.all.length; i++) this.batches.all[i].dispose();
     this.group.clear();
-    this.geometry.dispose();
+    for (let i = 0; i < this.bodies.length; i++) this.bodies[i].dispose();
+    this.cargoSet.dispose();
+    this.material.dispose();
     this.blobs.dispose();
   }
 }

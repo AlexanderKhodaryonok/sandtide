@@ -9,7 +9,9 @@ export enum PropType {
   /** Tended sugar cane bed; walkers pass through it, but buildings and roads cannot take its cell. */
   SugarCaneCrop = 5,
   /** Granite outcrop for quarries; a non-blocking surface marker that can be built around. */
-  GraniteDeposit = 6
+  GraniteDeposit = 6,
+  /** Tended wheat bed; walkers pass through it, but buildings and roads cannot take its cell. */
+  WheatCrop = 7
 }
 
 /** Physical props stop walkers and occupy their cell; crops and markers are passable. */
@@ -23,7 +25,7 @@ export function isBlockingProp(type: PropType): boolean {
 
 /** Crops are passable for workers but block new buildings and roads. */
 export function isCropProp(type: PropType): boolean {
-  return type === PropType.SugarCaneCrop;
+  return type === PropType.SugarCaneCrop || type === PropType.WheatCrop;
 }
 
 /** Surface props that block construction and road placement even when walkers can cross them. */

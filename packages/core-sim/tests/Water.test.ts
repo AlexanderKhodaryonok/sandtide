@@ -1,20 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
-  BlockDamageCause, BlockType, BuildingType, ResourceType, SimulationEngine, SquadSide, SquadType,
-  VoxelGrid, WaterSystem
+  BlockDamageCause, BlockType, BuildRejectReason, BuildingType, ResourceType, SimulationEngine,
+  SquadSide, SquadType, VoxelGrid, WaterSystem
 } from "../src";
+import { ensure, lay } from "./testSetup";
 
 const SLUICE_X = 300;
 const HIT_X = SLUICE_X - 3;
 const TEST_Z = 552;
 
-function block(grid: VoxelGrid, x: number, y: number, z: number, type: BlockType): void {
-  expect(grid.setBlock(x, y, z, type)).toBe(true);
-}
-
 function buildHighSluice(sim: SimulationEngine): void {
-  block(sim.grid, SLUICE_X, 1, TEST_Z, BlockType.WetSand);
-  block(sim.grid, SLUICE_X, 2, TEST_Z, BlockType.SluiceClosed);
+  lay(sim.grid, SLUICE_X, 1, TEST_Z, BlockType.WetSand);
+  lay(sim.grid, SLUICE_X, 2, TEST_Z, BlockType.SluiceClosed);
   sim.grid.waterLevel[sim.grid.getIndex(SLUICE_X + 1, 2, TEST_Z)] = 4;
 }
 
@@ -22,18 +19,42 @@ function worldTicks(sim: SimulationEngine, count: number): void {
   for (let i = 0; i < count; i++) sim.step();
 }
 
+/** Finds clear ground near the warehouse, builds a tavern and stocks one hire set. */
+function buildStockedTavern(sim: SimulationEngine): void {
+  ensure(sim.buildings.hub?.receiveGoods(ResourceType.Granite, 4) === true, "granite for the tavern");
+  let built = false;
+  for (let radius = 1; radius <= 16 && !built; radius++) {
+    for (let dz = -radius; dz <= radius && !built; dz++) {
+      for (let dx = -radius; dx <= radius && !built; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== radius) continue;
+        for (let y = 1; y <= 4 && !built; y++) {
+          const x = 300 + dx;
+          const z = 438 + dz;
+          if (sim.buildings.canPlace(BuildingType.Tavern, x, y, z) === BuildRejectReason.None) {
+            built = sim.buildings.place(BuildingType.Tavern, x, y, z) !== null;
+          }
+        }
+      }
+    }
+  }
+  ensure(built, "a clear tavern site near the warehouse");
+  const tavern = sim.buildings.tavern;
+  ensure(tavern?.receiveGoods(ResourceType.Rum, 2) === true, "tavern rum");
+  ensure(tavern?.receiveGoods(ResourceType.Fish, 1) === true, "tavern fish");
+}
+
 describe("water physics", () => {
   it("pours water down before spreading it sideways into a level surface", () => {
     const grid = new VoxelGrid();
     for (let z = 0; z <= 4; z++) {
-      for (let x = 0; x <= 6; x++) block(grid, x, 0, z, BlockType.WetSand);
+      for (let x = 0; x <= 6; x++) lay(grid, x, 0, z, BlockType.WetSand);
     }
     for (let x = 2; x <= 4; x++) {
-      block(grid, x, 1, 1, BlockType.WetSand);
-      block(grid, x, 1, 3, BlockType.WetSand);
+      lay(grid, x, 1, 1, BlockType.WetSand);
+      lay(grid, x, 1, 3, BlockType.WetSand);
     }
-    block(grid, 1, 1, 2, BlockType.WetSand);
-    block(grid, 5, 1, 2, BlockType.WetSand);
+    lay(grid, 1, 1, 2, BlockType.WetSand);
+    lay(grid, 5, 1, 2, BlockType.WetSand);
 
     const idx = (x: number, y: number, z: number): number => grid.getIndex(x, y, z);
     grid.waterLevel[idx(2, 2, 2)] = 4;
@@ -52,11 +73,11 @@ describe("water physics", () => {
 
   it("erodes dry sand after ten water ticks (2 s) of contact", () => {
     const grid = new VoxelGrid();
-    block(grid, 2, 0, 2, BlockType.WetSand);
-    block(grid, 3, 0, 2, BlockType.WetSand);
-    block(grid, 5, 0, 2, BlockType.WetSand);
-    block(grid, 2, 1, 2, BlockType.DrySand);
-    block(grid, 5, 1, 2, BlockType.DrySand);
+    lay(grid, 2, 0, 2, BlockType.WetSand);
+    lay(grid, 3, 0, 2, BlockType.WetSand);
+    lay(grid, 5, 0, 2, BlockType.WetSand);
+    lay(grid, 2, 1, 2, BlockType.DrySand);
+    lay(grid, 5, 1, 2, BlockType.DrySand);
     grid.waterLevel[grid.getIndex(3, 1, 2)] = 1;
     const water = new WaterSystem(grid);
 
@@ -69,8 +90,8 @@ describe("water physics", () => {
 
   it("opens a high sluice into a wave that advances, erodes dry sand and stops at the sea", () => {
     const sim = new SimulationEngine();
-    block(sim.grid, HIT_X, 1, TEST_Z, BlockType.WetSand);
-    block(sim.grid, HIT_X, 2, TEST_Z, BlockType.DrySand);
+    lay(sim.grid, HIT_X, 1, TEST_Z, BlockType.WetSand);
+    lay(sim.grid, HIT_X, 2, TEST_Z, BlockType.DrySand);
     buildHighSluice(sim);
 
     sim.executeCommand({ type: "TOGGLE_SLUICES" });
@@ -84,8 +105,10 @@ describe("water physics", () => {
     expect(events).toContainEqual({
       type: "BLOCK_DESTROYED", x: HIT_X, y: 2, z: TEST_Z, cause: BlockDamageCause.Wave
     });
-    expect(sim.grid.blockType[sim.grid.getIndex(HIT_X, 2, TEST_Z)]).toBe(BlockType.Air);
-    expect(sim.grid.blockType[sim.grid.getIndex(HIT_X, 1, TEST_Z)]).toBe(BlockType.WetSand);
+    expect([
+      sim.grid.blockType[sim.grid.getIndex(HIT_X, 2, TEST_Z)],
+      sim.grid.blockType[sim.grid.getIndex(HIT_X, 1, TEST_Z)]
+    ]).toEqual([BlockType.Air, BlockType.WetSand]);
 
     for (let i = 0; i < 300 && sim.waves.getActiveWaves().length > 0; i++) worldTicks(sim, 2);
     expect(sim.waves.getActiveWaves()).toHaveLength(0);
@@ -94,8 +117,9 @@ describe("water physics", () => {
   it("hits a squad once for 15 per unit and knocks it back two cells off a ledge", () => {
     const sim = new SimulationEngine();
     sim.executeCommand({ type: "BUILD", building: BuildingType.Warehouse, x: 300, y: 2, z: 438 });
-    expect(sim.buildings.hub?.receiveGoods(ResourceType.Iron, 1)).toBe(true);
-    block(sim.grid, HIT_X, 1, TEST_Z, BlockType.WetSand);
+    ensure(sim.buildings.hub?.receiveGoods(ResourceType.Iron, 1) === true, "warehouse iron");
+    buildStockedTavern(sim);
+    lay(sim.grid, HIT_X, 1, TEST_Z, BlockType.WetSand);
     buildHighSluice(sim);
     sim.executeCommand({ type: "RECRUIT_SQUAD", squadType: SquadType.Shieldbearers });
     const squad = sim.squadManager.getAll()[0];

@@ -5,10 +5,13 @@ import {
   BuildingType,
   GridPos,
   INITIAL_CARRIER_CAPACITY,
+  integerHash2,
   SiegeOutcome,
   SiegePhase,
   SimulationEngine,
   SquadFacing,
+  computeBuildingAccessOnGrid,
+  findBoardwalkPlan,
   getBuildingDef,
   isAccessClear,
   isSolidBlock,
@@ -147,6 +150,8 @@ function cameraBuildingHeight(type: BuildingType): number {
       return 4.0;
     case BuildingType.Smeltery:
       return 3.1;
+    case BuildingType.TradingPier:
+      return 2.85;
     default:
       return 2.6;
   }
@@ -199,10 +204,7 @@ function waterNoise(x: number, y: number, cell: number, seed: number): number {
   const uy = fy * fy * (3 - 2 * fy);
   const wrap = (v: number): number => ((v % period) + period) % period;
   const h = (ax: number, ay: number): number => {
-    let v = Math.imul(wrap(ax), 374761393) ^ Math.imul(wrap(ay), 668265263) ^
-      Math.imul(seed, 2246822519);
-    v = Math.imul(v ^ (v >>> 13), 1274126177);
-    return ((v ^ (v >>> 16)) >>> 0) / 4294967295;
+    return integerHash2(wrap(ax), wrap(ay), seed);
   };
   const a = h(ix, iy);
   const b = h(ix + 1, iy);
@@ -851,6 +853,18 @@ export class VoxelScene {
       return;
     }
     if (e.button !== 0 && e.button !== 2) return;
+
+    const handBuilding = this.getSelectedBuilding();
+    if (e.button === 0 && handBuilding !== null && getBuildingDef(handBuilding).waterFootprint) {
+      const waterCell = this.pickWaterBuildCell(e.clientX, e.clientY);
+      if (waterCell !== null) {
+        this.sim.executeCommand({
+          type: "BUILD", building: handBuilding, ...waterCell, rotation: this.getPlacementRotation()
+        });
+      }
+      this.ghostAt = null;
+      return;
+    }
 
     const hit = this.pickTerrain(e.clientX, e.clientY);
     if (hit === null) return;
@@ -1778,20 +1792,51 @@ export class VoxelScene {
       return;
     }
 
-    const hit = this.pickTerrain(pointer.x, pointer.y);
-    if (hit === null || !hit.face) {
-      this.buildingRenderer.hideGhost();
-      return;
+    const def = getBuildingDef(building);
+    const grid = this.sim.grid;
+    let cell: GridPos;
+    if (def.waterFootprint) {
+      const waterCell = this.pickWaterBuildCell(pointer.x, pointer.y);
+      if (waterCell === null) {
+        this.buildingRenderer.hideGhost();
+        return;
+      }
+      cell = waterCell;
+    } else {
+      const hit = this.pickTerrain(pointer.x, pointer.y);
+      if (hit === null || !hit.face) {
+        this.buildingRenderer.hideGhost();
+        return;
+      }
+      cell = this.frontCell(this.terrainCell(hit), hit.face.normal);
     }
-    const cell = this.frontCell(this.terrainCell(hit), hit.face.normal);
     const rotation = this.getPlacementRotation();
-    const ok = this.sim.canBuild(building, cell.x, cell.y, cell.z, rotation) === BuildRejectReason.None;
-    const accessClear = isAccessClear(
-      this.sim.grid, getBuildingDef(building), cell.x, cell.y, cell.z, rotation
-    );
+    const ok = this.sim.canBuild(building, cell.x, cell.y, cell.z, rotation) ===
+      BuildRejectReason.None;
+    const plan = def.waterFootprint
+      ? findBoardwalkPlan(grid, def, cell.x, cell.y, cell.z, rotation)
+      : null;
+    const accessClear = def.waterFootprint
+      ? plan !== null
+      : isAccessClear(grid, def, cell.x, cell.y, cell.z, rotation);
+    const accessLayout = def.waterFootprint
+      ? computeBuildingAccessOnGrid(grid, def, cell.x, cell.y, cell.z, rotation)
+      : undefined;
     this.buildingRenderer.showGhost(
-      building, cell.x, cell.y, cell.z, rotation, ok, accessClear
+      building, cell.x, cell.y, cell.z, rotation, ok, accessClear, accessLayout,
+      plan?.length ?? 0
     );
+  }
+
+  /** Grid cell at the water surface under the pointer for water-footprint buildings. */
+  private pickWaterBuildCell(clientX: number, clientY: number): GridPos | null {
+    const target = new THREE.Vector3();
+    if (!this.groundPointAt(clientX, clientY, WATER_SURFACE_Y, target)) return null;
+    const grid = this.sim.grid;
+    const x = Math.round(target.x);
+    const z = Math.round(target.z);
+    if (x < 0 || z < 0 || x >= grid.width || z >= grid.depth) return null;
+    return { x, y: 1, z };
   }
 
   /** Aims the shared raycaster through a point given in client pixels. */

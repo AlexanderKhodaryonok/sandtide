@@ -27,6 +27,11 @@ export interface ResourceTableJson {
   readonly Planks: ResourceJson;
   readonly Logs: ResourceJson;
   readonly SugarCane: ResourceJson;
+  readonly Grain: ResourceJson;
+  readonly Pig: ResourceJson;
+  readonly Flour: ResourceJson;
+  readonly Hardtack: ResourceJson;
+  readonly SaltPork: ResourceJson;
   readonly Rum: ResourceJson;
   readonly Coal: ResourceJson;
   readonly IronOre: ResourceJson;
@@ -36,6 +41,8 @@ export interface ResourceTableJson {
   readonly Fish: ResourceJson;
   readonly Bread: ResourceJson;
   readonly CrabMeat: ResourceJson;
+  readonly Gold: ResourceJson;
+  readonly Doubloons: ResourceJson;
 }
 
 /** Per-resource amounts keyed by resource name; omitted resources mean zero. */
@@ -43,6 +50,11 @@ export interface AmountsJson {
   readonly Planks?: number;
   readonly Logs?: number;
   readonly SugarCane?: number;
+  readonly Grain?: number;
+  readonly Pig?: number;
+  readonly Flour?: number;
+  readonly Hardtack?: number;
+  readonly SaltPork?: number;
   readonly Rum?: number;
   readonly Coal?: number;
   readonly IronOre?: number;
@@ -52,6 +64,8 @@ export interface AmountsJson {
   readonly Fish?: number;
   readonly Bread?: number;
   readonly CrabMeat?: number;
+  readonly Gold?: number;
+  readonly Doubloons?: number;
 }
 
 /** Per-category amounts for recipes that accept any resource in a category. */
@@ -76,7 +90,33 @@ export interface LogisticsJson {
 export interface SquadRecruitJson {
   readonly label: string;
   readonly note?: string;
-  readonly recruitCost: AmountsJson;
+}
+
+/** Tavern hiring rules: shared warehouse stock cost for squads and carrier limits. */
+export interface TavernJson {
+  readonly maxCarriersPerBuilding: number;
+  readonly squadStockCost: AmountsJson;
+}
+
+/** One smugglers' pier exchange: give a single resource, receive another after cycleSec. */
+export interface TradeOfferJson {
+  readonly label: string;
+  readonly give: AmountsJson;
+  readonly receive: AmountsJson;
+  readonly cycleSec: number;
+}
+
+export interface TradeOffersJson {
+  readonly BuyCoal: TradeOfferJson;
+  readonly BuyIron: TradeOfferJson;
+  readonly BuyGranite: TradeOfferJson;
+  readonly SellRum: TradeOfferJson;
+  readonly SellIron: TradeOfferJson;
+}
+
+export interface TradingPierJson {
+  readonly defaultOffer: string;
+  readonly offers: TradeOffersJson;
 }
 
 export interface RecruitmentSquadsJson {
@@ -126,20 +166,24 @@ export interface BuildingJson {
   readonly workRadius?: number;
   /** Seconds a planted sapling needs to reach mature growth. */
   readonly treeGrowSec?: number;
-  /** Number of circular cane fields laid out around a farm building. */
+  /** Number of circular fields laid out around a farm building. */
   readonly fieldCount?: number;
-  /** Radius of one circular cane field in cells. */
+  /** Radius of one circular field in cells. */
   readonly fieldRadius?: number;
   /** Maximum distance from the farm footprint to a candidate field centre. */
   readonly fieldSearchRadius?: number;
-  /** Seconds the farm worker spends harvesting one mature cane bed. */
+  /** Seconds the farm worker spends harvesting one mature bed. */
   readonly harvestSec?: number;
-  /** Seconds the farm worker spends planting one cane bed. */
+  /** Seconds the farm worker spends planting one bed. */
   readonly plantSec?: number;
   /** Farm worker walking speed in cells per second. */
   readonly workerWalkSpeedCellsPerSec?: number;
   /** Buildings that must stand near water check this distance from the footprint. */
   readonly requiresShoreDistanceMax?: number;
+  /** True when the footprint stands on stilts over open sea cells. */
+  readonly waterFootprint?: boolean;
+  /** Maximum cells from the footprint edge to the land cell reached by the boardwalk. */
+  readonly boardwalkMaxLength?: number;
   /** Prop type that must exist within workRadius for placement (e.g. GraniteDeposit). */
   readonly requiresDeposit?: string;
   /** Hit points removed from the nearest deposit per production cycle. */
@@ -154,12 +198,20 @@ export interface BuildingsJson {
   readonly Sawmill: BuildingJson;
   readonly FishermanHut: BuildingJson;
   readonly CaneFarm: BuildingJson;
+  readonly WheatFarm: BuildingJson;
+  readonly Windmill: BuildingJson;
+  readonly Bakery: BuildingJson;
+  readonly PigFarm: BuildingJson;
+  readonly Smokehouse: BuildingJson;
   readonly Quarry: BuildingJson;
   readonly Distillery: BuildingJson;
   readonly CoalMine: BuildingJson;
   readonly IronMine: BuildingJson;
   readonly Smeltery: BuildingJson;
   readonly PowderMill: BuildingJson;
+  readonly Mint: BuildingJson;
+  readonly Tavern: BuildingJson;
+  readonly TradingPier: BuildingJson;
   readonly FalconetTurret: BuildingJson;
 }
 
@@ -170,6 +222,8 @@ export interface EconomyJson {
   /** Starting stock used only when the client runs in development mode. */
   readonly devStartStock: AmountsJson;
   readonly logistics: LogisticsJson;
+  readonly tavern: TavernJson;
+  readonly tradingPier: TradingPierJson;
   readonly recruitment: RecruitmentJson;
   readonly buildings: BuildingsJson;
 }

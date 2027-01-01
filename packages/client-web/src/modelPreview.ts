@@ -3,11 +3,31 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { BuildingModel } from "./renderer/buildings/BuildingModel";
 
+export interface ShorePreviewOptions {
+  /** Water surface relative to the model root (matches the game's shore height). */
+  readonly waterY: number;
+  /** Z centre of the shore disc toward which the boardwalk leads. */
+  readonly centerZ: number;
+  readonly radius: number;
+}
+
 export interface ModelPreviewOptions {
-  readonly buildingType: BuildingType;
+  /** Registered building whose buffer limits are used; omit for a planned, not-yet-added building. */
+  readonly buildingType?: BuildingType;
+  /** Replaces the default floating sand disc with sea plus a raised shore bank. */
+  readonly shore?: ShorePreviewOptions;
+  /** Far zoom limit override for models with a long shore boardwalk. */
+  readonly maxDistance?: number;
+  /** Radius of the floating sand diorama disc; defaults to 3. */
+  readonly dioramaRadius?: number;
+  /** Explicit buffer limits for planned buildings without an economy.json definition. */
+  readonly inputMax?: number;
+  readonly outputMax?: number;
   readonly createModel: () => BuildingModel;
   readonly defaultInputCount?: number;
   readonly defaultOutputCount?: number;
+  /** When true, the page may include a #slow-motion checkbox that plays time at 0.25x. */
+  readonly slowMotionToggle?: boolean;
   readonly homeTarget: THREE.Vector3;
   readonly homeOffset: THREE.Vector3;
 }
@@ -20,18 +40,22 @@ function byId<T extends HTMLElement>(id: string): T {
 
 /** Shared orbitable sand-diorama preview for a single building model. */
 export function startModelPreview(options: ModelPreviewOptions): void {
-  const INPUT_MAX = Math.max(1, getBuildingDef(options.buildingType).inputBufferMax);
-  const OUTPUT_MAX = Math.max(1, getBuildingDef(options.buildingType).outputBufferMax);
+  const def = options.buildingType === undefined ? null : getBuildingDef(options.buildingType);
+  const INPUT_MAX = Math.max(1, options.inputMax ?? def?.inputBufferMax ?? 1);
+  const OUTPUT_MAX = Math.max(1, options.outputMax ?? def?.outputBufferMax ?? 1);
 
   const canvas = byId<HTMLCanvasElement>("scene");
   const workingInput = byId<HTMLInputElement>("working");
-  const inputRange = byId<HTMLInputElement>("input-fill");
+  const inputRange = document.getElementById("input-fill") as HTMLInputElement | null;
   const outputRange = byId<HTMLInputElement>("output-fill");
-  const inputValue = byId<HTMLElement>("input-value");
+  const inputValue = document.getElementById("input-value");
   const outputValue = byId<HTMLElement>("output-value");
   const statusBadge = byId<HTMLElement>("status");
   const autoRotateInput = byId<HTMLInputElement>("auto-rotate");
   const resetViewButton = byId<HTMLButtonElement>("reset-view");
+  const slowMotionInput = options.slowMotionToggle
+    ? byId<HTMLInputElement>("slow-motion")
+    : null;
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -42,9 +66,11 @@ export function startModelPreview(options: ModelPreviewOptions): void {
   renderer.toneMappingExposure = 1.12;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
+  const dioramaRadius = options.dioramaRadius ?? 3;
+  const dioramaExtra = Math.max(0, dioramaRadius - 3);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x8ec5d6);
-  scene.fog = new THREE.Fog(0x8ec5d6, 8.5, 18);
+  scene.fog = new THREE.Fog(0x8ec5d6, 8.5 + dioramaExtra * 1.8, 18 + dioramaExtra * 3.2);
 
   const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 100);
   const HOME_TARGET = options.homeTarget;
@@ -55,7 +81,7 @@ export function startModelPreview(options: ModelPreviewOptions): void {
   controls.dampingFactor = 0.075;
   controls.enablePan = false;
   controls.minDistance = 2.2;
-  controls.maxDistance = 8.5;
+  controls.maxDistance = options.maxDistance ?? 8.5;
   controls.minPolarAngle = 0.18;
   controls.maxPolarAngle = Math.PI * 0.49;
   controls.autoRotateSpeed = 1.2;
@@ -77,12 +103,14 @@ export function startModelPreview(options: ModelPreviewOptions): void {
   sun.target.position.set(0, 0.75, -0.05);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -3.2;
-  sun.shadow.camera.right = 3.2;
-  sun.shadow.camera.top = 3.2;
-  sun.shadow.camera.bottom = -3.2;
+  const shadowExtent = Math.max(3.2, dioramaRadius * 1.04);
+  sun.shadow.camera.left = -shadowExtent;
+  sun.shadow.camera.right = shadowExtent;
+  sun.shadow.camera.top = shadowExtent;
+  sun.shadow.camera.bottom = -shadowExtent;
   sun.shadow.camera.near = 0.5;
-  sun.shadow.camera.far = 16;
+  sun.shadow.camera.far = 16 + dioramaExtra * 2;
+  sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.02;
   scene.add(sun, sun.target);
@@ -91,23 +119,35 @@ export function startModelPreview(options: ModelPreviewOptions): void {
   fill.position.set(-4, 2.5, -3.5);
   scene.add(fill);
 
-  // Floating sand diorama over a quiet strip of sea.
+  // Sea plane: either the default floating-sand diorama or a shore bank for a pier.
+  const waterSize = Math.max(40, dioramaRadius * 9);
   const water = new THREE.Mesh(
-    new THREE.PlaneGeometry(40, 40),
+    new THREE.PlaneGeometry(waterSize, waterSize),
     new THREE.MeshStandardMaterial({ color: 0x3f8ea8, roughness: 0.42, metalness: 0.08 })
   );
   water.rotation.x = -Math.PI / 2;
-  water.position.y = -0.22;
+  water.position.y = options.shore?.waterY ?? -0.22;
   scene.add(water);
 
-  const sand = new THREE.Mesh(
-    new THREE.CircleGeometry(3.0, 64),
-    new THREE.MeshStandardMaterial({ color: 0xd9b36c, roughness: 0.96, metalness: 0.01 })
-  );
-  sand.rotation.x = -Math.PI / 2;
-  sand.position.y = -0.006;
-  sand.receiveShadow = true;
-  scene.add(sand);
+  const sandMaterial = new THREE.MeshStandardMaterial({
+    color: 0xd9b36c, roughness: 0.96, metalness: 0.01
+  });
+  if (options.shore !== undefined) {
+    const shore = options.shore;
+    const bank = new THREE.Mesh(
+      new THREE.CylinderGeometry(shore.radius, shore.radius * 0.97, -shore.waterY, 64),
+      sandMaterial
+    );
+    bank.position.set(0, shore.waterY * 0.5, shore.centerZ);
+    bank.receiveShadow = true;
+    scene.add(bank);
+  } else {
+    const sand = new THREE.Mesh(new THREE.CircleGeometry(dioramaRadius, 64), sandMaterial);
+    sand.rotation.x = -Math.PI / 2;
+    sand.position.y = -0.006;
+    sand.receiveShadow = true;
+    scene.add(sand);
+  }
 
   const model = options.createModel();
   scene.add(model.root);
@@ -124,7 +164,9 @@ export function startModelPreview(options: ModelPreviewOptions): void {
   } as unknown as Building;
 
   function updateLabels(): void {
-    inputValue.textContent = `${Math.round(inputFill * INPUT_MAX)} / ${INPUT_MAX}`;
+    if (inputValue !== null) {
+      inputValue.textContent = `${Math.round(inputFill * INPUT_MAX)} / ${INPUT_MAX}`;
+    }
     outputValue.textContent = `${Math.round(outputFill * OUTPUT_MAX)} / ${OUTPUT_MAX}`;
     statusBadge.textContent = working ? "работает" : "простой";
     statusBadge.dataset.state = working ? "on" : "off";
@@ -135,8 +177,14 @@ export function startModelPreview(options: ModelPreviewOptions): void {
     updateLabels();
   }
 
-  inputRange.max = String(INPUT_MAX);
-  inputRange.value = String(startInput);
+  if (inputRange !== null) {
+    inputRange.max = String(INPUT_MAX);
+    inputRange.value = String(startInput);
+    inputRange.addEventListener("input", () => {
+      inputFill = Number(inputRange.value) / INPUT_MAX;
+      syncBuffers();
+    });
+  }
   outputRange.max = String(OUTPUT_MAX);
   outputRange.value = String(startOutput);
   syncBuffers();
@@ -144,11 +192,6 @@ export function startModelPreview(options: ModelPreviewOptions): void {
   workingInput.addEventListener("change", () => {
     working = workingInput.checked;
     updateLabels();
-  });
-
-  inputRange.addEventListener("input", () => {
-    inputFill = Number(inputRange.value) / INPUT_MAX;
-    syncBuffers();
   });
 
   outputRange.addEventListener("input", () => {
@@ -170,11 +213,16 @@ export function startModelPreview(options: ModelPreviewOptions): void {
 
   let lastFrameMs = performance.now();
   let timeTicks = 0;
+  let timeScale = 1;
+
+  slowMotionInput?.addEventListener("change", () => {
+    timeScale = slowMotionInput.checked ? 0.25 : 1;
+  });
 
   renderer.setAnimationLoop((nowMs: number) => {
     const deltaMs = Math.min(Math.max(nowMs - lastFrameMs, 0), 100);
     lastFrameMs = nowMs;
-    timeTicks += (deltaMs / 1000) * 10;
+    timeTicks += (deltaMs / 1000) * 10 * timeScale;
     model.animate(timeTicks, working);
     controls.update();
     renderer.render(scene, camera);

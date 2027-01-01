@@ -1,5 +1,6 @@
-import { BlockType, RoadGraph, RoadPlan } from "@sandtide/core-sim";
+import { BlockType, integerHash2, RoadGraph, RoadPlan } from "@sandtide/core-sim";
 import * as THREE from "three";
+import { smoothstep } from "../utils/math";
 
 const SAMPLES_PER_CELL = 5; // 0.2 cells between curve samples
 const LIFT = 0.025;
@@ -27,18 +28,6 @@ interface Buffers {
   colors: number[];
   alphas: number[];
   indices: number[];
-}
-
-function smoothstep(a: number, b: number, x: number): number {
-  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-}
-
-function noise(ix: number, iz: number): number {
-  let h = Math.imul(ix | 0, 374761393) ^ Math.imul(iz | 0, 668265263);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967295;
 }
 
 function surfaceColor(grid: RoadGridSource, wx: number, wz: number): THREE.Color {
@@ -82,7 +71,7 @@ function appendRibbon(
     const nx = -tz / len;
     const nz = tx / len;
     const baseColor = fixedColor ?? surfaceColor(grid, p.x, p.z);
-    const variation = 0.88 + 0.18 * noise(Math.floor(p.x * 4), Math.floor(p.z * 4));
+    const variation = 0.88 + 0.18 * integerHash2(Math.floor(p.x * 4), Math.floor(p.z * 4), 0);
     for (let c = 0; c < CROSS_COLUMNS; c++) {
       const u = c / (CROSS_COLUMNS - 1);
       const lateral = (u - 0.5) * width;
@@ -90,7 +79,7 @@ function appendRibbon(
       const wz = p.z + nz * lateral;
       buffers.positions.push(wx, height(heightAt, wx, wz) + LIFT, wz);
       const edgeFade = smoothstep(0, 0.32, u) * (1 - smoothstep(0.68, 1, u));
-      const waviness = 0.84 + 0.16 * noise(Math.floor(wx * 3), Math.floor(wz * 3));
+      const waviness = 0.84 + 0.16 * integerHash2(Math.floor(wx * 3), Math.floor(wz * 3), 0);
       buffers.colors.push(baseColor.r * variation, baseColor.g * variation, baseColor.b * variation);
       buffers.alphas.push(edgeFade * waviness);
     }
@@ -124,7 +113,7 @@ function appendDisc(
       const angle = (s / DISC_SEGMENTS) * Math.PI * 2;
       const x = wx + Math.cos(angle) * radius;
       const z = wz + Math.sin(angle) * radius;
-      const variation = 0.9 + 0.1 * noise(Math.floor(x * 4), Math.floor(z * 4));
+      const variation = 0.9 + 0.1 * integerHash2(Math.floor(x * 4), Math.floor(z * 4), 0);
       push(x, z, r === 0 ? variation : 0);
     }
   }

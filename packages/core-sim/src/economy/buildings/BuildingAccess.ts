@@ -121,9 +121,10 @@ export function isAccessClear(
 /** Nearest free, passable cell on the building's level, starting at the door and spiralling out. */
 export function findCarrierSpawnCell(
   grid: VoxelGrid, def: BuildingDef, x: number, y: number, z: number,
-  isOccupied?: CellOccupancy, rotation: BuildingRotation = BuildingRotation.None
+  isOccupied?: CellOccupancy, rotation: BuildingRotation = BuildingRotation.None,
+  doorOverride?: RoadPoint
 ): SpawnCell | null {
-  const door = computeBuildingAccess(def, x, z, rotation).door;
+  const door = doorOverride ?? computeBuildingAccess(def, x, z, rotation).door;
   const deci = roadsConfig.deciPerCell;
   const startX = Math.round(door.x / deci);
   const startZ = Math.round(door.z / deci);

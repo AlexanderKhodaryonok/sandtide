@@ -17,6 +17,30 @@
       "label": "Сахарный тростник",
       "costLabel": "сахарного тростника"
     },
+    "Grain": {
+      "label": "Зерно",
+      "costLabel": "зерна"
+    },
+    "Pig": {
+      "label": "Свинья",
+      "costLabel": "свиней"
+    },
+    "Flour": {
+      "label": "Мука",
+      "costLabel": "муки"
+    },
+    "Hardtack": {
+      "label": "Морские галеты",
+      "costLabel": "морских галет",
+      "category": "Food",
+      "nutrition": 2
+    },
+    "SaltPork": {
+      "label": "Солонина",
+      "costLabel": "солонины",
+      "category": "Food",
+      "nutrition": 4
+    },
     "Rum": {
       "label": "Ром",
       "costLabel": "рома"
@@ -58,12 +82,25 @@
       "costLabel": "крабового мяса",
       "category": "Food",
       "nutrition": 2
+    },
+    "Gold": {
+      "label": "Золото",
+      "costLabel": "золота"
+    },
+    "Doubloons": {
+      "label": "Пиастры",
+      "costLabel": "пиастров"
     }
   },
   "startStock": {
     "Planks": 25,
     "Logs": 0,
     "SugarCane": 0,
+    "Grain": 0,
+    "Pig": 0,
+    "Flour": 0,
+    "Hardtack": 0,
+    "SaltPork": 0,
     "Rum": 10,
     "Coal": 0,
     "IronOre": 0,
@@ -72,12 +109,19 @@
     "Granite": 0,
     "Fish": 6,
     "Bread": 4,
-    "CrabMeat": 2
+    "CrabMeat": 2,
+    "Gold": 0,
+    "Doubloons": 15
   },
   "devStartStock": {
     "Planks": 10000,
     "Logs": 10000,
     "SugarCane": 10000,
+    "Grain": 10000,
+    "Pig": 10000,
+    "Flour": 10000,
+    "Hardtack": 10000,
+    "SaltPork": 10000,
     "Rum": 10000,
     "Coal": 10000,
     "IronOre": 10000,
@@ -86,7 +130,9 @@
     "Granite": 10000,
     "Fish": 10000,
     "Bread": 10000,
-    "CrabMeat": 10000
+    "CrabMeat": 10000,
+    "Gold": 10000,
+    "Doubloons": 10000
   },
   "logistics": {
     "carrier": {
@@ -100,35 +146,96 @@
       "Cannonballs",
       "Iron",
       "Coal",
+      "Gold",
       "IronOre",
       "SugarCane",
+      "Grain",
+      "Pig",
+      "Flour",
+      "Hardtack",
+      "SaltPork",
       "Fish",
       "Bread",
       "CrabMeat",
       "Rum",
       "Logs",
       "Planks",
-      "Granite"
+      "Granite",
+      "Doubloons"
     ]
+  },
+  "tavern": {
+    "maxCarriersPerBuilding": 2,
+    "squadStockCost": {
+      "Iron": 1,
+      "Planks": 1
+    }
+  },
+  "tradingPier": {
+    "defaultOffer": "BuyCoal",
+    "offers": {
+      "BuyCoal": {
+        "label": "Купить уголь",
+        "give": {
+          "Doubloons": 2
+        },
+        "receive": {
+          "Coal": 3
+        },
+        "cycleSec": 4
+      },
+      "BuyIron": {
+        "label": "Купить железо",
+        "give": {
+          "Doubloons": 3
+        },
+        "receive": {
+          "Iron": 1
+        },
+        "cycleSec": 5
+      },
+      "BuyGranite": {
+        "label": "Купить гранит",
+        "give": {
+          "Doubloons": 2
+        },
+        "receive": {
+          "Granite": 2
+        },
+        "cycleSec": 4
+      },
+      "SellRum": {
+        "label": "Продать ром",
+        "give": {
+          "Rum": 2
+        },
+        "receive": {
+          "Doubloons": 3
+        },
+        "cycleSec": 4
+      },
+      "SellIron": {
+        "label": "Продать железо",
+        "give": {
+          "Iron": 1
+        },
+        "receive": {
+          "Doubloons": 2
+        },
+        "cycleSec": 4
+      }
+    }
   },
   "recruitment": {
     "maxSquads": 2,
     "squads": {
       "Shieldbearers": {
         "label": "Абордажники",
-        "note": "6 · павезы",
-        "recruitCost": {
-          "Rum": 2,
-          "Iron": 1
-        }
+        "note": "6 · павезы"
       },
       "Sappers": {
         "label": "Крабы-сапёры",
-        "note": "4 · подкоп",
-        "recruitCost": {
-          "Planks": 6,
-          "Rum": 4
-        }
+        "note": "4 · подкоп"
       }
     }
   },
@@ -145,7 +252,7 @@
       ],
       "unique": true,
       "spawnsCarrier": true,
-      "carrierCount": 3,
+      "carrierCount": 1,
       "access": {
         "side": "south",
         "offset": 0,
@@ -309,6 +416,151 @@
         "SugarCane": 2
       }
     },
+    "WheatFarm": {
+      "label": "Пшеничная ферма",
+      "note": "выращивает зерно",
+      "size": 2,
+      "buildCost": {
+        "Planks": 8
+      },
+      "allowedTerrains": [
+        "Grove"
+      ],
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
+      "fieldCount": 3,
+      "fieldRadius": 2,
+      "fieldSearchRadius": 7,
+      "harvestSec": 1.5,
+      "plantSec": 1.5,
+      "workerWalkSpeedCellsPerSec": 2.5,
+      "inputBufferMax": 0,
+      "outputBufferMax": 8,
+      "inputs": {},
+      "outputs": {
+        "Grain": 2
+      }
+    },
+    "Windmill": {
+      "label": "Ветряная мельница",
+      "note": "зерно → мука",
+      "size": 3,
+      "buildCost": {
+        "Planks": 14,
+        "Granite": 6
+      },
+      "allowedTerrains": [
+        "Grove",
+        "Rock"
+      ],
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
+      "cycleSec": 6,
+      "inputBufferMax": 4,
+      "outputBufferMax": 8,
+      "inputs": {
+        "Grain": 1
+      },
+      "outputs": {
+        "Flour": 1
+      }
+    },
+    "Bakery": {
+      "label": "Пекарня",
+      "note": "мука → морские галеты",
+      "size": 3,
+      "buildCost": {
+        "Planks": 12,
+        "Granite": 6
+      },
+      "allowedTerrains": [
+        "Grove",
+        "Rock"
+      ],
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
+      "cycleSec": 8,
+      "inputBufferMax": 4,
+      "outputBufferMax": 8,
+      "inputs": {
+        "Flour": 1
+      },
+      "outputs": {
+        "Hardtack": 2
+      }
+    },
+    "PigFarm": {
+      "label": "Свиноферма",
+      "note": "откармливает свиней зерном",
+      "size": 4,
+      "buildCost": {
+        "Planks": 10,
+        "Granite": 4
+      },
+      "allowedTerrains": [
+        "Grove"
+      ],
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
+      "cycleSec": 7,
+      "inputBufferMax": 6,
+      "outputBufferMax": 4,
+      "inputs": {
+        "Grain": 2
+      },
+      "outputs": {
+        "Pig": 1
+      }
+    },
+    "Smokehouse": {
+      "label": "Коптильня",
+      "note": "коптит солонину из свинины",
+      "size": 3,
+      "buildCost": {
+        "Planks": 12,
+        "Granite": 4
+      },
+      "allowedTerrains": [
+        "Grove",
+        "Rock"
+      ],
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
+      "cycleSec": 8,
+      "inputBufferMax": 4,
+      "outputBufferMax": 8,
+      "inputs": {
+        "Pig": 1
+      },
+      "outputs": {
+        "SaltPork": 2
+      }
+    },
     "Quarry": {
       "label": "Каменоломня",
       "note": "добывает гранит из залежей",
@@ -408,7 +660,7 @@
     },
     "IronMine": {
       "label": "Железная шахта",
-      "note": "добывает железную руду",
+      "note": "добывает железную руду и золото",
       "size": 2,
       "buildCost": {
         "Planks": 12
@@ -438,7 +690,8 @@
         "speedMultiplier": 1.5
       },
       "outputs": {
-        "IronOre": 2
+        "IronOre": 2,
+        "Gold": 1
       }
     },
     "Smeltery": {
@@ -500,6 +753,86 @@
       "outputs": {
         "Cannonballs": 3
       }
+    },
+    "Mint": {
+      "label": "Монетный двор",
+      "note": "чеканит пиастры из золота и угля",
+      "size": 3,
+      "buildCost": {
+        "Planks": 16,
+        "Granite": 8
+      },
+      "allowedTerrains": [
+        "Grove",
+        "Rock"
+      ],
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
+      "cycleSec": 9,
+      "inputBufferMax": 6,
+      "outputBufferMax": 15,
+      "inputs": {
+        "Gold": 1,
+        "Coal": 1
+      },
+      "outputs": {
+        "Doubloons": 5
+      }
+    },
+    "Tavern": {
+      "label": "Таверна",
+      "note": "наём отрядов и носильщиков",
+      "size": 3,
+      "buildCost": {
+        "Planks": 16,
+        "Granite": 4
+      },
+      "allowedTerrains": [
+        "Beach",
+        "Grove"
+      ],
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
+      "inputBufferMax": 18,
+      "outputBufferMax": 6,
+      "inputs": {
+        "Rum": 2,
+        "Fish": 1
+      },
+      "outputs": {}
+    },
+    "TradingPier": {
+      "label": "Торговый пирс",
+      "note": "ставится в воде у берега, настил к пляжу · покупка дефицита и скупка излишков",
+      "size": 3,
+      "buildCost": {
+        "Planks": 12,
+        "Granite": 4
+      },
+      "allowedTerrains": [
+        "Beach"
+      ],
+      "waterFootprint": true,
+      "boardwalkMaxLength": 5,
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
+      "inputBufferMax": 12,
+      "outputBufferMax": 12
     },
     "FalconetTurret": {
       "label": "Фальконет",

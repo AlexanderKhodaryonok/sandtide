@@ -1,8 +1,9 @@
 import { ForesterHut } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { buildingYaw } from "../utils/buildingRotation";
+import { clamp01, easeOutBack } from "../utils/math";
 import {
-  BuiltPath, PathNode, PathSample, clamp01, groundAt, localToWorldX, localToWorldZ,
+  BuiltPath, PathNode, PathSample, groundAt, localToWorldX, localToWorldZ,
   makeWorkerMesh, samplePath, worldToLocalX, worldToLocalZ
 } from "../utils/workerMotion";
 import { BARK } from "./buildings/BuildingParts";
@@ -84,13 +85,6 @@ interface ForesterView {
   phase: number;
   heading: number;
   initialized: boolean;
-}
-
-function easeOutBack(t: number): number {
-  const c1 = 1.70158;
-  const c3 = c1 + 1;
-  const p = t - 1;
-  return 1 + c3 * p * p * p + c1 * p * p;
 }
 
 /**

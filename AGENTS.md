@@ -5,44 +5,46 @@
 packages/
 ├── shared-data/   # Pure JSON configs (buildings, units, materials, recipes). No TS code.
 ├── core-sim/      # Headless deterministic simulation. Zero DOM/Web/Three/React imports.
-└── client-web/    # Web Worker + pure Three.js renderer + React/Tailwind HUD.
+└── client-web/    # Pure Three.js renderer + React/Zustand HUD (inline styles); simulation runs on the main thread.
 ```
+- **Entry points:** `core-sim/src/SimulationEngine.ts` (`executeCommand`, `update`, `step`, `drainEvents`), `core-sim/src/index.ts` (public API), `client-web/src/main.tsx`.
+- **Adding a building:** entry in `shared-data/economy.json` + name in `BUILDING_NAMES` (`core-sim/src/economy/buildings/BuildingDefFields.ts`) + `BuildingType` member in `core-sim/src/economy/buildings/BuildingEnums.ts` + a case in `createBuilding` (`core-sim/src/economy/buildings/BuildingFactory.ts`; `BuildingManager.create` delegates to it) + model in `client-web/src/renderer/buildings/` wired in `client-web/src/renderer/BuildingRenderer.ts` and described in `documents/BUILDING_STYLE_GUIDE.md`. Plain timed workshops need no class file: `new Workshop(id, BuildingType.X, …)`.
 
 ## 2. `core-sim` Rules (C# / Unity Portable)
 Write all `packages/core-sim` code for 1:1 translation to C#:
 - **Forbidden:** `any`, dynamic dictionaries (`{ [k: string]: any }`), `Proxy`, `Reflect`, `window`, `document`, `THREE`, `setTimeout`, `setInterval`, `Date.now()`, `Math.random()`.
 - **Required:** Strict `class`/`interface`, numeric `enum`, `TypedArrays` (`Uint8Array`, `Int16Array`, `Float32Array`), `Map<number, T>`, `Set<number>`.
-- **Determinism:** Use `SeededRandom` only. Advance state strictly via `SimulationEngine.step(fixedDeltaMs)` (10 Hz economy/water, 20 Hz combat).
-- **Voxel Grid:** Flat 1D TypedArrays (`index = x + z * width + y * width * depth`). Default MVP `24 × 24 × 6`, scalable for large islands (`48 × 48 × 8`).
-- **I/O Contract:** Accept only typed command objects (`PlaceBlockCmd`, `BuildCmd`, `MoveSquadCmd`, `TriggerSluiceCmd`). Output state buffers and typed events (`BlockCollapsedEvent`, `WaveEvent`, `DeliveryEvent`).
-- **Data-Driven:** Zero magic numbers in logic; load all stats/recipes from `packages/shared-data/*.json`.
-- **Modularity:** Keep files under 250 lines inside `grid/`, `water/`, `economy/`, `combat/`.
+- **Determinism:** `SeededRandom` only. State advances only through `SimulationEngine`: `step()` runs exactly one economy tick (10 Hz) including its two combat ticks (20 Hz); `update(deltaMs)` accumulates real time and drives the same ticks at the rates from `grid.json` (water every `200ms`).
+- **Voxel Grid:** Flat 1D TypedArrays (`index = x + z * width + y * width * depth`). Dimensions come from `shared-data/grid.json` (currently `608 × 608 × 20`).
+- **I/O:** typed commands in through `executeCommand(SimCommand)` (`PLACE_BLOCK`, `BUILD_ROAD`, `REMOVE_ROAD`, `BUILD`, `TOGGLE_SLUICES`, `START_ASSAULT`, `MOVE_TEST_UNIT`, `RECRUIT_SQUAD`, `HIRE_CARRIER`, `SET_TRADE_OFFER`, `MOVE_SQUAD`, `LINK_DOUBLOON`); state readable from the engine's systems, typed events out through `drainEvents()` (`SimEvent`: `BlockCollapsedEvent`, `SluiceWaveStartedEvent`/`SluiceWaveFrontEvent`, `DeliveryEvent`, combat and trap events).
+- **Data-Driven:** no magic numbers in logic; all stats, costs, recipes, buffer sizes, timings and `nutrition` load from `packages/shared-data/*.json`.
+- **Modularity:** files under 250 lines inside `grid/`, `water/`, `economy/`, `combat/`.
 
 ## 3. Domain Mechanics
-- **Island Micro-Biomes (Coast to Interior):**
-  1. **Beach Shore (`Y=0..1`, `DrySand`/`WetSand`):** Landing zone, piers, fishing, salt, sand quarrying. Dry sand erodes in `2s` on water contact.
-  2. **Tropical Grove (`Y=1..2`, `GrassSoil`):** Dense forest (`ForestTree`), sugarcane/algae farms, crab farms. Resists normal water flow.
-  3. **Rocky Plateau (`Y=2..5`, `Rock`):** Indestructible/high-HP stone, coal/ore mines, quarries, citadel placement with narrow chokepoints.
-- **Props Layer:** `propType: Uint8Array` (`0=None`, `1=PalmTree`, `2=ForestTree`, `3=Boulder`, `4=OreVein`, `5=SugarCaneCrop`, `6=GraniteDeposit`) and `propGrowth: Uint8Array` (`1..100`). Trees and boulders block pathfinding (`A*`) until harvested; `SugarCaneCrop` is walkable but blocks new buildings and roads; ore veins and granite deposits are non-blocking markers.
-- **Living `CaneFarm`:** A `2×2` planter's hut claims `fieldCount: 3` circular fields of `fieldRadius: 2` cells around it, reserving their cells in the flat `fieldMask: Uint8Array` (walkable, but closed to buildings, roads and block edits). The `CaneFarmer` lives in the hut (`Inside`), emerges to harvest mature field beds (`propGrowth >= 100`) for `2 SugarCane` (bed resets to `10`), plants free cells of its own fields when no bed is mature, and returns `Inside` when idle. Crops grow `10 → 100` in `20s`; harvesting/planting takes `1.5s`; demolition clears fields, crops and the mask. Field placement rejects the building with `NotEnoughFieldSpace` when there is no room. Worker stats come from `economy.json`, crop growth from `terrain.json`.
-- **Heavy Industry:** `Distillery` (`SugarCane: 2 → Rum: 1`, `5s`), `CoalMine` on `SlopeRock` (`1 Food → 3 Coal`, `10s`, `Rum` boost `×1.5`, rock is endless), `IronMine` on `SlopeRock` next to a finite `OreVein` (`1 Food → 2 IronOre`, `9s`, `Rum` boost `×1.5`, vein loses `10 HP` per cycle), `Smeltery` (`IronOre: 1 + Coal: 1 → Iron: 1`, `8s`), `PowderMill` (`Iron: 1 + Coal: 1 → Cannonballs: 3`, `7s`). All recipes, costs and `boostInput` values load from `packages/shared-data/economy.json`; `FalconetTurret` and `Shieldbearers` also use its costs.
-- **Gravity:** Solid blocks at `Y > 0` require a solid block at `Y - 1`; unsupported columns collapse immediately.
-- **Hydraulics:** Cell water level `0..4`, ticks every `200ms`. Sluices opened from `Y >= 2` spawn a Wave (erodes dry sand, knocks squads back 2 tiles, deals fall/drowning damage).
-- **Logistics:** Buildings push requests to `LogisticsManager`; free carriers pathfind (8-directional A* without corner-cutting) to transport crates. Turrets hold max `10` ammo and require physical carrier resupply in combat.
-- **Combat:** `3m` raid timer, `20%` slow-mo while aiming squad orders, `1×1` grid-snapped squads with facing direction.
+- **Biomes (coast → interior):**
+  1. **Beach Shore (`Y=0..1`, `DrySand`/`WetSand`):** landing, piers, fishing; salt works and sand quarrying are planned. Dry sand erodes in `2s` on water contact.
+  2. **Tropical Grove (`Y=1..2`, `GrassSoil`):** forest (`ForestTree`), farms; crab farms are planned. Resists normal water flow.
+  3. **Rocky Plateau (`SlopeRock` terraces `Y=1..3`, `CliffRock` peaks `Y=3..5`):** indestructible/high-HP stone, mines, quarries, narrow chokepoints; the citadel is planned.
+- **Props Layer:** `propType: Uint8Array` (`0=None`, `1=PalmTree`, `2=ForestTree`, `3=Boulder`, `4=OreVein`, `5=SugarCaneCrop`, `6=GraniteDeposit`, `7=WheatCrop`) and `propGrowth: Uint8Array` (`0..100`). Trees and boulders block `A*` until harvested; crops are walkable but block buildings and roads; ore veins and granite deposits are non-blocking markers.
+- **Living field farms (`CaneFarm`, `WheatFarm`):** a `2×2` farm claims circular fields around it (`fieldCount`/`fieldRadius` from `economy.json`), reserving their cells in flat `fieldMask: Uint8Array` (walkable, closed to buildings, roads and block edits). The shared `FarmWorker` lives `Inside`, emerges to harvest mature beds (`propGrowth >= 100`, bed resets to `minGrowth`) into the configured output, plants free cells of its own fields when no bed is mature, and returns `Inside` when idle. Harvest/plant timings and crop growth come from `economy.json` / `terrain.json`. Demolition clears fields, crops and mask; placement rejects with `NotEnoughFieldSpace`.
+- **Workshops & heavy industry:** `Windmill`, `Bakery`, `PigFarm`, `Smokehouse`, `Distillery`, `Smeltery`, `PowderMill`, `Mint` use the generic `Workshop`. `CoalMine` on `SlopeRock` (endless rock); `IronMine` on `SlopeRock` next to a finite `OreVein` (`depositDamage` per cycle). Mines and quarry consume `Food`; where `boostInput` is set, `Rum` speeds the cycle. All recipes, costs, sizes, buffers and boosts (including `FalconetTurret` and `Shieldbearers`) live in `economy.json`.
+- **Trading Pier (`TradingPier`):** `3×3` over open sea (`waterFootprint: true`). Straight plank boardwalk (max `boardwalkMaxLength`) from the rotated access side to the first `Beach` cell: 1–4 water cells ending in a landing cell cleared of trees; roads/carriers connect at the shore end via `boardwalkAccessLayout` (`getDoorPoint/getLanternPoint`). Offers come from `economy.json → tradingPier.offers` via `TradingPierConfig`; carriers deliver the input and haul the output. Offers switch via `SET_TRADE_OFFER` only while idle, moving unspent input to the output buffer if it fits. `Building.acceptsInput/providesOutput` let dynamic buildings override static `BuildingDef` recipes.
+- **Gravity:** solid blocks at `Y > 0` require a solid block at `Y - 1`; unsupported columns collapse immediately.
+- **Hydraulics:** cell water `0..4`, ticks every `200ms`. Sluices opened at `Y >= 2` spawn a Wave (erodes dry sand, knocks squads back 2 tiles, deals fall/drowning damage).
+- **Logistics:** `LogisticsManager` polls buildings every economy tick and builds requests in three phases (producer → consumer, hub → consumer, producer → hub). Free carriers route over `RoadGraph` (Dijkstra) to move crates; walkers, squads and enemies use the 4-directional `Pathfinder` A* (one level up/down). Turrets hold up to `inputBufferMax` ammo (currently `5`) and need physical carrier resupply in combat.
+- **Combat:** waves start only via `START_ASSAULT` (no raid timer), `20%` slow-mo in `VoxelScene` while aiming squad orders or holding Space, `1×1` grid-snapped squads with facing direction.
+- **Building visuals:** `documents/BUILDING_STYLE_GUIDE.md` is the single source for models, buffer-driven visuals and previews — other documents link to it instead of copying; do not duplicate visual specs here.
 
 ## 4. `client-web` Rules
-- **Renderer:** Pure Three.js (NO `@react-three/fiber`). Render terrain/water via smoothed surface mesh / `InstancedMesh` with vertex-color transitions (sand → grass → rock) and jittered props. Interpolate entity transforms between ticks.
-- **Threading:** Run `SimulationEngine` in a Web Worker; pass buffers via `Transferable`.
-- **UI:** React + Tailwind + Zustand for 2D HUD only. Throttle state sync to `250ms` (4 Hz).
+- **Renderer:** pure Three.js (NO `@react-three/fiber`). Terrain/water via smoothed surface mesh / `InstancedMesh` with vertex-color transitions (sand → grass → rock) and jittered props. Interpolate entity transforms between ticks.
+- **Threading:** `SimulationEngine` runs on the main thread today (`App.tsx`); moving it into a Web Worker with `Transferable` buffers is planned (`FPS_ANALYSIS.md` §15).
+- **UI:** React + Zustand (inline styles; Tailwind is not wired) for 2D HUD only. Throttle state sync to `250ms` (4 Hz).
 
 ## 5. Testing Policy (Minimal & High-Value Only)
-- **Write tests ONLY for critical `core-sim` algorithms:** 8-dir A* pathfinding, gravity collapse, water erosion/waves, and production/logistics math.
-- **FORBIDDEN:** Do NOT write tests for `client-web` (Three.js, React UI, Zustand), trivial getters/setters, or repetitive edge cases.
-- **Conciseness:** Max 3–5 focused assertions per module.
+- Tests ONLY for critical `core-sim` algorithms: A* pathfinding, road-graph routing, gravity collapse, water erosion/waves, production/logistics math, placement rules (terrain, deposits, rotation, boardwalk) and the economy rules of buildings without a timed recipe (tavern hiring, trading offers). Max 3–5 focused assertions per test case (`it`); scenario preconditions fail fast through `tests/testSetup.ts` (`ensure`, `lay`) instead of asserting.
+- FORBIDDEN: tests for `client-web` (Three.js, React UI, Zustand), trivial getters/setters, repetitive edge cases.
 
 ## 6. DRY & Code Reuse Policy
-- **No Code Duplication:** Never duplicate existing functions, math helpers, noise generators, or grid formulas. Write new logic ONLY when no suitable implementation exists in the codebase.
-- **Extract to `utils/`:** Before implementing a helper, search existing files. If a reusable function already exists inside a specific module (e.g., noise, clamping, coordinate conversion, mesh helpers), extract it into a shared `utils/` folder (`packages/core-sim/src/utils/` for pure logic, `packages/client-web/src/utils/` for rendering/DOM helpers) and import it everywhere.
-- **Respect Package Boundaries:** Keep `core-sim/src/utils/` 100% pure TypeScript (C#-portable) with zero imports from `client-web` or browser APIs.
-
+- Never duplicate existing functions, math helpers, noise generators or grid formulas; write new logic only when nothing suitable exists.
+- Before adding a helper, search existing files; extract reusable helpers to `packages/core-sim/src/utils/` (pure logic) or `packages/client-web/src/utils/` (rendering/DOM) and import them everywhere.
+- `core-sim/src/utils/` stays 100% pure, C#-portable TypeScript with zero `client-web` or browser imports.

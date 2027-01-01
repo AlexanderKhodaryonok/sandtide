@@ -8,7 +8,8 @@ import {
   WOOD, WOOD_DARK, WOOD_PALE, makeBarrel, makeCrate, part
 } from "./BuildingParts";
 import {
-  CanePile, CoalPile, FishRack, GranitePile, IronOrePile, IronPile, LogPile
+  CanePile, CoalPile, DoubloonPile, FishRack, FlourSackPile, GoldNuggetPile, GrainPile,
+  GranitePile, HardtackPile, IronOrePile, IronPile, LogPile, PigPile, SaltPorkPile
 } from "./ResourceProps";
 
 const CAPACITY = getBuildingDef(BuildingType.Warehouse).outputBufferMax;
@@ -116,6 +117,13 @@ function makeResourcePile(type: ResourceType, accent: THREE.Material): StockPile
     case ResourceType.Fish: return pileOf(new FishRack(6), 6, 0.4);
     case ResourceType.Bread: return makeCratePile(CANVAS, accent);
     case ResourceType.CrabMeat: return makeCratePile(CANVAS_DARK, accent);
+    case ResourceType.Gold: return pileOf(new GoldNuggetPile(6), 6, 0.74, 0.03);
+    case ResourceType.Doubloons: return pileOf(new DoubloonPile(6), 6, 0.92, 0.03);
+    case ResourceType.Grain: return pileOf(new GrainPile(6), 6, 0.72, 0.04);
+    case ResourceType.Pig: return pileOf(new PigPile(6), 6, 0.86, 0.02);
+    case ResourceType.Flour: return pileOf(new FlourSackPile(6), 6, 0.72);
+    case ResourceType.Hardtack: return pileOf(new HardtackPile(6), 6, 0.78);
+    case ResourceType.SaltPork: return pileOf(new SaltPorkPile(6), 6, 0.74);
     default: return makeCratePile(WOOD_PALE, accent);
   }
 }

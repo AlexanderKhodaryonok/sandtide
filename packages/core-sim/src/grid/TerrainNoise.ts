@@ -1,13 +1,4 @@
-/** Deterministic value noise used by the island generator (C#-portable integer hash). */
-export function terrainHash(ix: number, iz: number, seed: number): number {
-  let h =
-    Math.imul(ix | 0, 374761393) ^
-    Math.imul(iz | 0, 668265263) ^
-    Math.imul(seed | 0, 2246822519);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967295;
-}
+import { integerHash2 } from "../utils/IntegerHash";
 
 /** Smooth value noise on the integer lattice, result in [0, 1]. */
 export function valueNoise(x: number, z: number, seed: number): number {
@@ -17,10 +8,10 @@ export function valueNoise(x: number, z: number, seed: number): number {
   const fz = z - iz;
   const ux = fx * fx * (3 - 2 * fx);
   const uz = fz * fz * (3 - 2 * fz);
-  const a = terrainHash(ix, iz, seed);
-  const b = terrainHash(ix + 1, iz, seed);
-  const c = terrainHash(ix, iz + 1, seed);
-  const d = terrainHash(ix + 1, iz + 1, seed);
+  const a = integerHash2(ix, iz, seed);
+  const b = integerHash2(ix + 1, iz, seed);
+  const c = integerHash2(ix, iz + 1, seed);
+  const d = integerHash2(ix + 1, iz + 1, seed);
   return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
 }
 

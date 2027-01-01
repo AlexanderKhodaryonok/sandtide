@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { FUSE_RED, SMOKE } from "../buildings/BuildingParts";
 import { UnitPartBuilder } from "./UnitGeometry";
+import { clamp01 } from "../../utils/math";
 
 const C = {
   coat: 0x274c77,
@@ -333,10 +334,6 @@ export function createPirateCannoneerRig(): PirateCannoneerRig {
   root.add(leg);
 
   return { root, torso, head, armLeft, armRight, ember, smokePuffs };
-}
-
-function clamp01(value: number): number {
-  return value < 0 ? 0 : value > 1 ? 1 : value;
 }
 
 /**

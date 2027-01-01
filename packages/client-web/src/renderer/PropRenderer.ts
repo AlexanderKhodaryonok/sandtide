@@ -1,12 +1,17 @@
 import {
-  Building, CaneFarm, ForesterHut, PropType, Quarry, VoxelGrid, WoodcutterHut,
+  Building, CaneFarm, ForesterHut, PropType, Quarry, VoxelGrid, WheatFarm, WoodcutterHut,
   getPropMaxHp
 } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { CaneFarmRenderer } from "./CaneFarmRenderer";
+import {
+  createWheatCropGeometry, WHEAT_CLUMPS_PER_CELL, WHEAT_CROP_HEIGHT_SPAN,
+  WHEAT_CROP_MIN_HEIGHT
+} from "./cropGeometry";
 import { ForesterHutRenderer } from "./ForesterHutRenderer";
 import { QuarryRenderer } from "./QuarryRenderer";
+import { WheatFarmRenderer } from "./WheatFarmRenderer";
 import { RemovedTreeEvent, WoodcutterHutRenderer } from "./WoodcutterHutRenderer";
 import {
   CHUNK_SIZE,
@@ -201,6 +206,7 @@ interface PropChunk {
   boulders: PreparedProp[];
   stones: PreparedProp[];
   crops: PreparedProp[];
+  wheatCrops: PreparedProp[];
   pick: THREE.InstancedMesh | null;
 }
 
@@ -221,6 +227,7 @@ export class PropRenderer {
   private readonly boulderGeometry = createBoulderGeometry();
   private readonly stoneDepositGeometry = createStoneDepositGeometry();
   private readonly caneCropGeometry = createCaneCropGeometry();
+  private readonly wheatCropGeometry = createWheatCropGeometry();
   private readonly trunkMaterial = new THREE.MeshStandardMaterial({
     color: 0x8a5a2b, roughness: 0.9, metalness: 0.0
   });
@@ -242,6 +249,9 @@ export class PropRenderer {
   private readonly caneCropMaterial = new THREE.MeshStandardMaterial({
     color: 0x65a30d, roughness: 0.84, metalness: 0.0, flatShading: true
   });
+  private readonly wheatCropMaterial = new THREE.MeshStandardMaterial({
+    color: 0xe3b84c, roughness: 0.86, metalness: 0.0, flatShading: true
+  });
   private readonly pickGeometry = new THREE.BoxGeometry(1, 1, 1);
   private readonly pickMaterial = new THREE.MeshBasicMaterial();
   private readonly dummy = new THREE.Object3D();
@@ -253,7 +263,9 @@ export class PropRenderer {
   private readonly boulderBatch: PropBatch;
   private readonly stoneDepositBatch: PropBatch;
   private readonly caneCropBatch: PropBatch;
+  private readonly wheatCropBatch: PropBatch;
   private readonly farmRenderer: CaneFarmRenderer;
+  private readonly wheatFarmRenderer: WheatFarmRenderer;
   private readonly foresterRenderer: ForesterHutRenderer;
   private readonly woodcutterRenderer: WoodcutterHutRenderer;
   private readonly quarryRenderer: QuarryRenderer;
@@ -269,8 +281,10 @@ export class PropRenderer {
     this.boulderBatch = this.createBatch(this.boulderGeometry, this.boulderMaterial);
     this.stoneDepositBatch = this.createBatch(this.stoneDepositGeometry, this.stoneDepositMaterial);
     this.caneCropBatch = this.createBatch(this.caneCropGeometry, this.caneCropMaterial);
+    this.wheatCropBatch = this.createBatch(this.wheatCropGeometry, this.wheatCropMaterial);
     this.scene.add(this.group);
     this.farmRenderer = new CaneFarmRenderer(scene);
+    this.wheatFarmRenderer = new WheatFarmRenderer(scene);
     this.foresterRenderer = new ForesterHutRenderer(scene);
     this.woodcutterRenderer = new WoodcutterHutRenderer(scene);
     this.quarryRenderer = new QuarryRenderer(scene);
@@ -309,17 +323,22 @@ export class PropRenderer {
     setDoorOpen: (buildingId: number, open: boolean) => void
   ): PlantedTreeEvent[] {
     const farms: CaneFarm[] = [];
+    const wheatFarms: WheatFarm[] = [];
     const foresters: ForesterHut[] = [];
     const woodcutters: WoodcutterHut[] = [];
     const quarries: Quarry[] = [];
     for (let i = 0; i < buildings.length; i++) {
       const building = buildings[i];
       if (building instanceof CaneFarm) farms.push(building);
+      else if (building instanceof WheatFarm) wheatFarms.push(building);
       else if (building instanceof ForesterHut) foresters.push(building);
       else if (building instanceof WoodcutterHut) woodcutters.push(building);
       else if (building instanceof Quarry) quarries.push(building);
     }
     this.farmRenderer.sync(farms, timeTicks, tickProgress, heightAt);
+    this.wheatFarmRenderer.sync(
+      wheatFarms, grid, timeTicks, tickProgress, heightAt, setDoorOpen
+    );
     const revealed = this.foresterRenderer.sync(foresters, timeTicks, heightAt, setDoorOpen);
     const chopped = this.woodcutterRenderer.sync(woodcutters, timeTicks, heightAt, setDoorOpen);
     this.quarryRenderer.sync(quarries, grid, timeTicks, heightAt);
@@ -389,6 +408,7 @@ export class PropRenderer {
     const boulders: PreparedProp[] = [];
     const stones: PreparedProp[] = [];
     const crops: PreparedProp[] = [];
+    const wheatCrops: PreparedProp[] = [];
     const probe: SurfaceProbe = { height: 0, normalY: 1, rock: false };
 
     const prepare = (
@@ -451,6 +471,23 @@ export class PropRenderer {
             const heightScale = CROP_MIN_HEIGHT + CROP_HEIGHT_SPAN * growth;
             const prop = prepare(x, y, z, false, 1, heightScale);
             if (prop !== null) crops.push(prop);
+          } else if (type === PropType.WheatCrop) {
+            const growth = Math.max(0, Math.min(100, grid.propGrowth[idx])) / 100;
+            const heightScale = WHEAT_CROP_MIN_HEIGHT + WHEAT_CROP_HEIGHT_SPAN * growth;
+            const base = prepare(x, y, z, false, 1, heightScale);
+            if (base === null) continue;
+            for (let c = 0; c < WHEAT_CLUMPS_PER_CELL.length; c++) {
+              const clump = WHEAT_CLUMPS_PER_CELL[c];
+              wheatCrops.push({
+                cell: base.cell,
+                x: base.x + clump.dx,
+                y: base.y,
+                z: base.z + clump.dz,
+                yaw: base.yaw + clump.yaw,
+                scale: base.scale * clump.scale,
+                heightScale: heightScale * clump.height
+              });
+            }
           } else if (type === PropType.GraniteDeposit) {
             const hp = grid.propHp[idx];
             if (hp <= 0 || GRANITE_MAX_HP <= 0) continue;
@@ -488,7 +525,9 @@ export class PropRenderer {
       pick.computeBoundingSphere();
       this.group.add(pick);
     }
-    this.chunks[cz * this.chunkCols + cx] = { palms, forests, boulders, stones, crops, pick };
+    this.chunks[cz * this.chunkCols + cx] = {
+      palms, forests, boulders, stones, crops, wheatCrops, pick
+    };
   }
 
   private createBatch(geometry: THREE.BufferGeometry, material: THREE.Material): PropBatch {
@@ -523,6 +562,7 @@ export class PropRenderer {
     let boulderTotal = 0;
     let stoneTotal = 0;
     let cropTotal = 0;
+    let wheatCropTotal = 0;
     for (let i = 0; i < this.chunks.length; i++) {
       const chunk = this.chunks[i];
       if (chunk === undefined || chunk === null) continue;
@@ -531,6 +571,7 @@ export class PropRenderer {
       boulderTotal += chunk.boulders.length;
       stoneTotal += chunk.stones.length;
       cropTotal += chunk.crops.length;
+      wheatCropTotal += chunk.wheatCrops.length;
     }
     this.ensureCapacity(this.palmTrunkBatch, palmTotal);
     this.ensureCapacity(this.palmCrownBatch, palmTotal);
@@ -539,12 +580,14 @@ export class PropRenderer {
     this.ensureCapacity(this.boulderBatch, boulderTotal);
     this.ensureCapacity(this.stoneDepositBatch, stoneTotal);
     this.ensureCapacity(this.caneCropBatch, cropTotal);
+    this.ensureCapacity(this.wheatCropBatch, wheatCropTotal);
 
     let palm = 0;
     let forest = 0;
     let boulder = 0;
     let stone = 0;
     let crop = 0;
+    let wheatCrop = 0;
     for (let i = 0; i < this.chunks.length; i++) {
       const chunk = this.chunks[i];
       if (chunk === undefined || chunk === null) continue;
@@ -576,6 +619,12 @@ export class PropRenderer {
         this.writeInstanceMatrix(chunk.crops[j], crop, this.caneCropBatch.mesh, null);
         crop++;
       }
+      for (let j = 0; j < chunk.wheatCrops.length; j++) {
+        this.writeInstanceMatrix(
+          chunk.wheatCrops[j], wheatCrop, this.wheatCropBatch.mesh, null
+        );
+        wheatCrop++;
+      }
     }
     this.finishBatch(this.palmTrunkBatch, palm);
     this.finishBatch(this.palmCrownBatch, palm);
@@ -584,6 +633,7 @@ export class PropRenderer {
     this.finishBatch(this.boulderBatch, boulder);
     this.finishBatch(this.stoneDepositBatch, stone, true);
     this.finishBatch(this.caneCropBatch, crop);
+    this.finishBatch(this.wheatCropBatch, wheatCrop);
   }
 
   private finishBatch(batch: PropBatch, count: number, hasColor = false): void {

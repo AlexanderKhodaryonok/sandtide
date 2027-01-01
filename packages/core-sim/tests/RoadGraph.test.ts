@@ -3,6 +3,7 @@ import {
   BlockType, BuildingManager, BuildingType, LogisticsManager, ResourceType, RoadGraph, RoadPlanner,
   Sawmill, VoxelGrid, Warehouse, applyRoadPlan, pointSegmentDistanceSq, type RoadPoint
 } from "../src";
+import { ensure } from "./testSetup";
 
 function flatGrid(): VoxelGrid {
   const grid = new VoxelGrid();
@@ -28,9 +29,7 @@ describe("RoadGraph", () => {
     const buildings = new BuildingManager(grid);
     const warehouse = buildings.place(BuildingType.Warehouse, 2, 1, 3) as Warehouse;
     const sawmill = buildings.place(BuildingType.Sawmill, 14, 1, 3) as Sawmill;
-    expect(warehouse).not.toBeNull();
-    expect(sawmill).not.toBeNull();
-    expect(sawmill.receiveGoods(ResourceType.Logs, 1)).toBe(true);
+    ensure(sawmill.receiveGoods(ResourceType.Logs, 1), "sawmill logs");
 
     const roads = new RoadGraph();
     roads.attachBuilding(warehouse.id, warehouse.getDoorPoint(), warehouse.getLanternPoint());
@@ -38,7 +37,7 @@ describe("RoadGraph", () => {
     const plan = new RoadPlanner().plan(
       grid, roads, warehouse.getLanternPoint(), sawmill.getLanternPoint()
     );
-    expect(plan.isValid).toBe(true);
+    ensure(plan.isValid, "road plan around the cliff wall");
     expect(Math.max(...plan.waypoints.map((p) => p.z))).toBeGreaterThan(85);
     applyRoadPlan(roads, plan);
 

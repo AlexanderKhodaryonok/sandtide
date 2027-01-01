@@ -1,6 +1,7 @@
 import { PropType, VoxelGrid } from "@sandtide/core-sim";
 import terrainConfig from "../../../shared-data/terrain.json";
 import { SimplexNoise2D, ridgedMultifractal, valueNoise2D } from "./MountainNoise";
+import { clamp01, smoothstep } from "../utils/math";
 
 export const MOUNTAIN_SAMPLES_PER_CELL = 4;
 export const MOUNTAIN_STEP = 1 / MOUNTAIN_SAMPLES_PER_CELL;
@@ -75,16 +76,6 @@ interface VisualPeak {
   readonly amplitude: number;
   readonly radius: number;
   readonly fluteK: number;
-}
-
-function clamp01(value: number): number {
-  return value < 0 ? 0 : value > 1 ? 1 : value;
-}
-
-function smoothstep(edge0: number, edge1: number, value: number): number {
-  if (edge1 <= edge0) return value >= edge1 ? 1 : 0;
-  const t = clamp01((value - edge0) / (edge1 - edge0));
-  return t * t * (3 - 2 * t);
 }
 
 function chamferDistance(

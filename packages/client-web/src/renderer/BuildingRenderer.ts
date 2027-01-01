@@ -1,22 +1,31 @@
 import {
-  Building, BuildingRotation, BuildingType, computeBuildingAccess, getBuildingDef
+  Building, BuildingAccessLayout, BuildingRotation, BuildingType, computeBuildingAccess,
+  getBuildingDef
 } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { buildingYaw } from "../utils/buildingRotation";
 import { PopIn } from "./buildings/BuildingParts";
 import { BuildingModel, isBuildingWorking, isDoorAnimatedModel } from "./buildings/BuildingModel";
+import { createBakeryModel } from "./buildings/BakeryModel";
 import { createCaneFarmModel } from "./buildings/CaneFarmModel";
 import { createCoalMineModel } from "./buildings/CoalMineModel";
 import { createDistilleryModel } from "./buildings/DistilleryModel";
 import { createFishermanHutModel } from "./buildings/FishermanHutModel";
 import { createForesterHutModel } from "./buildings/ForesterHutModel";
 import { createIronMineModel } from "./buildings/IronMineModel";
+import { createMintModel } from "./buildings/MintModel";
+import { createPigFarmModel } from "./buildings/PigFarmModel";
 import { createPowderMillModel } from "./buildings/PowderMillModel";
 import { createQuarryModel } from "./buildings/QuarryModel";
 import { createSawmillModel } from "./buildings/SawmillModel";
 import { createSmelteryModel } from "./buildings/SmelteryModel";
+import { createSmokehouseModel } from "./buildings/SmokehouseModel";
+import { createTavernModel } from "./buildings/TavernModel";
+import { TradingPierModel, createTradingPierModel } from "./buildings/TradingPierModel";
 import { createWarehouseModel } from "./buildings/WarehouseModel";
+import { createWheatFarmModel } from "./buildings/WheatFarmModel";
+import { createWindmillModel } from "./buildings/WindmillModel";
 import { createWoodcutterHutModel } from "./buildings/WoodcutterHutModel";
 
 /** Procedural model factories for the buildings this renderer draws. */
@@ -27,12 +36,20 @@ const MODEL_FACTORIES: Partial<Record<BuildingType, () => BuildingModel>> = {
   [BuildingType.Sawmill]: createSawmillModel,
   [BuildingType.FishermanHut]: createFishermanHutModel,
   [BuildingType.CaneFarm]: createCaneFarmModel,
+  [BuildingType.WheatFarm]: createWheatFarmModel,
+  [BuildingType.Windmill]: createWindmillModel,
+  [BuildingType.Bakery]: createBakeryModel,
+  [BuildingType.PigFarm]: createPigFarmModel,
+  [BuildingType.Smokehouse]: createSmokehouseModel,
   [BuildingType.Distillery]: createDistilleryModel,
   [BuildingType.Quarry]: createQuarryModel,
   [BuildingType.CoalMine]: createCoalMineModel,
   [BuildingType.IronMine]: createIronMineModel,
   [BuildingType.Smeltery]: createSmelteryModel,
-  [BuildingType.PowderMill]: createPowderMillModel
+  [BuildingType.PowderMill]: createPowderMillModel,
+  [BuildingType.Mint]: createMintModel,
+  [BuildingType.Tavern]: createTavernModel,
+  [BuildingType.TradingPier]: createTradingPierModel
 };
 
 /** Bounding-box heights of the buildings drawn by their own renderers, for their ghost only. */
@@ -69,8 +86,8 @@ export class BuildingRenderer {
   private readonly models = new Map<number, ModelView>();
   private readonly ghostRoot = new THREE.Group();
   private readonly ghostMaterial: THREE.MeshBasicMaterial;
-  private readonly ghostTemplates = new Map<BuildingType, THREE.Group>();
-  private ghostType: BuildingType | null = null;
+  private readonly ghostTemplates = new Map<string, THREE.Group>();
+  private ghostKey: string | null = null;
   private readonly ghostAccess = new THREE.Group();
   private readonly ghostAccessMaterial: THREE.MeshBasicMaterial;
   private readonly accessShaft: THREE.Mesh;
@@ -147,20 +164,24 @@ export class BuildingRenderer {
     }
   }
 
+
   /**
    * Shows where the building would go: green when it can be built there, red when it cannot.
    * The entrance arrow turns with the footprint and turns red when its access is blocked.
    */
   public showGhost(
     type: BuildingType, x: number, y: number, z: number, rotation: BuildingRotation,
-    ok: boolean, accessClear: boolean
+    ok: boolean, accessClear: boolean, accessLayout?: BuildingAccessLayout,
+    boardwalkCells = 0
   ): void {
     const def = getBuildingDef(type);
-    const template = this.ghostTemplate(type);
-    if (this.ghostType !== type) {
+    const variant = type === BuildingType.TradingPier ? boardwalkCells : 0;
+    const key = `${type}:${variant}`;
+    const template = this.ghostTemplate(type, variant);
+    if (this.ghostKey !== key) {
       this.ghostRoot.clear();
       this.ghostRoot.add(template);
-      this.ghostType = type;
+      this.ghostKey = key;
     }
     const offset = (def.size - 1) * 0.5;
     this.ghostRoot.position.set(x + offset, y - 0.5, z + offset);
@@ -168,7 +189,7 @@ export class BuildingRenderer {
     this.ghostMaterial.color.setHex(ok ? GHOST_OK : GHOST_BLOCKED);
     this.ghostRoot.visible = true;
 
-    const layout = computeBuildingAccess(def, x, z, rotation);
+    const layout = accessLayout ?? computeBuildingAccess(def, x, z, rotation);
     const doorX = layout.door.x / DECI_PER_CELL;
     const doorZ = layout.door.z / DECI_PER_CELL;
     const dx = layout.lantern.x / DECI_PER_CELL - doorX;
@@ -194,14 +215,18 @@ export class BuildingRenderer {
     root.rotation.y = buildingYaw(building.rotation);
   }
 
-  /** A silhouette of the type in the unlit ghost material; built once per type and cached. */
-  private ghostTemplate(type: BuildingType): THREE.Group {
-    let template = this.ghostTemplates.get(type);
+  /** A silhouette of the type in the unlit ghost material; built once per type/variant and cached. */
+  private ghostTemplate(type: BuildingType, boardwalkCells: number): THREE.Group {
+    const key = `${type}:${boardwalkCells}`;
+    let template = this.ghostTemplates.get(key);
     if (template !== undefined) return template;
     template = new THREE.Group();
     const factory = MODEL_FACTORIES[type];
     if (factory !== undefined) {
       const model = factory();
+      if (boardwalkCells > 0 && model instanceof TradingPierModel) {
+        model.setBoardwalkCells(boardwalkCells);
+      }
       template.add(model.root);
     } else {
       const size = getBuildingDef(type).size;
@@ -221,7 +246,7 @@ export class BuildingRenderer {
         object.renderOrder = GHOST_RENDER_ORDER;
       }
     });
-    this.ghostTemplates.set(type, template);
+    this.ghostTemplates.set(key, template);
     return template;
   }
 }

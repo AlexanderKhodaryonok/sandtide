@@ -1,15 +1,12 @@
 import * as THREE from "three";
-import { hash2D } from "./MountainNoise";
+import { integerHash2 } from "@sandtide/core-sim";
+import { clamp01 } from "../utils/math";
 
 export const MOUNTAIN_DETAIL_SIZE = 512;
 /** World-space size of one tile of the triplanar rock detail texture. */
 export const MOUNTAIN_DETAIL_WORLD_SIZE = 5.5;
 
 const DETAIL_SEED = 0x3d17a5;
-
-function clamp01(value: number): number {
-  return value < 0 ? 0 : value > 1 ? 1 : value;
-}
 
 function wrapInt(value: number, period: number): number {
   const wrapped = value % period;
@@ -33,10 +30,10 @@ function periodicValue(
   const x1 = wrapInt(ix + 1, period);
   const y0 = wrapInt(iy, period);
   const y1 = wrapInt(iy + 1, period);
-  const a = hash2D(x0, y0, seed);
-  const b = hash2D(x1, y0, seed);
-  const c = hash2D(x0, y1, seed);
-  const d = hash2D(x1, y1, seed);
+  const a = integerHash2(x0, y0, seed);
+  const b = integerHash2(x1, y0, seed);
+  const c = integerHash2(x0, y1, seed);
+  const d = integerHash2(x1, y1, seed);
   return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
 }
 
@@ -59,8 +56,8 @@ function periodicCracks(
       const cy = iy + oy;
       const wx = wrapInt(cx, period);
       const wy = wrapInt(cy, period);
-      const px = cx + 0.08 + 0.84 * hash2D(wx, wy, seed);
-      const py = cy + 0.08 + 0.84 * hash2D(wx, wy, seed + 17);
+      const px = cx + 0.08 + 0.84 * integerHash2(wx, wy, seed);
+      const py = cy + 0.08 + 0.84 * integerHash2(wx, wy, seed + 17);
       const dx = x - px;
       const dy = y - py;
       const dist = dx * dx + dy * dy;

@@ -1,3 +1,4 @@
+import gridConfig from "../../../shared-data/grid.json";
 import siegeJson from "../../../shared-data/siege.json";
 import { EnemySquadType, enemySquadTypeOf } from "./EnemySquadTypes";
 
@@ -100,15 +101,23 @@ for (const rawWave of siegeJson.waves) {
 }
 if (waves.length === 0) throw new Error("No waves in shared-data/siege.json");
 
+/** Combat tick from grid.json: every siege timing below is converted into whole combat ticks. */
+const COMBAT_TICK_MS: number = gridConfig.combatTickMs;
 const telegraphMs = positiveInt(siegeJson.falconet.telegraphMs, "falconet telegraphMs");
-if (telegraphMs % 50 !== 0) throw new Error("falconet telegraphMs must be a multiple of the 50 ms combat tick");
+if (telegraphMs % COMBAT_TICK_MS !== 0) {
+  throw new Error(`falconet telegraphMs must be a multiple of the ${COMBAT_TICK_MS} ms combat tick`);
+}
 const cooldownMs = positiveInt(siegeJson.falconet.cooldownMs, "falconet cooldownMs");
-if (cooldownMs % 50 !== 0) throw new Error("falconet cooldownMs must be a multiple of the 50 ms combat tick");
+if (cooldownMs % COMBAT_TICK_MS !== 0) {
+  throw new Error(`falconet cooldownMs must be a multiple of the ${COMBAT_TICK_MS} ms combat tick`);
+}
 const doubloonDelayMs = positiveInt(siegeJson.doubloon.triggerDelayMs, "doubloon.triggerDelayMs");
-if (doubloonDelayMs % 50 !== 0) throw new Error("doubloon triggerDelayMs must be a multiple of the 50 ms combat tick");
+if (doubloonDelayMs % COMBAT_TICK_MS !== 0) {
+  throw new Error(`doubloon triggerDelayMs must be a multiple of the ${COMBAT_TICK_MS} ms combat tick`);
+}
 const doubloonCooldownMs = positiveInt(siegeJson.doubloon.cooldownMs, "doubloon.cooldownMs");
-if (doubloonCooldownMs % 50 !== 0) {
-  throw new Error("doubloon cooldownMs must be a multiple of the 50 ms combat tick");
+if (doubloonCooldownMs % COMBAT_TICK_MS !== 0) {
+  throw new Error(`doubloon cooldownMs must be a multiple of the ${COMBAT_TICK_MS} ms combat tick`);
 }
 
 /** Shared-data/siege.json, validated once at module load. */
@@ -130,8 +139,8 @@ export const SIEGE_CONFIG: SiegeConfig = {
     damage: positiveInt(siegeJson.falconet.damage, "falconet.damage"),
     rangeCells: positiveNumber(siegeJson.falconet.rangeCells, "falconet.rangeCells"),
     cooldownMs,
-    cooldownTicks: cooldownMs / 50,
-    telegraphTicks: telegraphMs / 50,
+    cooldownTicks: cooldownMs / COMBAT_TICK_MS,
+    telegraphTicks: telegraphMs / COMBAT_TICK_MS,
     impactRadiusCells: positiveNumber(siegeJson.falconet.impactRadiusCells, "falconet.impactRadiusCells")
   },
   bomber: {
@@ -140,8 +149,8 @@ export const SIEGE_CONFIG: SiegeConfig = {
   },
   doubloon: {
     costPlanks: nonNegativeInt(siegeJson.doubloon.costPlanks, "doubloon.costPlanks"),
-    delayTicks: doubloonDelayMs / 50,
-    cooldownTicks: doubloonCooldownMs / 50
+    delayTicks: doubloonDelayMs / COMBAT_TICK_MS,
+    cooldownTicks: doubloonCooldownMs / COMBAT_TICK_MS
   },
   waveClearReward: {
     planks: nonNegativeInt(siegeJson.waveClearReward.Planks, "waveClearReward.Planks"),

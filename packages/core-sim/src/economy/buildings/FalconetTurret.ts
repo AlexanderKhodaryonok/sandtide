@@ -3,9 +3,9 @@ import { Building } from "./Building";
 import { BuildingRotation, BuildingType } from "./BuildingDef";
 
 /**
- * A fixed gun on a 1×1 cell. It holds a buffer of cannonballs brought in by
- * carriers; shots take from that buffer, so every round spent has to be carried
- * back in. Firing itself is not modelled yet.
+ * A fixed gun whose footprint comes from economy.json. It holds a buffer of
+ * cannonballs brought in by carriers; shots take from that buffer, so every round
+ * spent has to be carried back in. Firing itself is resolved by ArtillerySystem.
  */
 export class FalconetTurret extends Building {
   private readonly ammo: Uint8Array = new Uint8Array(RESOURCE_COUNT);

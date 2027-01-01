@@ -1,7 +1,7 @@
 import { Building, BuildingType, getBuildingDef } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { clamp01 } from "../../utils/workerMotion";
+import { clamp01 } from "../../utils/math";
 import { QUARRYMAN_LAYOUT, createQuarrymanGeometrySet } from "../units/QuarrymanModel";
 import { BuildingModel } from "./BuildingModel";
 import {

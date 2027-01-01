@@ -1,6 +1,7 @@
 import economyConfig from "../../../shared-data/economy.json";
 import { RecruitmentJson, RecruitmentSquadsJson, SquadRecruitJson } from "./EconomyConfig";
-import { RESOURCE_COUNT, copyAmounts } from "./resources/Resources";
+import { RESOURCE_COUNT } from "./resources/Resources";
+import { TAVERN_SQUAD_STOCK_COST } from "./TavernConfig";
 
 export enum SquadType {
   Shieldbearers = 0,
@@ -35,7 +36,9 @@ function readDef(name: SquadName, row: SquadRecruitJson): SquadRecruitDef {
     throw new Error(`Bad label of squad "${name}" in shared-data/economy.json`);
   }
   const def = new SquadRecruitDef(type, name, row.label, row.note ?? "");
-  copyAmounts(def.cost, row.recruitCost);
+  // Squad warehouse stock cost is shared through the tavern config; the tavern
+  // input buffer (Rum + Fish) is paid separately by the building itself.
+  for (let r = 0; r < RESOURCE_COUNT; r++) def.cost[r] = TAVERN_SQUAD_STOCK_COST[r];
   return def;
 }
 
