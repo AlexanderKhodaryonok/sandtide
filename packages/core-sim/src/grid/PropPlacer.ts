@@ -50,6 +50,7 @@ function scatterProps(
   attempts: number,
   spacingCells: number,
   minCoastCells: number,
+  avoidMountainBuffer: boolean,
   accept: (ground: BlockType, standY: number) => boolean
 ): void {
   const grid = ctx.grid;
@@ -63,6 +64,7 @@ function scatterProps(
     const flat = grid.getFlatIndex(x, z);
     if (grid.seaMask[flat] !== 0) continue;
     if (ctx.reserved[flat] !== 0) continue;
+    if (avoidMountainBuffer && ctx.mountainBuffer[flat] !== 0) continue;
     if (ctx.coastDistance[flat] <= minCoastCells) continue;
     if (isExcluded(ctx, x, z)) continue;
     if (hasUsedWithin(ctx, x, z, spacingSq)) continue;
@@ -91,6 +93,7 @@ export function placeBeachProps(ctx: GenerationContext): void {
     count * cfg.palmAttemptsPerProp,
     cfg.palmSpacingCells,
     cfg.palmMinCoastCells,
+    false,
     (ground, standY) => ground === BlockType.DrySand && standY === 1
   );
 }
@@ -110,6 +113,7 @@ export function placeForestTrees(ctx: GenerationContext): void {
     count * cfg.forestAttemptsPerTree,
     cfg.forestSpacingCells,
     0,
+    true,
     (ground, standY) => ground === BlockType.GrassSoil && standY === groveStandY
   );
 }
@@ -128,6 +132,7 @@ export function placeOreVeins(ctx: GenerationContext): void {
     count * cfg.attemptsPerVein,
     cfg.spacingCells,
     0,
+    false,
     (ground, standY) => ground === BlockType.SlopeRock && standY - 1 >= cfg.minTopY
   );
 }
@@ -146,6 +151,7 @@ export function placeBoulders(ctx: GenerationContext): void {
     count * cfg.attemptsPerBoulder,
     cfg.spacingCells,
     cfg.minCoastCells,
+    false,
     (ground) =>
       ground === BlockType.DrySand ||
       ground === BlockType.GrassSoil ||

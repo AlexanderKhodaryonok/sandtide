@@ -40,6 +40,7 @@ import { EnemyRenderer } from "./EnemyRenderer";
 import { FalconetRenderer } from "./FalconetRenderer";
 import { GpuFrameTimer } from "./GpuFrameTimer";
 import { GridChangeTracker } from "./GridChangeTracker";
+import { MountainTerrainBuilder } from "./MountainTerrainBuilder";
 import type { PlantedTreeEvent } from "./propPlacement";
 import type { RemovedTreeEvent } from "./WoodcutterHutRenderer";
 import { PropRenderer } from "./PropRenderer";
@@ -263,6 +264,7 @@ export class VoxelScene {
   private readonly waterPlane: THREE.Mesh;
   private readonly waterNormal: THREE.CanvasTexture;
   private readonly sandBuilder: SandTerrainBuilder;
+  private readonly mountainBuilder = new MountainTerrainBuilder();
   private readonly changeTracker: GridChangeTracker;
   private readonly dirtyTerrain = new Set<string>();
   private readonly dirtyProps = new Set<string>();
@@ -470,7 +472,7 @@ export class VoxelScene {
     this.goalMarker.visible = false;
 
     this.scene.add(
-      this.waterPlane, this.terrainGroup, this.sandBuilder.group,
+      this.waterPlane, this.terrainGroup, this.sandBuilder.group, this.mountainBuilder.group,
       this.waterMesh, this.unitMesh, this.goalMarker
     );
     this.buildingRenderer = new BuildingRenderer(this.scene);
@@ -1927,6 +1929,7 @@ export class VoxelScene {
   private sampleRenderedSurface(
     wx: number, wz: number, out: SurfaceProbe
   ): boolean {
+    if (this.mountainBuilder.sampleSurface(wx, wz, out)) return true;
     return this.sandBuilder.sampleSurface(wx, wz, out);
   }
 
@@ -2042,6 +2045,7 @@ export class VoxelScene {
     if (!this.initialized) {
       this.initialized = true;
       this.sandBuilder.rebuildAll(grid);
+      this.mountainBuilder.rebuildAll(grid);
       this.gridBuilder.rebuildAll(grid, this.terrainGroup);
       this.refreshWaterOccluders();
       const sampleSurface = (wx: number, wz: number, out: SurfaceProbe): boolean =>
@@ -2324,6 +2328,8 @@ export class VoxelScene {
     this.propRenderer.dispose();
     this.gridBuilder.dispose();
     this.sandBuilder.dispose();
+    this.scene.remove(this.mountainBuilder.group);
+    this.mountainBuilder.dispose();
     this.resizeObserver.disconnect();
     if (this.pixelRatioQuery !== null) {
       this.pixelRatioQuery.removeEventListener("change", this.onPixelRatioChange);

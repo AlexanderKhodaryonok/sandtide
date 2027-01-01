@@ -2,6 +2,8 @@ import gridConfig from "../../../shared-data/grid.json";
 import terrainConfig from "../../../shared-data/terrain.json";
 import { SeededRandom } from "../math/SeededRandom";
 import { BlockType } from "./BlockType";
+import { MountainGenerator } from "./MountainGenerator";
+import type { MountainMassifLayout } from "./MountainLayout";
 import {
   placeBeachProps, placeBoulders, placeForestTrees, placeOreVeins
 } from "./PropPlacer";
@@ -15,7 +17,7 @@ import { VoxelGrid } from "./VoxelGrid";
  * tropical grove. All randomness comes from the supplied SeededRandom.
  */
 export class IslandGenerator {
-  public static generate(grid: VoxelGrid, rng: SeededRandom): void {
+  public static generate(grid: VoxelGrid, rng: SeededRandom): MountainMassifLayout {
     const centerX = grid.width * 0.5 - 0.5;
     const centerZ = grid.depth * 0.5 - 0.5;
     const radius = (gridConfig.island.radiusX + gridConfig.island.radiusZ) * 0.5;
@@ -23,12 +25,14 @@ export class IslandGenerator {
     const ctx = createGenerationContext(grid, rng, centerX, centerZ, radius);
     markSpawnClearings(ctx);
     fillBiomes(ctx, rng.nextInt(1, 0x7fffffff));
+    const mountains = MountainGenerator.generate(ctx, rng.nextInt(1, 0x7fffffff));
     placeOreVeins(ctx);
     placeGraniteDeposits(ctx);
     placeForestTrees(ctx);
     placeBeachProps(ctx);
     placeBoulders(ctx);
     grid.touchTerrain();
+    return mountains;
   }
 }
 

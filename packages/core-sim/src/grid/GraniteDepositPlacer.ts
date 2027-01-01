@@ -105,6 +105,7 @@ export function placeGraniteDeposits(ctx: GenerationContext): void {
       const flat0 = grid.getFlatIndex(x0, z0);
       if (grid.seaMask[flat0] !== 0 || ctx.coastDistance[flat0] <= cfg.minCoastCells) continue;
       if (ctx.reserved[flat0] !== 0 || isExcluded(ctx, x0, z0)) continue;
+      if (kind === DepositKind.Flat && ctx.mountainBuffer[flat0] !== 0) continue;
       const stand0 = findStandableY(grid, x0, z0);
       if (stand0 < 1 || grid.hasBlockingProp(x0, stand0, z0)) continue;
       const ground0 = groundBlockAt(grid, x0, stand0, z0);
@@ -139,6 +140,7 @@ export function placeGraniteDeposits(ctx: GenerationContext): void {
           if (grid.seaMask[flat] !== 0) continue;
           if (ctx.coastDistance[flat] <= cfg.minCoastCells) continue;
           if (ctx.reserved[flat] !== 0 || isExcluded(ctx, x, z) || ctx.used[flat] !== 0) continue;
+          if (kind === DepositKind.Flat && ctx.mountainBuffer[flat] !== 0) continue;
           const rx = dx * cosR + dz * sinR;
           const rz = -dx * sinR + dz * cosR;
           const edgeNoise = (valueNoise(

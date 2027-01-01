@@ -322,7 +322,11 @@ export class SandTerrainBuilder {
             solidTop = y + 1;
             surfaceType = bt;
           }
-          if (!isSlopeOrCliffBlock(bt) && top === 0) {
+          // Low slope rock belongs to the flat foothill and shares the grove height:
+          // feeding it into the heightfield keeps adjacent grass from sagging into
+          // the sea plane along the rock foot. Tall cliff columns stay excluded.
+          const heightfieldGround = !isSlopeOrCliffBlock(bt) || bt === BlockType.SlopeRock;
+          if (heightfieldGround && top === 0) {
             top = y + 1;
             type = bt;
           }
