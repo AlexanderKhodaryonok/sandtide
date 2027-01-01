@@ -1,6 +1,8 @@
 // Deterministic noise helpers for the renderer's mountain refinement. No simulation
 // code may import this file: the mountain look is purely cosmetic and replay-safe.
 
+import { integerHash2 } from "@sandtide/core-sim";
+
 const F2 = 0.5 * (Math.sqrt(3) - 1);
 const G2 = (3 - Math.sqrt(3)) / 6;
 
@@ -90,16 +92,6 @@ export class SimplexNoise2D {
   }
 }
 
-export function hash2D(x: number, z: number, seed: number): number {
-  let h =
-    Math.imul(x | 0, 374761393) ^
-    Math.imul(z | 0, 668265263) ^
-    Math.imul(seed | 0, 2246822519);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967295;
-}
-
 export function valueNoise2D(x: number, z: number, seed: number): number {
   const ix = Math.floor(x);
   const iz = Math.floor(z);
@@ -107,10 +99,10 @@ export function valueNoise2D(x: number, z: number, seed: number): number {
   const fz = z - iz;
   const ux = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
   const uz = fz * fz * fz * (fz * (fz * 6 - 15) + 10);
-  const a = hash2D(ix, iz, seed);
-  const b = hash2D(ix + 1, iz, seed);
-  const c = hash2D(ix, iz + 1, seed);
-  const d = hash2D(ix + 1, iz + 1, seed);
+  const a = integerHash2(ix, iz, seed);
+  const b = integerHash2(ix + 1, iz, seed);
+  const c = integerHash2(ix, iz + 1, seed);
+  const d = integerHash2(ix + 1, iz + 1, seed);
   return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
 }
 

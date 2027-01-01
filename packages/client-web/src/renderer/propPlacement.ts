@@ -1,4 +1,4 @@
-import { PropType } from "@sandtide/core-sim";
+import { integerHash2, PropType } from "@sandtide/core-sim";
 
 /** Deterministic cell jitter range used by rendered props; shared with forester planting targets. */
 export const PROP_OFFSET_RANGE = 0.22;
@@ -13,13 +13,7 @@ export interface PlantedTreeEvent {
 
 /** Deterministic 0..1 hash of a grid cell and salt. */
 export function cellHash(x: number, z: number, salt: number): number {
-  let h =
-    Math.imul(x | 0, 374761393) ^
-    Math.imul(z | 0, 668265263) ^
-    Math.imul(salt | 0, 2246822519);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967295;
+  return integerHash2(x, z, salt);
 }
 
 export function propJitterX(x: number, z: number): number {

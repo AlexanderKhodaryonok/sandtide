@@ -1,4 +1,3 @@
-import { BlockType, isSolidBlock } from "../../grid/BlockType";
 import { Pathfinder } from "../../grid/Pathfinder";
 import { PropGrowthSystem } from "../../grid/PropGrowthSystem";
 import { PropType } from "../../grid/PropType";
@@ -7,36 +6,14 @@ import { NO_BUILDING, VoxelGrid } from "../../grid/VoxelGrid";
 import { SeededRandom } from "../../math/SeededRandom";
 import { RESOURCE_COUNT, ResourceType, createStartStock } from "../resources/Resources";
 import { Building } from "./Building";
-import { findBoardwalkPlan } from "./Boardwalk";
-import {
-  CellOccupancy, SpawnCell, findCarrierSpawnCell, isAccessClear
-} from "./BuildingAccess";
-import {
-  BuildRejectReason, BuildingRotation, BuildingType, getBuildingDef
-} from "./BuildingDef";
+import { CellOccupancy, SpawnCell, findCarrierSpawnCell } from "./BuildingAccess";
+import { BuildRejectReason, BuildingRotation, BuildingType, getBuildingDef } from "./BuildingDef";
+import { createBuilding } from "./BuildingFactory";
+import { canPlaceBuilding } from "./BuildingPlacement";
 import { BuildingWorld } from "./BuildingWorld";
-import { terrainOfBlock } from "./Terrain";
-import { CaneFarm } from "./CaneFarm";
-import { findFarmFieldSites } from "./FarmField";
-import { WheatFarm } from "./WheatFarm";
-import { CoalMine } from "./CoalMine";
-import { Distillery } from "./Distillery";
-import { FalconetTurret } from "./FalconetTurret";
-import { FishermanHut } from "./FishermanHut";
-import { ForesterHut } from "./ForesterHut";
-import { IronMine } from "./IronMine";
-import { Mint } from "./Mint";
-import { checkPlacementRules } from "./PlacementRules";
-import { PowderMill } from "./PowderMill";
-import { Quarry } from "./Quarry";
-import { Sawmill } from "./Sawmill";
-import { Smeltery } from "./Smeltery";
 import { Tavern } from "./Tavern";
 import { TownHall } from "./TownHall";
-import { TradingPier } from "./TradingPier";
 import { Warehouse } from "./Warehouse";
-import { Workshop } from "./Workshop";
-import { WoodcutterHut } from "./WoodcutterHut";
 
 /** The buildings standing on the island, by id, and the rules for placing them. */
 export class BuildingManager {
@@ -126,80 +103,10 @@ export class BuildingManager {
     isCellOccupied?: CellOccupancy,
     rotation: BuildingRotation = BuildingRotation.None
   ): BuildRejectReason {
-    const def = getBuildingDef(type);
-    const grid = this.grid;
-    if (!def.buildable) return BuildRejectReason.NotBuildable;
-    if (def.unique && this.hasType(type)) return BuildRejectReason.AlreadyBuilt;
-    if (x < 0 || z < 0 || y < 1 || x + def.size > grid.width || z + def.size > grid.depth || y + 1 >= grid.height) {
-      return BuildRejectReason.OutOfBounds;
-    }
-
-    if (def.waterFootprint) {
-      // Stilt buildings stand over open sea; their boardwalk reaches the shore.
-      for (let dz = 0; dz < def.size; dz++) {
-        for (let dx = 0; dx < def.size; dx++) {
-          const cx = x + dx;
-          const cz = z + dz;
-          if (grid.seaMask[grid.getFlatIndex(cx, cz)] !== 1) {
-            return BuildRejectReason.NotInWater;
-          }
-          const below = grid.blockType[grid.getIndex(cx, y - 1, cz)] as BlockType;
-          if (isSolidBlock(below)) return BuildRejectReason.NotInWater;
-          if (!grid.isCellVacant(cx, y, cz, true) || !grid.isCellVacant(cx, y + 1, cz, true)) {
-            return BuildRejectReason.Obstructed;
-          }
-        }
-      }
-      if (findBoardwalkPlan(grid, def, x, y, z, rotation) === null) {
-        return BuildRejectReason.NotNearShore;
-      }
-    } else {
-      for (let dz = 0; dz < def.size; dz++) {
-        for (let dx = 0; dx < def.size; dx++) {
-          const cx = x + dx;
-          const cz = z + dz;
-          const support = grid.blockType[grid.getIndex(cx, y - 1, cz)] as BlockType;
-          if (!isSolidBlock(support) || support === BlockType.CliffRock) {
-            return BuildRejectReason.NoGround;
-          }
-          if (!def.allowsTerrain(terrainOfBlock(support))) {
-            return BuildRejectReason.TerrainNotAllowed;
-          }
-          // The body needs its own cells and the ones above them free; trees are cleared on build.
-          if (!grid.isCellVacant(cx, y, cz, true) || !grid.isCellVacant(cx, y + 1, cz, true)) {
-            return BuildRejectReason.Obstructed;
-          }
-        }
-      }
-
-      const special = checkPlacementRules(grid, def, x, z);
-      if (special !== BuildRejectReason.None) return special;
-
-      if (!isAccessClear(grid, def, x, y, z, rotation)) return BuildRejectReason.AccessBlocked;
-    }
-    if (def.fieldCount > 0 &&
-      findFarmFieldSites(
-        grid, def, x, y, z, rotation, this.world.roads, this.buildings
-      ) === null) {
-      return BuildRejectReason.NotEnoughFieldSpace;
-    }
-
-    for (let r = 0; r < RESOURCE_COUNT; r++) {
-      const cost = def.buildCost[r];
-      if (cost === 0) continue;
-      if (this.hubBuilding === null || this.hubBuilding.getGoodsCount(r as ResourceType) < cost) {
-        return BuildRejectReason.NotEnoughResources;
-      }
-    }
-
-    if (isCellOccupied !== undefined) {
-      for (let dz = 0; dz < def.size; dz++) {
-        for (let dx = 0; dx < def.size; dx++) {
-          if (isCellOccupied(x + dx, y, z + dz)) return BuildRejectReason.UnitInWay;
-        }
-      }
-    }
-    return BuildRejectReason.None;
+    return canPlaceBuilding(
+      this.grid, this.world.roads, this.buildings, this.hubBuilding,
+      type, x, y, z, isCellOccupied, rotation
+    );
   }
 
   /** Puts the building on the cell (its corner nearest the grid origin) and pays its cost from the warehouse. */
@@ -271,64 +178,12 @@ export class BuildingManager {
     }
   }
 
-  private hasType(type: BuildingType): boolean {
-    for (let i = 0; i < this.buildings.length; i++) {
-      if (this.buildings[i].type === type) return true;
-    }
-    return false;
-  }
-
   private create(
     type: BuildingType, id: number, x: number, y: number, z: number, rotation: BuildingRotation
   ): Building {
-    switch (type) {
-      case BuildingType.Warehouse:
-        return new Warehouse(id, x, y, z, rotation, this.devWarehouseCapacity);
-      case BuildingType.ForesterHut:
-        return new ForesterHut(id, x, y, z, this.world, rotation);
-      case BuildingType.WoodcutterHut:
-        return new WoodcutterHut(id, x, y, z, this.world, rotation);
-      case BuildingType.Sawmill:
-        return new Sawmill(id, x, y, z, rotation);
-      case BuildingType.FishermanHut:
-        return new FishermanHut(id, x, y, z, rotation);
-      case BuildingType.CaneFarm:
-        return new CaneFarm(id, x, y, z, this.world, rotation);
-      case BuildingType.WheatFarm:
-        return new WheatFarm(id, x, y, z, this.world, rotation);
-      case BuildingType.Windmill:
-        return new Workshop(id, BuildingType.Windmill, x, y, z, rotation);
-      case BuildingType.Bakery:
-        return new Workshop(id, BuildingType.Bakery, x, y, z, rotation);
-      case BuildingType.PigFarm:
-        return new Workshop(id, BuildingType.PigFarm, x, y, z, rotation);
-      case BuildingType.Smokehouse:
-        return new Workshop(id, BuildingType.Smokehouse, x, y, z, rotation);
-      case BuildingType.Quarry:
-        return new Quarry(id, x, y, z, this.world, rotation);
-      case BuildingType.Distillery:
-        return new Distillery(id, x, y, z, rotation);
-      case BuildingType.CoalMine:
-        return new CoalMine(id, x, y, z, rotation);
-      case BuildingType.IronMine:
-        return new IronMine(id, x, y, z, this.world, rotation);
-      case BuildingType.Smeltery:
-        return new Smeltery(id, x, y, z, rotation);
-      case BuildingType.PowderMill:
-        return new PowderMill(id, x, y, z, rotation);
-      case BuildingType.Mint:
-        return new Mint(id, x, y, z, rotation);
-      case BuildingType.Tavern:
-        return new Tavern(id, x, y, z, rotation);
-      case BuildingType.TradingPier:
-        return new TradingPier(
-          id, x, y, z, rotation, findBoardwalkPlan(this.grid, getBuildingDef(type), x, y, z, rotation)
-        );
-      case BuildingType.FalconetTurret:
-        return new FalconetTurret(id, x, y, z, rotation);
-      case BuildingType.TownHall:
-        return new TownHall(id, x, y, z, rotation);
-    }
+    return createBuilding(type, id, x, y, z, rotation, {
+      world: this.world, devWarehouseCapacity: this.devWarehouseCapacity
+    });
   }
 
   /** Marks both levels of the body as the building's and adds it to the list. */

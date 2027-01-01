@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { easeOutBack } from "../../utils/math";
 
 /** Creates a low-poly standard material for the island's buildings. */
 export function standardMaterial(
@@ -331,13 +332,6 @@ export function disableShadows(root: THREE.Object3D): void {
 
 export const POP_IN_MS = 150;
 const POP_IN_START_SCALE = 0.35;
-
-function easeOutBack(t: number): number {
-  const c1 = 1.70158;
-  const c3 = c1 + 1;
-  const p = t - 1;
-  return 1 + c3 * p * p * p + c1 * p * p;
-}
 
 /**
  * Springy placement pop-in for a finished building model. The model is kept out of

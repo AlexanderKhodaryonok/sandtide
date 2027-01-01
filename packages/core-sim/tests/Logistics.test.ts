@@ -4,6 +4,7 @@ import {
   ResourceType, RoadGraph, RoadPlanner, Sawmill, VoxelGrid, Warehouse, Workshop,
   applyRoadPlan
 } from "../src";
+import { ensure } from "./testSetup";
 
 function attach(roads: RoadGraph, building: Building): void {
   roads.attachBuilding(building.id, building.getDoorPoint(), building.getLanternPoint());
@@ -13,7 +14,7 @@ function connect(roads: RoadGraph, grid: VoxelGrid, from: Building, to: Building
   const a = roads.getAccess(from.id)!;
   const b = roads.getAccess(to.id)!;
   const plan = new RoadPlanner().plan(grid, roads, a.lantern, b.lantern);
-  expect(plan.isValid).toBe(true);
+  ensure(plan.isValid, `road plan from building ${from.id} to ${to.id}`);
   applyRoadPlan(roads, plan);
 }
 
@@ -26,11 +27,11 @@ function flatWorld(): {
 } {
   const grid = new VoxelGrid();
   for (let z = 0; z < 18; z++) {
-    for (let x = 0; x < 24; x++) expect(grid.setBlock(x, 0, z, BlockType.GrassSoil)).toBe(true);
+    for (let x = 0; x < 24; x++) grid.setBlock(x, 0, z, BlockType.GrassSoil);
   }
   const buildings = new BuildingManager(grid);
   const warehouse = buildings.place(BuildingType.Warehouse, 4, 1, 4) as Warehouse;
-  expect(warehouse).not.toBeNull();
+  ensure(warehouse !== null, "warehouse");
   const roads = new RoadGraph();
   attach(roads, warehouse);
   const logistics = new LogisticsManager(buildings, roads);
@@ -51,7 +52,7 @@ function runUntil(
 describe("production and logistics", () => {
   it("runs workshop cycles on their configured tick counts and caps output at storage", () => {
     const sawmill = new Sawmill(1, 0, 1, 0);
-    expect(sawmill.receiveGoods(ResourceType.Logs, 4)).toBe(true);
+    ensure(sawmill.receiveGoods(ResourceType.Logs, 4), "sawmill logs");
     for (let i = 0; i < 39; i++) sawmill.step();
     expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(0);
     sawmill.step();
@@ -60,7 +61,7 @@ describe("production and logistics", () => {
     expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(8);
 
     const distillery = new Distillery(2, 0, 1, 0);
-    expect(distillery.receiveGoods(ResourceType.SugarCane, 2)).toBe(true);
+    ensure(distillery.receiveGoods(ResourceType.SugarCane, 2), "distillery sugar cane");
     for (let i = 0; i < 50; i++) distillery.step();
     expect(distillery.getGoodsCount(ResourceType.Rum)).toBe(1);
   });
@@ -69,13 +70,12 @@ describe("production and logistics", () => {
     const { grid, buildings, roads, logistics, warehouse } = flatWorld();
     const crewBefore = logistics.carriers.length;
     const sawmill = buildings.place(BuildingType.Sawmill, 7, 1, 4) as Workshop;
-    expect(sawmill).not.toBeNull();
     attach(roads, sawmill);
     logistics.ensureCarriers();
     expect(logistics.carriers.length).toBe(crewBefore + 1);
-    expect(sawmill.receiveGoods(ResourceType.Logs, 1)).toBe(true);
+    ensure(sawmill.receiveGoods(ResourceType.Logs, 1), "sawmill logs");
     for (let i = 0; i < 40; i++) sawmill.step();
-    expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(2);
+    ensure(sawmill.getGoodsCount(ResourceType.Planks) === 2, "sawmill finished one cycle");
 
     expect(logistics.step(100)).toEqual([]);
     const pending = logistics.queueLength +
@@ -95,7 +95,7 @@ describe("production and logistics", () => {
     const { grid, buildings, roads, logistics, warehouse } = flatWorld();
     const distillery = buildings.place(BuildingType.Distillery, 10, 1, 4) as Workshop;
     const caneFarm = buildings.place(BuildingType.CaneFarm, 7, 1, 4) as Workshop;
-    expect([distillery, caneFarm].every((building) => building !== null)).toBe(true);
+    ensure([distillery, caneFarm].every((building) => building !== null), "distillery and cane farm");
     attach(roads, caneFarm);
     attach(roads, distillery);
     connect(roads, grid, warehouse, caneFarm);
@@ -113,13 +113,11 @@ describe("production and logistics", () => {
   it("promises no more loads than the warehouse has room for", () => {
     const { buildings, roads, logistics, warehouse } = flatWorld();
     const sawmill = buildings.place(BuildingType.Sawmill, 7, 1, 4) as Workshop;
-    expect(sawmill).not.toBeNull();
     attach(roads, sawmill);
-    expect(sawmill.receiveGoods(ResourceType.Logs, 4)).toBe(true);
+    ensure(sawmill.receiveGoods(ResourceType.Logs, 4), "sawmill logs");
     for (let i = 0; i < 40 * 4; i++) sawmill.step();
-    expect(sawmill.getGoodsCount(ResourceType.Planks)).toBe(8);
-
-    expect(warehouse.receiveGoods(ResourceType.Rum, warehouse.getReceiveRoom() - 1)).toBe(true);
+    ensure(sawmill.getGoodsCount(ResourceType.Planks) === 8, "sawmill output buffer full");
+    ensure(warehouse.receiveGoods(ResourceType.Rum, warehouse.getReceiveRoom() - 1), "fill the warehouse");
     expect(warehouse.getReceiveRoom()).toBe(1);
     logistics.step(100);
 

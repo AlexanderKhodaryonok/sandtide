@@ -15,6 +15,7 @@ import {
 import {
   VANE_ROD_GEO, createSkullWeathervane, createWindmillSailRotor
 } from "./WindmillSails";
+import { clamp01, lerp, smooth01 } from "../../utils/math";
 
 const INPUT_MAX = getBuildingDef(BuildingType.Windmill).inputBufferMax;
 const OUTPUT_MAX = getBuildingDef(BuildingType.Windmill).outputBufferMax;
@@ -102,19 +103,6 @@ interface Swayer {
   readonly amplitude: number;
   readonly speed: number;
   readonly offset: number;
-}
-
-function clamp01(value: number): number {
-  return Math.min(Math.max(value, 0), 1);
-}
-
-function smooth01(value: number): number {
-  const t = clamp01(value);
-  return t * t * (3 - 2 * t);
-}
-
-function lerp(from: number, to: number, t: number): number {
-  return from + (to - from) * t;
 }
 
 function stepToward(current: number, target: number, maxStep: number): number {

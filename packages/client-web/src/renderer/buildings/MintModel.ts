@@ -9,6 +9,7 @@ import {
   makeGableRoof, part, standardMaterial
 } from "./BuildingParts";
 import { CoalPile, DoubloonPile, GoldNuggetPile } from "./ResourceProps";
+import { clamp01 } from "../../utils/math";
 
 const TAU = Math.PI * 2;
 const FLOOR_Y = 0.10;
@@ -126,10 +127,6 @@ const BELLOWS_LEATHER_DARK = standardMaterial(0x66371c, 0.94, 0.02, false, true)
 
 function mod(value: number, divisor: number): number {
   return ((value % divisor) + divisor) % divisor;
-}
-
-function clamp01(value: number): number {
-  return Math.min(Math.max(value, 0), 1);
 }
 
 function smoothStep01(value: number): number {

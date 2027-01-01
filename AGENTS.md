@@ -8,7 +8,7 @@ packages/
 └── client-web/    # Pure Three.js renderer + React/Zustand HUD (inline styles); simulation runs on the main thread.
 ```
 - **Entry points:** `core-sim/src/SimulationEngine.ts` (`executeCommand`, `update`, `step`, `drainEvents`), `core-sim/src/index.ts` (public API), `client-web/src/main.tsx`.
-- **Adding a building:** entry in `shared-data/economy.json` + name in `BUILDING_NAMES` (`core-sim/src/economy/buildings/BuildingDef.ts`) + `BuildingType` member in `core-sim/src/economy/buildings/BuildingTypes.ts` + a case in `BuildingManager.create` + model in `client-web/src/renderer/buildings/` wired in `client-web/src/renderer/BuildingRenderer.ts`. Plain timed workshops need no class file: `new Workshop(id, BuildingType.X, …)`.
+- **Adding a building:** entry in `shared-data/economy.json` + name in `BUILDING_NAMES` (`core-sim/src/economy/buildings/BuildingDefFields.ts`) + `BuildingType` member in `core-sim/src/economy/buildings/BuildingEnums.ts` + a case in `createBuilding` (`core-sim/src/economy/buildings/BuildingFactory.ts`; `BuildingManager.create` delegates to it) + model in `client-web/src/renderer/buildings/` wired in `client-web/src/renderer/BuildingRenderer.ts` and described in `documents/BUILDING_STYLE_GUIDE.md`. Plain timed workshops need no class file: `new Workshop(id, BuildingType.X, …)`.
 
 ## 2. `core-sim` Rules (C# / Unity Portable)
 Write all `packages/core-sim` code for 1:1 translation to C#:
@@ -33,7 +33,7 @@ Write all `packages/core-sim` code for 1:1 translation to C#:
 - **Hydraulics:** cell water `0..4`, ticks every `200ms`. Sluices opened at `Y >= 2` spawn a Wave (erodes dry sand, knocks squads back 2 tiles, deals fall/drowning damage).
 - **Logistics:** `LogisticsManager` polls buildings every economy tick and builds requests in three phases (producer → consumer, hub → consumer, producer → hub). Free carriers route over `RoadGraph` (Dijkstra) to move crates; walkers, squads and enemies use the 4-directional `Pathfinder` A* (one level up/down). Turrets hold up to `inputBufferMax` ammo (currently `5`) and need physical carrier resupply in combat.
 - **Combat:** waves start only via `START_ASSAULT` (no raid timer), `20%` slow-mo in `VoxelScene` while aiming squad orders or holding Space, `1×1` grid-snapped squads with facing direction.
-- **Building visuals:** models, buffer-driven visuals and previews are documented in `documents/BUILDING_STYLE_GUIDE.md`; do not duplicate visual specs here.
+- **Building visuals:** `documents/BUILDING_STYLE_GUIDE.md` is the single source for models, buffer-driven visuals and previews — other documents link to it instead of copying; do not duplicate visual specs here.
 
 ## 4. `client-web` Rules
 - **Renderer:** pure Three.js (NO `@react-three/fiber`). Terrain/water via smoothed surface mesh / `InstancedMesh` with vertex-color transitions (sand → grass → rock) and jittered props. Interpolate entity transforms between ticks.
@@ -41,7 +41,7 @@ Write all `packages/core-sim` code for 1:1 translation to C#:
 - **UI:** React + Zustand (inline styles; Tailwind is not wired) for 2D HUD only. Throttle state sync to `250ms` (4 Hz).
 
 ## 5. Testing Policy (Minimal & High-Value Only)
-- Tests ONLY for critical `core-sim` algorithms: A* pathfinding, gravity collapse, water erosion/waves, production/logistics math. Max 3–5 focused assertions per module.
+- Tests ONLY for critical `core-sim` algorithms: A* pathfinding, road-graph routing, gravity collapse, water erosion/waves, production/logistics math, placement rules (terrain, deposits, rotation, boardwalk) and the economy rules of buildings without a timed recipe (tavern hiring, trading offers). Max 3–5 focused assertions per test case (`it`); scenario preconditions fail fast through `tests/testSetup.ts` (`ensure`, `lay`) instead of asserting.
 - FORBIDDEN: tests for `client-web` (Three.js, React UI, Zustand), trivial getters/setters, repetitive edge cases.
 
 ## 6. DRY & Code Reuse Policy

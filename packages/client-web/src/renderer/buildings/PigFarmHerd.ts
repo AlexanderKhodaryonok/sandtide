@@ -2,6 +2,8 @@ import * as THREE from "three";
 import {
   PIG_DARK, PIG_PINK, PIG_SPOTTED, PigPalette, PigRig, createPigRig
 } from "./PigFigure";
+import { lerp, smooth01 } from "../../utils/math";
+import { lerpAngle } from "../../utils/angles";
 
 const CYCLE_SEC = 7;
 const GROUND_Y = 0.14;
@@ -23,20 +25,6 @@ interface Pose {
   readonly headPitch: number;
   readonly legSwing: number;
   readonly tailWag: number;
-}
-
-function smooth01(value: number): number {
-  const t = Math.min(1, Math.max(0, value));
-  return t * t * (3 - 2 * t);
-}
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
-function lerpAngle(a: number, b: number, t: number): number {
-  const delta = Math.atan2(Math.sin(b - a), Math.cos(b - a));
-  return a + delta * t;
 }
 
 function memberConfig(

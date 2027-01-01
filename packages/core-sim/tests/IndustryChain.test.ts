@@ -4,6 +4,7 @@ import {
   LogisticsManager, PowderMill, PropType, ResourceType, RoadGraph, RoadPlanner, Smeltery, VoxelGrid,
   Warehouse, Workshop, applyRoadPlan
 } from "../src";
+import { ensure } from "./testSetup";
 
 function attach(roads: RoadGraph, building: Building): void {
   roads.attachBuilding(building.id, building.getDoorPoint(), building.getLanternPoint());
@@ -13,7 +14,7 @@ function connect(roads: RoadGraph, grid: VoxelGrid, from: Building, to: Building
   const a = roads.getAccess(from.id)!;
   const b = roads.getAccess(to.id)!;
   const plan = new RoadPlanner().plan(grid, roads, a.lantern, b.lantern);
-  expect(plan.isValid).toBe(true);
+  ensure(plan.isValid, `road plan from building ${from.id} to ${to.id}`);
   applyRoadPlan(roads, plan);
 }
 
@@ -26,26 +27,26 @@ describe("heavy industry chain", () => {
     for (let z = 1; z <= 12; z++) {
       for (let x = 14; x <= 25; x++) grid.setBlock(x, 0, z, BlockType.SlopeRock);
     }
-    expect(grid.setProp(14, 1, 5, PropType.OreVein, 80)).toBe(true);
+    ensure(grid.setProp(14, 1, 5, PropType.OreVein, 80), "ore vein");
 
     const buildings = new BuildingManager(grid);
     const warehouse = buildings.place(BuildingType.Warehouse, 2, 1, 2) as Warehouse;
-    expect(warehouse).not.toBeNull();
     warehouse.takeGoods(ResourceType.Cannonballs, warehouse.getGoodsCount(ResourceType.Cannonballs));
     warehouse.takeGoods(ResourceType.Rum, warehouse.getGoodsCount(ResourceType.Rum));
     warehouse.takeGoods(ResourceType.Bread, warehouse.getGoodsCount(ResourceType.Bread));
-    expect(warehouse.receiveGoods(ResourceType.Planks, 40)).toBe(true);
-    expect(warehouse.receiveGoods(ResourceType.Granite, 8)).toBe(true);
-    expect(warehouse.receiveGoods(ResourceType.Iron, 1)).toBe(true);
+    ensure(warehouse.receiveGoods(ResourceType.Planks, 40), "warehouse planks");
+    ensure(warehouse.receiveGoods(ResourceType.Granite, 8), "warehouse granite");
+    ensure(warehouse.receiveGoods(ResourceType.Iron, 1), "warehouse iron");
 
     const coalMine = buildings.place(BuildingType.CoalMine, 20, 1, 2) as Workshop;
     const ironMine = buildings.place(BuildingType.IronMine, 15, 1, 6) as Workshop;
     const smeltery = buildings.place(BuildingType.Smeltery, 8, 1, 14) as Smeltery;
     const powderMill = buildings.place(BuildingType.PowderMill, 14, 1, 18) as PowderMill;
     const falconet = buildings.place(BuildingType.FalconetTurret, 4, 1, 18) as FalconetTurret;
-    expect(
-      [coalMine, ironMine, smeltery, powderMill, falconet].every((b) => b !== null)
-    ).toBe(true);
+    ensure(
+      [coalMine, ironMine, smeltery, powderMill, falconet].every((b) => b !== null),
+      "industry buildings"
+    );
 
     const roads = new RoadGraph();
     for (const building of [warehouse, coalMine, ironMine, smeltery, powderMill, falconet]) {
@@ -58,8 +59,8 @@ describe("heavy industry chain", () => {
     connect(roads, grid, powderMill, falconet);
 
     const logistics = new LogisticsManager(buildings, roads);
-    expect(coalMine.receiveGoods(ResourceType.CrabMeat, 1)).toBe(true);
-    expect(ironMine.receiveGoods(ResourceType.CrabMeat, 1)).toBe(true);
+    ensure(coalMine.receiveGoods(ResourceType.CrabMeat, 1), "coal mine food");
+    ensure(ironMine.receiveGoods(ResourceType.CrabMeat, 1), "iron mine food");
 
     const events: DeliveryEvent[] = [];
     let produced = false;

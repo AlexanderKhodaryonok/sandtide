@@ -5,6 +5,7 @@ import {
   BuildingType,
   GridPos,
   INITIAL_CARRIER_CAPACITY,
+  integerHash2,
   SiegeOutcome,
   SiegePhase,
   SimulationEngine,
@@ -203,10 +204,7 @@ function waterNoise(x: number, y: number, cell: number, seed: number): number {
   const uy = fy * fy * (3 - 2 * fy);
   const wrap = (v: number): number => ((v % period) + period) % period;
   const h = (ax: number, ay: number): number => {
-    let v = Math.imul(wrap(ax), 374761393) ^ Math.imul(wrap(ay), 668265263) ^
-      Math.imul(seed, 2246822519);
-    v = Math.imul(v ^ (v >>> 13), 1274126177);
-    return ((v ^ (v >>> 16)) >>> 0) / 4294967295;
+    return integerHash2(wrap(ax), wrap(ay), seed);
   };
   const a = h(ix, iy);
   const b = h(ix + 1, iy);

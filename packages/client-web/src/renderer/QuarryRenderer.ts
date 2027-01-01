@@ -3,8 +3,9 @@ import {
 } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { buildingYaw } from "../utils/buildingRotation";
+import { clamp01 } from "../utils/math";
 import {
-  BuiltPath, PathNode, PathSample, clamp01, groundAt, localToWorldX, localToWorldZ,
+  BuiltPath, PathNode, PathSample, groundAt, localToWorldX, localToWorldZ,
   makeWorkerMesh, samplePath, worldToLocalX, worldToLocalZ
 } from "../utils/workerMotion";
 import { BlobShadowBatch } from "./BlobShadows";

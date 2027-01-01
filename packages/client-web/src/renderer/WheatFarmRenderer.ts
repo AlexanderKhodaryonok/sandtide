@@ -1,6 +1,7 @@
 import { FarmWorkerState, VoxelGrid, WheatFarm } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { buildingYaw } from "../utils/buildingRotation";
+import { clamp01 } from "../utils/math";
 import { WHEAT_FARM_ANNEX_DOOR } from "./buildings/WheatFarmModel";
 import { createScarecrow, findScarecrowSpot, ScarecrowActor } from "./buildings/Scarecrow";
 import { buildFarmFieldVisuals, disposeFieldGeometries } from "./FarmFieldView";
@@ -27,10 +28,6 @@ interface WheatFarmView {
   lastZ: number;
   initialized: boolean;
   heading: number;
-}
-
-function clamp01(value: number): number {
-  return value < 0 ? 0 : value > 1 ? 1 : value;
 }
 
 function smooth(t: number): number {

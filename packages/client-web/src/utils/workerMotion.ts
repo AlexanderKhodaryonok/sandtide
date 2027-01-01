@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { clamp01 } from "./math";
 
 export interface PathNode {
   readonly x: number;
@@ -18,10 +19,6 @@ export interface PathSample {
   z: number;
   dirX: number;
   dirZ: number;
-}
-
-export function clamp01(value: number): number {
-  return Math.min(1, Math.max(0, value));
 }
 
 export function localToWorldX(centerX: number, yaw: number, lx: number, lz: number): number {

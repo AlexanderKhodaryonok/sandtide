@@ -1,14 +1,13 @@
 import roadsConfig from "../../../../shared-data/roads.json";
 import { RoadGraph } from "../../grid/RoadGraph";
-import { Building } from "../buildings/Building";
 import { BuildingManager } from "../buildings/BuildingManager";
-import { ResourceType } from "../resources/Resources";
 import { Carrier } from "./Carrier";
 import { DeliveryEvent } from "./DeliveryEvent";
 import { DeliveryRequest } from "./DeliveryRequest";
 import {
-  CARRIER_CONFIG, RESOURCE_PRIORITY_ORDER, getResourcePriority
+  CARRIER_CONFIG
 } from "./LogisticsConfig";
+import { collectDeliveryRequests, sortRequestsByPriority } from "./LogisticsRequests";
 import { CarrierHireRejectReason } from "./CarrierHire";
 import { MAX_CARRIERS_PER_BUILDING } from "../TavernConfig";
 /** Initial renderer capacity for carriers; the simulation pool grows with every building. */
@@ -48,8 +47,8 @@ export class LogisticsManager {
   public step(tickMs: number): readonly DeliveryEvent[] {
     this.deliveries.length = 0;
     this.ensureCarriers();
-    this.collectRequests();
-    this.sortRequestsByPriority();
+    collectDeliveryRequests(this.queue, this.buildings, this.carriers, this.tripAmount);
+    sortRequestsByPriority(this.queue);
     this.dispatch();
 
     for (let i = 0; i < this.carriers.length; i++) {
@@ -199,108 +198,6 @@ export class LogisticsManager {
       if (!carrier.isInside && carrier.cellX === x && carrier.cellZ === z) return true;
     }
     return false;
-  }
-
-  private collectRequests(): void {
-    const hub = this.buildings.hub;
-    if (hub === null) return;
-
-    // Producer output to consumers that accept it right now, in priority order.
-    for (let i = 0; i < this.buildings.count; i++) {
-      const from = this.buildings.get(i);
-      if (from === hub) continue;
-      for (let p = 0; p < RESOURCE_PRIORITY_ORDER.length; p++) {
-        const resource = RESOURCE_PRIORITY_ORDER[p];
-        if (!from.providesOutput(resource)) continue;
-        for (let j = 0; j < this.buildings.count; j++) {
-          const to = this.buildings.get(j);
-          if (to === hub || to === from || !to.acceptsInput(resource)) continue;
-          const needed = Math.min(from.getGoodsCount(resource), to.getReceiveRoom());
-          this.request(from, to, resource, needed);
-        }
-      }
-    }
-
-    // Hub stock to consumers: picks any accepted resource in priority order.
-    for (let i = 0; i < this.buildings.count; i++) {
-      const building = this.buildings.get(i);
-      if (building === hub) continue;
-      for (let p = 0; p < RESOURCE_PRIORITY_ORDER.length; p++) {
-        const resource = RESOURCE_PRIORITY_ORDER[p];
-        if (!building.acceptsInput(resource)) continue;
-        const missing = Math.min(building.getReceiveRoom(), hub.getGoodsCount(resource));
-        this.request(hub, building, resource, missing);
-      }
-    }
-
-    for (let i = 0; i < this.buildings.count; i++) {
-      const building = this.buildings.get(i);
-      if (building === hub) continue;
-      for (let p = 0; p < RESOURCE_PRIORITY_ORDER.length; p++) {
-        const resource = RESOURCE_PRIORITY_ORDER[p];
-        if (!building.providesOutput(resource)) continue;
-        this.request(building, hub, resource, building.getGoodsCount(resource));
-      }
-    }
-  }
-
-  private request(from: Building, to: Building, resource: ResourceType, needed: number): void {
-    const amount = this.tripAmount;
-    const totalRoom = to.getReceiveRoom() - this.countToward(to.id) * amount;
-    const resourceRoom =
-      to.getReceiveRoomFor(resource) - this.countTowardResource(to.id, resource) * amount;
-    const targetRoom = Math.min(totalRoom, resourceRoom);
-    const sourceGoods = from.getGoodsCount(resource) - this.countFrom(from.id, resource) * amount;
-    const available = Math.min(needed, targetRoom, sourceGoods);
-    for (let left = available; left >= amount; left -= amount) {
-      this.queue.push(new DeliveryRequest(from.id, to.id, resource, amount));
-    }
-  }
-  private countToward(buildingId: number): number {
-    let count = 0;
-    for (let i = 0; i < this.queue.length; i++) {
-      if (this.queue[i].to === buildingId) count++;
-    }
-    for (let i = 0; i < this.carriers.length; i++) {
-      if (this.carriers[i].bringsTo(buildingId)) count++;
-    }
-    return count;
-  }
-  private countTowardResource(buildingId: number, resource: ResourceType): number {
-    let count = 0;
-    for (let i = 0; i < this.queue.length; i++) {
-      const request = this.queue[i];
-      if (request.to === buildingId && request.resource === resource) count++;
-    }
-    for (let i = 0; i < this.carriers.length; i++) {
-      if (this.carriers[i].bringsResourceTo(buildingId, resource)) count++;
-    }
-    return count;
-  }
-
-  private countFrom(buildingId: number, resource: ResourceType): number {
-    let count = 0;
-    for (let i = 0; i < this.queue.length; i++) {
-      const request = this.queue[i];
-      if (request.from === buildingId && request.resource === resource) count++;
-    }
-    for (let i = 0; i < this.carriers.length; i++) {
-      if (this.carriers[i].reservesFrom(buildingId, resource)) count++;
-    }
-    return count;
-  }
-  /** Stable sort by configured resource priority; equal ranks keep collection order. */
-  private sortRequestsByPriority(): void {
-    for (let i = 1; i < this.queue.length; i++) {
-      const current = this.queue[i];
-      const rank = getResourcePriority(current.resource);
-      let j = i - 1;
-      while (j >= 0 && getResourcePriority(this.queue[j].resource) > rank) {
-        this.queue[j + 1] = this.queue[j];
-        j--;
-      }
-      this.queue[j + 1] = current;
-    }
   }
 
   private dispatch(): void {

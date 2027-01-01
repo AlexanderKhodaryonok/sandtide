@@ -1,5 +1,6 @@
 import roadsConfig from "../../../shared-data/roads.json";
 import { closestPointOnSegment, dedupePoints, pointSegmentDistanceSq } from "./RoadGeometry";
+import { edgesAt, findRoadRoute } from "./RoadGraphRouting";
 import { RoadTerrain } from "./RoadTerrain";
 import { BuildingAccess, RoadEdge, RoadNode, RoadNodeKind, RoadPoint, RoadRoute, RoadSnap } from "./RoadTypes";
 import { VoxelGrid } from "./VoxelGrid";
@@ -91,7 +92,7 @@ export class RoadGraph {
   private pruneNode(nodeId: number): void {
     const node = this.nodes.get(nodeId);
     if (node === undefined || node.kind === RoadNodeKind.BuildingDoor) return;
-    if (this.edgesAt(nodeId).length === 0) {
+    if (edgesAt(this.edges, nodeId).length === 0) {
       this.nodes.delete(nodeId);
       this.graphVersion++;
     }
@@ -116,7 +117,7 @@ export class RoadGraph {
     if (access === undefined) return;
     this.edges.delete(access.edgeId);
     this.nodes.delete(access.doorNodeId);
-    if (this.edgesAt(access.lanternNodeId).length === 0) {
+    if (edgesAt(this.edges, access.lanternNodeId).length === 0) {
       this.nodes.delete(access.lanternNodeId);
     } else {
       this.nodes.set(access.lanternNodeId, {
@@ -126,14 +127,6 @@ export class RoadGraph {
     }
     this.accesses.delete(buildingId);
     this.graphVersion++;
-  }
-
-  private edgesAt(nodeId: number): RoadEdge[] {
-    const out: RoadEdge[] = [];
-    for (const edge of this.edges.values()) {
-      if (edge.fromId === nodeId || edge.toId === nodeId) out.push(edge);
-    }
-    return out;
   }
 
   /** Whether a cell's center lies on or within half a cell of any road node or edge. */
@@ -203,84 +196,6 @@ export class RoadGraph {
 
   /** Builds a valid route over graph edges; broken and invalid edges are skipped. */
   public findRoute(fromNodeId: number, toNodeId: number): RoadRoute | null {
-    if (!this.nodes.has(fromNodeId) || !this.nodes.has(toNodeId)) return null;
-    const ids = Array.from(this.nodes.keys()).sort((a, b) => a - b);
-    const dist: Map<number, number> = new Map<number, number>();
-    const prevNode: Map<number, number> = new Map<number, number>();
-    const prevEdge: Map<number, number> = new Map<number, number>();
-    const done: Set<number> = new Set<number>();
-    dist.set(fromNodeId, 0);
-    while (true) {
-      let current = -1;
-      let currentDist = Number.POSITIVE_INFINITY;
-      for (let i = 0; i < ids.length; i++) {
-        const id = ids[i];
-        if (done.has(id)) continue;
-        const d = dist.get(id);
-        if (d !== undefined && d < currentDist) {
-          current = id;
-          currentDist = d;
-        }
-      }
-      if (current < 0) return null;
-      if (current === toNodeId) break;
-      done.add(current);
-      const edges = this.edgesAt(current);
-      for (let i = 0; i < edges.length; i++) {
-        const edge = edges[i];
-        if (edge.broken || !edge.isValid) continue;
-        const other = edge.fromId === current ? edge.toId : edge.fromId;
-        if (done.has(other)) continue;
-        const old = dist.get(other);
-        const candidate = currentDist + this.edgeLength(edge);
-        if (old === undefined || candidate < old) {
-          dist.set(other, candidate);
-          prevNode.set(other, current);
-          prevEdge.set(other, edge.id);
-        }
-      }
-    }
-    return this.reconstructRoute(fromNodeId, toNodeId, prevNode, prevEdge);
-  }
-
-  private edgeLength(edge: RoadEdge): number {
-    let total = 0;
-    for (let i = 0; i + 1 < edge.waypoints.length; i++) {
-      total += Math.hypot(
-        edge.waypoints[i + 1].x - edge.waypoints[i].x,
-        edge.waypoints[i + 1].z - edge.waypoints[i].z
-      );
-    }
-    return total;
-  }
-
-  private reconstructRoute(
-    fromId: number, toId: number, prevNode: Map<number, number>, prevEdge: Map<number, number>
-  ): RoadRoute {
-    const edgeIds: number[] = [];
-    const nodesRev: number[] = [toId];
-    let cur = toId;
-    while (cur !== fromId) {
-      const e = prevEdge.get(cur);
-      const p = prevNode.get(cur);
-      if (e === undefined || p === undefined) break;
-      edgeIds.push(e);
-      nodesRev.push(p);
-      cur = p;
-    }
-    edgeIds.reverse();
-    const nodeIds = nodesRev.reverse();
-    const points: RoadPoint[] = [];
-    for (let i = 0; i < edgeIds.length; i++) {
-      const edge = this.edges.get(edgeIds[i])!;
-      const forward = edge.fromId === nodeIds[i];
-      const wps = forward ? edge.waypoints : [...edge.waypoints].reverse();
-      for (let k = 0; k < wps.length; k++) {
-        const p = wps[k];
-        const last = points.length > 0 ? points[points.length - 1] : null;
-        if (last === null || last.x !== p.x || last.z !== p.z) points.push({ x: p.x, z: p.z });
-      }
-    }
-    return { edgeIds, nodeIds, points };
+    return findRoadRoute(this.nodes, this.edges, fromNodeId, toNodeId);
   }
 }

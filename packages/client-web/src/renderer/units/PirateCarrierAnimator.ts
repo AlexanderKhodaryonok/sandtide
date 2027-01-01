@@ -1,6 +1,7 @@
 import { CARRIER_CONFIG, CarrierState, NO_RESOURCE } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { wrapAngle } from "../../utils/angles";
+import { clamp, lerp } from "../../utils/math";
 import { CARRIER_LAYOUT } from "./PirateCarrierModel";
 
 const TAU = Math.PI * 2;
@@ -76,14 +77,6 @@ interface CarrierAnimState {
   stateTime: number;
   seed: number;
   lastSeenFrame: number;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return value < min ? min : value > max ? max : value;
-}
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
 }
 
 function approach(current: number, target: number, rate: number, dt: number): number {

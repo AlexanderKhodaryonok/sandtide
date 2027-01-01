@@ -3,38 +3,36 @@ import {
   BlockType, BuildRejectReason, BuildingManager, BuildingType, DeliveryEvent, LogisticsManager,
   PropType, Quarry, ResourceType, RoadGraph, RoadPlanner, VoxelGrid, Warehouse, applyRoadPlan
 } from "../src";
+import { ensure } from "./testSetup";
 
 function quarryOnRock(depositHp = 85): { grid: VoxelGrid; quarry: Quarry } {
   const grid = new VoxelGrid();
   for (let z = 0; z < 12; z++) {
     for (let x = 0; x < 16; x++) grid.setBlock(x, 0, z, BlockType.SlopeRock);
   }
-  expect(grid.setProp(3, 1, 3, PropType.GraniteDeposit, depositHp)).toBe(true);
+  ensure(grid.setProp(3, 1, 3, PropType.GraniteDeposit, depositHp), "granite deposit");
   const manager = new BuildingManager(grid);
   return { grid, quarry: new Quarry(1, 5, 1, 5, manager.worldContext) };
 }
 
+/** Runs a quarry on one unit of food for the given ticks; returns the granite it produced. */
+function graniteAfter(resource: ResourceType, ticks: number): number {
+  const { quarry } = quarryOnRock();
+  ensure(quarry.receiveGoods(resource, 1), `quarry accepts ${ResourceType[resource]}`);
+  for (let i = 0; i < ticks; i++) quarry.step();
+  return quarry.getGoodsCount(ResourceType.Granite);
+}
+
 describe("economy configuration", () => {
   it("accepts any Food category resource and carries nutrition across cycles", () => {
-    const fish = quarryOnRock();
-    expect(fish.quarry.receiveGoods(ResourceType.Fish, 1)).toBe(true);
-    for (let i = 0; i < 90; i++) fish.quarry.step();
-    expect(fish.quarry.getGoodsCount(ResourceType.Granite)).toBe(2);
-
-    const bread = quarryOnRock();
-    expect(bread.quarry.receiveGoods(ResourceType.Bread, 1)).toBe(true);
-    for (let i = 0; i < 90; i++) bread.quarry.step();
-    expect(bread.quarry.getGoodsCount(ResourceType.Granite)).toBe(2);
-
-    const crab = quarryOnRock();
-    expect(crab.quarry.receiveGoods(ResourceType.CrabMeat, 1)).toBe(true);
-    for (let i = 0; i < 180; i++) crab.quarry.step();
-    expect(crab.quarry.getGoodsCount(ResourceType.Granite)).toBe(4);
+    expect(graniteAfter(ResourceType.Fish, 90)).toBe(2);
+    expect(graniteAfter(ResourceType.Bread, 90)).toBe(2);
+    expect(graniteAfter(ResourceType.CrabMeat, 180)).toBe(4);
   });
 
   it("still speeds up a mine cycle when Rum arrives instead of Food", () => {
     const { quarry } = quarryOnRock();
-    expect(quarry.receiveGoods(ResourceType.Rum, 1)).toBe(true);
+    ensure(quarry.receiveGoods(ResourceType.Rum, 1), "quarry accepts Rum");
     for (let i = 0; i < 59; i++) quarry.step();
     expect(quarry.getGoodsCount(ResourceType.Granite)).toBe(0);
     quarry.step();
@@ -47,11 +45,12 @@ describe("economy configuration", () => {
       for (let x = 0; x < 16; x++) grid.setBlock(x, 0, z, BlockType.GrassSoil);
     }
     const buildings = new BuildingManager(grid);
-    expect(buildings.place(BuildingType.Warehouse, 2, 1, 2)).not.toBeNull();
+    ensure(buildings.place(BuildingType.Warehouse, 2, 1, 2) !== null, "warehouse");
+
     expect(buildings.canPlace(BuildingType.Quarry, 5, 1, 2)).toBe(BuildRejectReason.NoDeposit);
-    expect(grid.setProp(7, 1, 5, PropType.GraniteDeposit, 85)).toBe(true);
+    ensure(grid.setProp(7, 1, 5, PropType.GraniteDeposit, 85), "deposit beside the quarry");
     expect(buildings.canPlace(BuildingType.Quarry, 5, 1, 2)).toBe(BuildRejectReason.None);
-    expect(grid.setProp(5, 1, 2, PropType.GraniteDeposit, 85)).toBe(true);
+    ensure(grid.setProp(5, 1, 2, PropType.GraniteDeposit, 85), "deposit inside the quarry footprint");
     expect(buildings.canPlace(BuildingType.Quarry, 5, 1, 2)).toBe(BuildRejectReason.DepositInFootprint);
   });
 
@@ -64,11 +63,11 @@ describe("economy configuration", () => {
     }
     const buildings = new BuildingManager(grid);
     const warehouse = buildings.place(BuildingType.Warehouse, 2, 1, 4) as Warehouse;
-    expect(grid.setProp(11, 1, 6, PropType.GraniteDeposit, 85)).toBe(true);
+    ensure(grid.setProp(11, 1, 6, PropType.GraniteDeposit, 85), "granite deposit");
     const quarry = buildings.place(BuildingType.Quarry, 12, 1, 4) as Quarry;
-    expect(quarry).not.toBeNull();
-    expect(warehouse.takeGoods(ResourceType.Fish, warehouse.getGoodsCount(ResourceType.Fish))).toBe(true);
-    expect(warehouse.takeGoods(ResourceType.Bread, warehouse.getGoodsCount(ResourceType.Bread))).toBe(true);
+    ensure(quarry !== null, "quarry");
+    ensure(warehouse.takeGoods(ResourceType.Fish, warehouse.getGoodsCount(ResourceType.Fish)), "take Fish");
+    ensure(warehouse.takeGoods(ResourceType.Bread, warehouse.getGoodsCount(ResourceType.Bread)), "take Bread");
 
     const roads = new RoadGraph();
     roads.attachBuilding(warehouse.id, warehouse.getDoorPoint(), warehouse.getLanternPoint());
@@ -76,7 +75,7 @@ describe("economy configuration", () => {
     const a = roads.getAccess(warehouse.id)!;
     const b = roads.getAccess(quarry.id)!;
     const plan = new RoadPlanner().plan(grid, roads, a.lantern, b.lantern);
-    expect(plan.isValid).toBe(true);
+    ensure(plan.isValid, "road plan warehouse to quarry");
     applyRoadPlan(roads, plan);
 
     const logistics = new LogisticsManager(buildings, roads);

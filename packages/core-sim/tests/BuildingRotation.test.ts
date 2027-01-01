@@ -4,6 +4,7 @@ import {
   FishermanHut, RoadGraph, VoxelGrid, computeBuildingAccess,
   getBuildingDef
 } from "../src";
+import { ensure } from "./testSetup";
 
 describe("building rotation", () => {
   it("turns the entrance around the footprint centre", () => {
@@ -25,7 +26,7 @@ describe("building rotation", () => {
       grid.seaMask[grid.getFlatIndex(x, 10)] = 1;
     }
     const buildings = new BuildingManager(grid);
-    expect(buildings.place(BuildingType.Warehouse, 2, 1, 2)).not.toBeNull();
+    ensure(buildings.place(BuildingType.Warehouse, 2, 1, 2) !== null, "warehouse");
 
     expect(buildings.canPlace(
       BuildingType.FishermanHut, 8, 1, 8, undefined, BuildingRotation.None
@@ -37,7 +38,7 @@ describe("building rotation", () => {
     const hut = buildings.place(
       BuildingType.FishermanHut, 8, 1, 8, BuildingRotation.HalfTurn
     ) as FishermanHut;
-    expect(hut).not.toBeNull();
+    ensure(hut !== null, "fishing hut");
     expect(hut.getDoorPoint()).toEqual({ x: 85, z: 74 });
     const roads = new RoadGraph();
     expect(roads.attachBuilding(hut.id, hut.getDoorPoint(), hut.getLanternPoint()).lantern)

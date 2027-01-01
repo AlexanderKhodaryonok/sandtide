@@ -1,5 +1,6 @@
 import {
   BlockType,
+  integerHash2,
   isSlopeOrCliffBlock,
   isSolidBlock,
   VoxelGrid
@@ -43,13 +44,6 @@ const GRASS_COLOR = new THREE.Color(0x58a13c);
 const GRASS_HIGH_COLOR = new THREE.Color(0x4b8f3f);
 const ROCK_COLOR = new THREE.Color(0x757e88);
 
-function hash2(ix: number, iz: number, seed: number): number {
-  let h = Math.imul(ix | 0, 374761393) ^ Math.imul(iz | 0, 668265263) ^ Math.imul(seed | 0, 2246822519);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967295;
-}
-
 function valueNoise(x: number, z: number, seed: number): number {
   const ix = Math.floor(x);
   const iz = Math.floor(z);
@@ -57,10 +51,10 @@ function valueNoise(x: number, z: number, seed: number): number {
   const fz = z - iz;
   const ux = fx * fx * (3 - 2 * fx);
   const uz = fz * fz * (3 - 2 * fz);
-  const a = hash2(ix, iz, seed);
-  const b = hash2(ix + 1, iz, seed);
-  const c = hash2(ix, iz + 1, seed);
-  const d = hash2(ix + 1, iz + 1, seed);
+  const a = integerHash2(ix, iz, seed);
+  const b = integerHash2(ix + 1, iz, seed);
+  const c = integerHash2(ix, iz + 1, seed);
+  const d = integerHash2(ix + 1, iz + 1, seed);
   return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
 }
 
@@ -76,7 +70,7 @@ function makeSandTextures(): { albedo: THREE.CanvasTexture; normal: THREE.Canvas
   for (const [grid, amp, seed] of octaves) {
     const lattice = new Float32Array(grid * grid);
     for (let z = 0; z < grid; z++) {
-      for (let x = 0; x < grid; x++) lattice[z * grid + x] = hash2(x, z, seed);
+      for (let x = 0; x < grid; x++) lattice[z * grid + x] = integerHash2(x, z, seed);
     }
     for (let y = 0; y < SIZE; y++) {
       const fy = (y / SIZE) * grid;
@@ -105,12 +99,12 @@ function makeSandTextures(): { albedo: THREE.CanvasTexture; normal: THREE.Canvas
   for (let i = 0; i < height.length; i++) {
     const x = i % SIZE;
     const y = (i / SIZE) | 0;
-    const g = hash2(x, y, 977);
+    const g = integerHash2(x, y, 977);
     let h = height[i] + (g - 0.5) * 0.18;
-    const sp = hash2(x, y, 1301);
+    const sp = integerHash2(x, y, 1301);
     if (sp > 0.95) h += 0.2;
     else if (sp < 0.05) h -= 0.2;
-    const pebble = hash2(x, y, 1777);
+    const pebble = integerHash2(x, y, 1777);
     if (pebble < 0.018) h -= 0.55;
     height[i] = h;
     if (h < min) min = h;

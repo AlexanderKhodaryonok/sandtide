@@ -12,6 +12,8 @@ import { PigHerd } from "./PigFarmHerd";
 import {
   PIG_PIRATE_LAYOUT, PigFarmPirateRig, createPigFarmPirateRig
 } from "./PigFarmPirate";
+import { smooth01 } from "../../utils/math";
+import { lerpAngle } from "../../utils/angles";
 
 const INPUT_MAX = getBuildingDef(BuildingType.PigFarm).inputBufferMax;
 const OUTPUT_MAX = getBuildingDef(BuildingType.PigFarm).outputBufferMax;
@@ -100,16 +102,6 @@ interface ActorPoint { readonly x: number; readonly z: number; }
 
 enum FarmerState {
   Inside, Opening, ToChest, Scooping, ToTrough, Pouring, Returning, Entering, Closing
-}
-
-function smooth01(value: number): number {
-  const t = Math.min(1, Math.max(0, value));
-  return t * t * (3 - 2 * t);
-}
-
-function lerpAngle(a: number, b: number, t: number): number {
-  const delta = Math.atan2(Math.sin(b - a), Math.cos(b - a));
-  return a + delta * t;
 }
 
 function hullPoint(angle: number, x: number): THREE.Vector3 {

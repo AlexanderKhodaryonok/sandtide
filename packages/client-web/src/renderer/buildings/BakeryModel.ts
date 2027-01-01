@@ -10,6 +10,7 @@ import {
 import {
   FlourSackPile, HardtackPile, makeFlourSack, makeHardtack
 } from "./ResourceProps";
+import { smooth01 } from "../../utils/math";
 import { BAKERY_BAKER_LAYOUT, BakeryBakerRig, createBakeryBakerRig } from "./BakeryBaker";
 
 const INPUT_MAX = getBuildingDef(BuildingType.Bakery).inputBufferMax;
@@ -104,11 +105,6 @@ const HOPPER_GAUGE_GEO = new THREE.BoxGeometry(0.036, 0.14, 0.016).translate(0, 
 const HOPPER_STREAM_GEO = new THREE.CylinderGeometry(0.018, 0.032, 0.17, 6);
 const HOPPER_BIN_FILL_GEO = new THREE.SphereGeometry(0.105, 10, 6);
 const HOPPER_GATE_OPEN_X = 0.066;
-
-function smooth01(value: number): number {
-  const t = Math.min(1, Math.max(0, value));
-  return t * t * (3 - 2 * t);
-}
 
 function angleDistance(a: number, b: number): number {
   return Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));

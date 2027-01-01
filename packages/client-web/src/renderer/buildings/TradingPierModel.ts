@@ -13,6 +13,7 @@ import {
   part, standardMaterial
 } from "./BuildingParts";
 import { DoubloonPile } from "./ResourceProps";
+import { clamp01, lerp, smooth01 } from "../../utils/math";
 import {
   PierPirateRig, createCraneOperatorRig, createPortClerkRig
 } from "./TradingPierPirates";
@@ -105,19 +106,6 @@ const FLAG_STRIP_HEIGHTS = [0.58, 0.56, 0.54, 0.46, 0.27];
 
 function mod(value: number, divisor: number): number {
   return ((value % divisor) + divisor) % divisor;
-}
-
-function clamp01(value: number): number {
-  return Math.min(Math.max(value, 0), 1);
-}
-
-function smooth01(value: number): number {
-  const t = clamp01(value);
-  return t * t * (3 - 2 * t);
-}
-
-function lerp(from: number, to: number, t: number): number {
-  return from + (to - from) * t;
 }
 
 function addBox(

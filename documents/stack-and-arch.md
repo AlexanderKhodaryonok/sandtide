@@ -36,6 +36,7 @@ packages/
 │   ├── src/economy/ # BuildingManager, Workshop, FieldFarm/FarmField, CaneFarm, WheatFarm, логистика
 │   ├── src/combat/  # Отряды, враги, осада, артиллерия
 │   ├── src/math/    # SeededRandom
+│   ├── src/utils/   # IntegerHash: общий 0..1-хэш для генерации острова и рендера
 │   ├── src/units/   # Walker, TestUnit
 │   └── tests/       # Vitest-тесты критичных алгоритмов
 └── client-web/    # Vite + React + Zustand + Three.js
@@ -43,7 +44,7 @@ packages/
         ├── renderer/ # VoxelScene, PropRenderer, BuildingRenderer, FarmFieldView, CaneFarmRenderer, WheatFarmRenderer, WindmillModel и модели
         ├── store/    # useGameStore (Zustand)
         ├── ui/       # React-оверлеи
-        └── utils/    # Вспомогательные функции HUD и поворотов зданий
+        └── utils/    # Вспомогательные функции HUD, поворотов зданий и общая математика (math.ts, angles.ts)
 ```
 
 Никакой файл внутри `packages/core-sim` не импортирует код из `packages/client-web`; `packages/shared-data` содержит только JSON и метаданные пакета.
@@ -101,12 +102,12 @@ index = x + z * width + y * width * depth;
 - цены и рецепты зданий (`buildCost`, `inputs`, `inputCategories`, `outputs`, `cycleSec`, `allowedTerrains`, `inputBufferMax`, `outputBufferMax`, `boostInput`);
 - параметры живых ферм `CaneFarm`/`WheatFarm`: `fieldCount`, `fieldRadius`, `fieldSearchRadius`, `harvestSec`, `plantSec`, `workerWalkSpeedCellsPerSec`; логика вынесена в общие `FieldFarm`/`FarmField`/`FarmWorker`/`FarmHome`;
 - параметры культур `SugarCaneCrop` и `WheatCrop` (`maxHp`, `minGrowth`, `matureGrowth`, `growSec`) находятся в `terrain.json → props`.
-- `WheatFarm`: `2×2`, `8 Досок`, `Grove`, буфер `0 / 8`, `2 Grain` за жатву — тот же цикл `FieldFarm`, что и `CaneFarm`. Модель `WheatFarmModel` (конусный амбар с ярусной соломенной крышей, просторная пристройка жнеца, статичная телега с мешками у входа), общие `Scarecrow` и `WheatReaperModel`; рендерер `WheatFarmRenderer` ставит пугало между двумя полями и ведёт только жнеца. Пшеница рисуется плотно: `WHEAT_CLUMPS_PER_CELL = 5` в `cropGeometry.ts`. Носильщики имеют два варианта внешности (`CarrierVariant.Classic`, `CarrierVariant.Driver`) с общей анимацией `PirateCarrierAnimator`; превью `wheat-farm-preview.html`.
-- `Windmill`: `3×3`, `14 Досок + 6 Гранита`, `Grove`/`Rock`, цикл `6 сек`, `1 Grain → 1 Flour`, буферы `4 / 8`, общий `Workshop`; `Flour` — 16-й складской ресурс с цветом, грузом носильщика и местом на складе. Модель `WindmillModel` + `WindmillSails` + `WindmillMechanism` + `WindmillMiller`: покосившаяся каменная башня, вынесенные вперёд четыре рваных паруса (замедляются в простое), череп-флюгер, открытый расписной привод (колесо → шестерня → вертикальный вал), пират-мельник, воронка, высокий лоток и мешки муки по буферам. Превью `windmill-preview.html`.
-- `Bakery`: `3×3`, `12 Досок + 6 Гранита`, `Grove`/`Rock`, цикл `8 сек`, `1 Flour → 2 Hardtack`, буферы `4 / 8`, общий `Workshop`; `Hardtack` («Морские галеты») — 17-й складской ресурс, `Food` с `nutrition: 2`, с цветом, грузом носильщика и местом на складе. Модель `BakeryModel` + `BakeryBaker`: неизменная пузатая кирпичная печь с косой трубой и высокая широкая пристройка с круглым окном, фонарём, подвесной вывеской-галетой и бункером муки (уровень по входу, задвижка и поток только при работе), стол с мукой, мешки, стопка галет по выходному буферу и пират-пекарь с лопатой при `isWorking`; при работе устье светится и из трубы идут облака муки, в простое печь погашена — огня, свечения и облаков из трубы нет. Превью `bakery-preview.html`.
-- `Smokehouse`: `3×3`, `12 Досок + 4 Гранита`, `Grove`/`Rock`, цикл `8 сек`, `1 Pig → 2 SaltPork`, буферы `4 / 8`, общий `Workshop`; `SaltPork` («Солонина») — 19-й складской ресурс, `Food` с `nutrition: 4`, с цветом, грузом носильщика и местом на складе. Модель `SmokehouseModel` + `SmokehousePirate` + `SmokehouseSmoke`: просмолённый сарай и латаный навес с дымовым проёмом, полосатая бочка-коптильня на каменном очаге, гирлянды окороков и колбас, вывеска-окорок, чан с рассолом, поленница, колода с тесаком; дым, угли и гирлянды живут всегда, закопчённый пират-коптильщик с крюком-гаффом выходит при `isWorking`; свиньи в ящике и окорока на прилавке следуют буферам. Превью `smokehouse-preview.html`.
+- `WheatFarm`: `2×2`, `8 Досок`, `Grove`, буфер `0 / 8`, `2 Grain` за жатву — тот же цикл `FieldFarm`, что и `CaneFarm`. Модель — `WheatFarmModel` (общий `Scarecrow`); рендерер `WheatFarmRenderer` ставит пугало между двумя полями и ведёт только жнеца (`renderer/units/WheatReaperModel.ts`); пшеница рисуется плотно (`WHEAT_CLUMPS_PER_CELL = 5` в `cropGeometry.ts`). Носильщики имеют два варианта внешности (`CarrierVariant.Classic`, `CarrierVariant.Driver`) с общей анимацией `PirateCarrierAnimator`.
+- `Windmill`: `3×3`, `14 Досок + 6 Гранита`, `Grove`/`Rock`, цикл `6 сек`, `1 Grain → 1 Flour`, буферы `4 / 8`, общий `Workshop`; `Flour` — 16-й складской ресурс с цветом, грузом носильщика и местом на складе. Модель — `WindmillModel` + `WindmillSails` + `WindmillMechanism` + `WindmillMiller`.
+- `Bakery`: `3×3`, `12 Досок + 6 Гранита`, `Grove`/`Rock`, цикл `8 сек`, `1 Flour → 2 Hardtack`, буферы `4 / 8`, общий `Workshop`; `Hardtack` («Морские галеты») — 17-й складской ресурс, `Food` с `nutrition: 2`, с цветом, грузом носильщика и местом на складе. Модель — `BakeryModel` + `BakeryBaker`.
+- `Smokehouse`: `3×3`, `12 Досок + 4 Гранита`, `Grove`/`Rock`, цикл `8 сек`, `1 Pig → 2 SaltPork`, буферы `4 / 8`, общий `Workshop`; `SaltPork` («Солонина») — 19-й складской ресурс, `Food` с `nutrition: 4`, с цветом, грузом носильщика и местом на складе. Модель — `SmokehouseModel` + `SmokehousePirate` + `SmokehouseSmoke`.
 
-Строгие интерфейсы и валидация структуры — в `packages/core-sim/src/economy/EconomyConfig.ts` и `BuildingDef.ts`; `client-web` получает данные через `core-sim` и не дублирует подписи, цены и рецепты.
+Строгие интерфейсы и валидация структуры — в `packages/core-sim/src/economy/EconomyConfig.ts` и `BuildingDef.ts`; `client-web` получает данные через `core-sim` и не дублирует подписи, цены и рецепты. Внешний вид и поведение 3D-моделей зданий, страницы превью — только в `documents/BUILDING_STYLE_GUIDE.md`; рабочие и носильщики — `documents/UNIT_STYLE_GUIDE.md`.
 
 ---
 

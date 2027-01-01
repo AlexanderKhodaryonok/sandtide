@@ -12,6 +12,7 @@ import { SmokehouseSmoke } from "./SmokehouseSmoke";
 import {
   SMOKEHOUSE_PIRATE_LAYOUT, SmokehousePirateRig, createSmokehousePirateRig
 } from "./SmokehousePirate";
+import { lerpAngle } from "../../utils/angles";
 
 const INPUT_MAX = getBuildingDef(BuildingType.Smokehouse).inputBufferMax;
 const OUTPUT_MAX = getBuildingDef(BuildingType.Smokehouse).outputBufferMax;
@@ -90,16 +91,6 @@ interface ActorPoint { readonly x: number; readonly z: number; }
 enum ActorState {
   Inside, Opening, ToInput, Picking, ToRail, Hanging, ToSmoke, Tending, ToOutput, Placing,
   Returning, Entering, Closing
-}
-
-function smooth01(value: number): number {
-  const t = Math.min(1, Math.max(0, value));
-  return t * t * (3 - 2 * t);
-}
-
-function lerpAngle(a: number, b: number, t: number): number {
-  const delta = Math.atan2(Math.sin(b - a), Math.cos(b - a));
-  return a + delta * t;
 }
 
 function board(

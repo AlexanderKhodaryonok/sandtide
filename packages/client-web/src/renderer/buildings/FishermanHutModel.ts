@@ -1,7 +1,7 @@
 import { Building, BuildingType, getBuildingDef } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { shortestAngleDelta } from "../../utils/angles";
-import { clamp01 } from "../../utils/workerMotion";
+import { clamp01, lerp, smooth01 } from "../../utils/math";
 import { BuildingModel } from "./BuildingModel";
 import {
   BAMBOO, BONE, CANVAS, CANVAS_DARK, FISH_BELLY, FISH_BLUE, FISH_EYE, FISH_SILVER,
@@ -98,15 +98,6 @@ const FISH_BELLY_GEO = new THREE.SphereGeometry(0.066, 8, 5);
 const FISH_TAIL_GEO = new THREE.ConeGeometry(0.055, 0.095, 5);
 const FISH_FIN_GEO = new THREE.ConeGeometry(0.032, 0.07, 4);
 const FISH_EYE_GEO = new THREE.SphereGeometry(0.012, 6, 4);
-
-function lerp(from: number, to: number, t: number): number {
-  return from + (to - from) * t;
-}
-
-function smooth01(value: number): number {
-  const t = clamp01(value);
-  return t * t * (3 - 2 * t);
-}
 
 function angleLerp(from: number, to: number, t: number): number {
   return from + shortestAngleDelta(from, to) * t;
