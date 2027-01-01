@@ -24,7 +24,7 @@ export class VoxelGrid {
   public readonly seaMask: Uint8Array;
   /** Id of the building that occupies the cell (the cell a unit would stand in), NO_BUILDING elsewhere. */
   public readonly buildingId: Int16Array;
-  /** Surface prop (PropType): 0 none, 1 palm, 2 forest tree, 3 boulder, 4 ore vein, 5 cane crop, 6 granite deposit. */
+  /** Surface prop (PropType): 0 none, 1 palm, 2 forest tree, 3 boulder, 4 ore vein, 5 cane crop, 6 granite deposit, 7 wheat crop. */
   public readonly propType: Uint8Array;
   /** Remaining hit points of the prop standing in the cell, 0 without a prop. */
   public readonly propHp: Uint8Array;
@@ -34,7 +34,7 @@ export class VoxelGrid {
   private propChanges: number = 0;
   /** Growing prop cells waiting for the growth system to pick them up. */
   private readonly newGrowingProps: number[] = [];
-  /** Cells reserved by circular cane fields; passable for walkers, closed to construction. */
+  /** Cells reserved by circular cane and wheat fields; passable for walkers, closed to construction. */
   public readonly fieldMask: Uint8Array;
   /** Bumped whenever any cell's block type changes, for renderers that rebuild cached meshes. */
   private terrainChanges: number = 0;
