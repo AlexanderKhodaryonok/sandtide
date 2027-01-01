@@ -40,7 +40,6 @@ import { EnemyRenderer } from "./EnemyRenderer";
 import { FalconetRenderer } from "./FalconetRenderer";
 import { GpuFrameTimer } from "./GpuFrameTimer";
 import { GridChangeTracker } from "./GridChangeTracker";
-import { MountainMesher } from "./MountainMesher";
 import type { PlantedTreeEvent } from "./propPlacement";
 import type { RemovedTreeEvent } from "./WoodcutterHutRenderer";
 import { PropRenderer } from "./PropRenderer";
@@ -130,7 +129,7 @@ const CAMERA_COLLISION_JUMP_MIN = 2;
 const CAMERA_COLLISION_LIFT_RATE = 2;
 const CAMERA_COLLISION_LIFT_SAMPLES = 4;
 // Polar limits keep the view off the exact zenith (no gimbal lock when orbiting)
-// and above the horizon enough that the camera cannot slip under mountain ridges.
+// and above the horizon enough that the camera cannot slip under rock ridges.
 const CAMERA_MIN_POLAR_ANGLE = Math.PI * 0.12;
 const CAMERA_MAX_POLAR_ANGLE = Math.PI * 0.4;
 // Panning is clamped to the island plus this many cells so the island cannot be lost off-screen.
@@ -264,11 +263,9 @@ export class VoxelScene {
   private readonly waterPlane: THREE.Mesh;
   private readonly waterNormal: THREE.CanvasTexture;
   private readonly sandBuilder: SandTerrainBuilder;
-  private readonly mountainBuilder = new MountainMesher();
   private readonly changeTracker: GridChangeTracker;
   private readonly dirtyTerrain = new Set<string>();
   private readonly dirtyProps = new Set<string>();
-  private readonly changedTerrainCells: { x: number; z: number }[] = [];
   private initialized = false;
   private readonly unitMesh: THREE.Mesh;
   private readonly unitBlob: BlobShadowBatch;
@@ -334,8 +331,6 @@ export class VoxelScene {
   private viewportPixelRatio = 0;
 
   private readonly columnTopSolid: Int16Array;
-  private readonly mountainProbe: SurfaceProbe = { height: 0, normalY: 1, rock: true };
-  private readonly sandProbe: SurfaceProbe = { height: 0, normalY: 1, rock: false };
   private readonly surfaceProbe: SurfaceProbe = { height: 0, normalY: 1, rock: false };
   private readonly waterProbe: SurfaceProbe = { height: 0, normalY: 1, rock: false };
   private lastUnitTick = -1;
@@ -476,7 +471,7 @@ export class VoxelScene {
 
     this.scene.add(
       this.waterPlane, this.terrainGroup, this.sandBuilder.group,
-      this.mountainBuilder.group, this.waterMesh, this.unitMesh, this.goalMarker
+      this.waterMesh, this.unitMesh, this.goalMarker
     );
     this.buildingRenderer = new BuildingRenderer(this.scene);
     this.falconetRenderer = new FalconetRenderer(this.scene);
@@ -903,7 +898,6 @@ export class VoxelScene {
     const margin = this.sandBuilder.haloMargin;
     this.changeTracker.syncTerrainColumn(grid, x, z, (cx, cz) => {
       markChunkForCell(this.dirtyTerrain, cx, cz, grid.width, grid.depth, margin);
-      this.changedTerrainCells.push({ x: cx, z: cz });
     });
   }
 
@@ -1552,7 +1546,7 @@ export class VoxelScene {
   /**
    * Keeps the orbit target over the island and above the rendered terrain. X/Z are clamped
    * to the island; Y rides the sampled surface plus a lift so the boom never starts inside
-   * a mountain. Rising ground lifts the target at once, dropping ground eases it down.
+   * rising terrain. Rising ground lifts the target at once, dropping ground eases it down.
    * The camera moves by the same delta, preserving the orbit angle and zoom distance.
    */
   private clampCameraTarget(dt: number): void {
@@ -1923,7 +1917,7 @@ export class VoxelScene {
     return { x: aim.goal.x, y: aim.goal.y, z: aim.goal.z, facing: aim.facing };
   }
 
-  /** Topmost rendered terrain height (mountain or smoothed land) at a world point. */
+  /** Topmost rendered terrain height (smoothed land) at a world point. */
   public getSurfaceHeightAt(wx: number, wz: number): number {
     return this.sampleRenderedSurface(wx, wz, this.surfaceProbe)
       ? this.surfaceProbe.height
@@ -1933,23 +1927,7 @@ export class VoxelScene {
   private sampleRenderedSurface(
     wx: number, wz: number, out: SurfaceProbe
   ): boolean {
-    const hasMountain = this.mountainBuilder.sampleSurface(wx, wz, this.mountainProbe);
-    const hasGround = this.sandBuilder.sampleSurface(wx, wz, this.sandProbe);
-    let source: SurfaceProbe | null = null;
-    if (hasMountain && hasGround) {
-      source = this.mountainProbe.height >= this.sandProbe.height
-        ? this.mountainProbe
-        : this.sandProbe;
-    } else if (hasMountain) {
-      source = this.mountainProbe;
-    } else if (hasGround) {
-      source = this.sandProbe;
-    }
-    if (source === null) return false;
-    out.height = source.height;
-    out.normalY = source.normalY;
-    out.rock = source.rock;
-    return true;
+    return this.sandBuilder.sampleSurface(wx, wz, out);
   }
 
   private refreshWaterOccluders(dirty?: Set<string>): void {
@@ -2041,7 +2019,6 @@ export class VoxelScene {
     }
     this.changeTracker.syncTerrain((x, z) => {
       markChunkForCell(this.dirtyTerrain, x, z, grid.width, grid.depth, terrainMargin);
-      this.changedTerrainCells.push({ x, z });
     });
     const plantedTrees: PlantedTreeEvent[] = [];
     const removedTrees: RemovedTreeEvent[] = [];
@@ -2065,15 +2042,11 @@ export class VoxelScene {
     if (!this.initialized) {
       this.initialized = true;
       this.sandBuilder.rebuildAll(grid);
-      this.mountainBuilder.rebuildAll(grid);
-      this.mountainBuilder.updateLod(this.camera.position, performance.now(), true);
       this.gridBuilder.rebuildAll(grid, this.terrainGroup);
       this.refreshWaterOccluders();
       const sampleSurface = (wx: number, wz: number, out: SurfaceProbe): boolean =>
         this.sampleRenderedSurface(wx, wz, out);
-      this.propRenderer.rebuildAll(
-        grid, sampleSurface, this.mountainBuilder.vegetationCeiling
-      );
+      this.propRenderer.rebuildAll(grid, sampleSurface);
       this.roadMesher.rebuild(this.sim.roads, grid, (x, z) => this.getSurfaceHeightAt(x, z));
       this.lanternRenderer.sync(this.sim.roads, (x, z) => this.getSurfaceHeightAt(x, z), grid.terrainVersion);
       this.lastRoadVersion = this.sim.roads.version;
@@ -2088,7 +2061,6 @@ export class VoxelScene {
       const roadsChanged = this.sim.roads.version !== this.lastRoadVersion;
       if (terrainChanged) {
         this.sandBuilder.rebuildDirty(grid, this.dirtyTerrain);
-        this.mountainBuilder.rebuildDirty(grid, this.changedTerrainCells);
         this.gridBuilder.rebuildDirty(grid, this.dirtyTerrain);
         this.refreshWaterOccluders(this.dirtyTerrain);
       }
@@ -2098,9 +2070,7 @@ export class VoxelScene {
         const propDirty = new Set<string>();
         for (const key of this.dirtyTerrain) propDirty.add(key);
         for (const key of this.dirtyProps) propDirty.add(key);
-        this.propRenderer.rebuildDirty(
-          grid, propDirty, sampleSurface, this.mountainBuilder.vegetationCeiling
-        );
+        this.propRenderer.rebuildDirty(grid, propDirty, sampleSurface);
         this.invalidateShadows();
       }
       if (roadsChanged || terrainChanged) {
@@ -2118,7 +2088,6 @@ export class VoxelScene {
       this.dirtyTerrain.clear();
       this.dirtyProps.clear();
     }
-    this.changedTerrainCells.length = 0;
 
     const waterGrid = this.sim.grid;
     if (
@@ -2174,10 +2143,6 @@ export class VoxelScene {
       this.getDraftLink(),
       this.sim.combatTick
     );
-    if (this.mountainBuilder.updateLod(this.camera.position, now)) {
-      // Mountains are shadow casters: a LOD swap changes what the cached shadow map holds.
-      this.invalidateShadows();
-    }
     this.gpuTimer.begin();
     this.renderer.render(this.scene, this.camera);
     this.lastGpuFrameMs = this.gpuTimer.end();
@@ -2359,8 +2324,6 @@ export class VoxelScene {
     this.propRenderer.dispose();
     this.gridBuilder.dispose();
     this.sandBuilder.dispose();
-    this.scene.remove(this.mountainBuilder.group);
-    this.mountainBuilder.dispose();
     this.resizeObserver.disconnect();
     if (this.pixelRatioQuery !== null) {
       this.pixelRatioQuery.removeEventListener("change", this.onPixelRatioChange);

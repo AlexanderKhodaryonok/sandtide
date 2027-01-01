@@ -26,7 +26,7 @@ export class VoxelGridBlocks extends VoxelGridBase {
     }
 
     const previousType = this.blockType[idx] as BlockType;
-    // Mountain rock is permanent island terrain: it cannot be dug out or replaced.
+    // Rock is permanent island terrain: it cannot be dug out or replaced.
     if (isSlopeOrCliffBlock(previousType) && type !== previousType) return false;
     if (this.propType[idx] !== 0 && type !== BlockType.Air) return false;
     if (previousType === BlockType.DrySand && type !== BlockType.DrySand) this.drySandCountValue--;

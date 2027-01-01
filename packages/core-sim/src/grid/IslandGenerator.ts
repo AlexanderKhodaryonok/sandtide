@@ -2,9 +2,8 @@ import gridConfig from "../../../shared-data/grid.json";
 import terrainConfig from "../../../shared-data/terrain.json";
 import { SeededRandom } from "../math/SeededRandom";
 import { BlockType } from "./BlockType";
-import { MOUNTAIN_CLIFF, MOUNTAIN_SLOPE, MountainField } from "./MountainGenerator";
 import {
-  markMountainTreeBuffer, placeBeachProps, placeBoulders, placeForestTrees, placeOreVeins
+  placeBeachProps, placeBoulders, placeForestTrees, placeOreVeins
 } from "./PropPlacer";
 import { placeGraniteDeposits } from "./GraniteDepositPlacer";
 import { GenerationContext, createGenerationContext } from "./TerrainContext";
@@ -12,9 +11,8 @@ import { valueNoise } from "./TerrainNoise";
 import { VoxelGrid } from "./VoxelGrid";
 
 /**
- * Builds the whole island deterministically: organic coastline, beach shore,
- * tropical grove and an interior mountain massif of terraced slope rock and
- * jagged cliff ridges. All randomness comes from the supplied SeededRandom.
+ * Builds the whole island deterministically: organic coastline, beach shore and
+ * tropical grove. All randomness comes from the supplied SeededRandom.
  */
 export class IslandGenerator {
   public static generate(grid: VoxelGrid, rng: SeededRandom): void {
@@ -25,7 +23,6 @@ export class IslandGenerator {
     const ctx = createGenerationContext(grid, rng, centerX, centerZ, radius);
     markSpawnClearings(ctx);
     fillBiomes(ctx, rng.nextInt(1, 0x7fffffff));
-    markMountainTreeBuffer(ctx);
     placeOreVeins(ctx);
     placeGraniteDeposits(ctx);
     placeForestTrees(ctx);
@@ -80,7 +77,6 @@ function markSpawnClearings(ctx: GenerationContext): void {
 function fillBiomes(ctx: GenerationContext, seed: number): void {
   const grid = ctx.grid;
   const cfg = terrainConfig;
-  const field = new MountainField(ctx, seed);
   const beachSeed = seed + 211;
   const baseBeach = Math.max(
     cfg.beach.minWidthCells, Math.round(ctx.radius * cfg.beach.widthRatio)
@@ -90,18 +86,6 @@ function fillBiomes(ctx: GenerationContext, seed: number): void {
     for (let x = 0; x < grid.width; x++) {
       const flat = grid.getFlatIndex(x, z);
       if (grid.seaMask[flat] === 1) continue;
-
-      const mKind = field.kindAt(flat);
-      if (mKind === MOUNTAIN_SLOPE) {
-        const top = field.topAt(flat);
-        for (let y = 0; y <= top; y++) grid.setGeneratedBlock(x, y, z, BlockType.SlopeRock);
-        continue;
-      }
-      if (mKind === MOUNTAIN_CLIFF) {
-        const top = field.topAt(flat);
-        for (let y = 0; y <= top; y++) grid.setGeneratedBlock(x, y, z, BlockType.CliffRock);
-        continue;
-      }
 
       const jitter = (valueNoise(x * cfg.beach.widthNoiseScale, z * cfg.beach.widthNoiseScale, beachSeed) - 0.5) *
         cfg.beach.widthJitterCells * 2;

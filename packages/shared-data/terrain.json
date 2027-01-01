@@ -37,32 +37,6 @@
     "minCoastCells": 3,
     "attemptsPerBoulder": 40
   },
-  "mountain": {
-    "radiusXRatio": 0.33,
-    "radiusZRatio": 0.29,
-    "edgeNoiseScale": 0.05,
-    "edgeJitter": 0.24,
-    "terraceInnerRadiusRatio": 0.5,
-    "terraceMinTopY": 1,
-    "terraceMaxTopY": 3,
-    "terraceNoiseScale": 0.06,
-    "terraceNoiseAmplitude": 0.15,
-    "cliffMinTopY": 3,
-    "cliffMaxTopY": 5,
-    "cliffNoiseScale": 0.1,
-    "cliffNoiseAmplitude": 0.8,
-    "cliffEdgeNoiseAmplitude": 0.26,
-    "cliffPeaks": [
-      { "u": -0.38, "v": -0.28, "radiusRatio": 0.42, "topY": 5 },
-      { "u": -0.16, "v": 0.34, "radiusRatio": 0.38, "topY": 5 },
-      { "u": 0.4, "v": 0.0, "radiusRatio": 0.44, "topY": 5 }
-    ],
-    "gorgeAnglesDeg": [90],
-    "gorgeWidthCells": 5,
-    "gorgeMeanderCells": 1.5,
-    "gorgeMeanderFrequency": 2.4,
-    "treeBufferCells": 2
-  },
   "oreVeins": {
     "countPerRadius": 0.2,
     "minVeins": 14,
