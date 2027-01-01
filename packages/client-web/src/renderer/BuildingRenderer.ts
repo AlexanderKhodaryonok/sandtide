@@ -20,6 +20,7 @@ import { createPowderMillModel } from "./buildings/PowderMillModel";
 import { createQuarryModel } from "./buildings/QuarryModel";
 import { createSawmillModel } from "./buildings/SawmillModel";
 import { createSmelteryModel } from "./buildings/SmelteryModel";
+import { createSmokehouseModel } from "./buildings/SmokehouseModel";
 import { createTavernModel } from "./buildings/TavernModel";
 import { TradingPierModel, createTradingPierModel } from "./buildings/TradingPierModel";
 import { createWarehouseModel } from "./buildings/WarehouseModel";
@@ -39,6 +40,7 @@ const MODEL_FACTORIES: Partial<Record<BuildingType, () => BuildingModel>> = {
   [BuildingType.Windmill]: createWindmillModel,
   [BuildingType.Bakery]: createBakeryModel,
   [BuildingType.PigFarm]: createPigFarmModel,
+  [BuildingType.Smokehouse]: createSmokehouseModel,
   [BuildingType.Distillery]: createDistilleryModel,
   [BuildingType.Quarry]: createQuarryModel,
   [BuildingType.CoalMine]: createCoalMineModel,

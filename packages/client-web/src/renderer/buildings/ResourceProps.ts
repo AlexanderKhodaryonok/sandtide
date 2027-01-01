@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import {
-  BARK, FISH_BLUE, FISH_EYE, FISH_SILVER, GOLD, GOLD_DARK, LOG_END, SLATE, SLATE_LIGHT,
+  BARK, FISH_BLUE, FISH_EYE, FISH_SILVER, GOLD, GOLD_DARK, LOG_END, ROPE, SLATE, SLATE_LIGHT,
   WOOD_DARK, makeCaneSheaf, makeWheatSheaf, part, standardMaterial
 } from "./BuildingParts";
 import { PIG_MATERIAL, PIG_PINK, pigStaticGeometry } from "./PigFigure";
@@ -415,5 +415,57 @@ export class FishRack {
   public setCount(count: number): void {
     const n = Math.min(Math.max(Math.round(count), 0), this.fish.length);
     for (let i = 0; i < this.fish.length; i++) this.fish[i].visible = i < n;
+  }
+}
+
+const SALT_PORK_MEAT = standardMaterial(0xa8433a, 0.86, 0.02, false, true);
+const SALT_PORK_FAT = standardMaterial(0xe8cfae, 0.9, 0.01, false, true);
+const SALT_PORK_RIND = standardMaterial(0x7a2f2a, 0.88, 0.03, false, true);
+const SALT_PORK_BONE = standardMaterial(0xf1e4c9, 0.82, 0.01, false, true);
+const SALT_PORK_GEO = new THREE.SphereGeometry(0.105, 10, 7);
+const SALT_PORK_BONE_GEO = new THREE.CylinderGeometry(0.018, 0.026, 0.11, 6);
+const SALT_PORK_TWINE_GEO = new THREE.TorusGeometry(0.076, 0.012, 5, 10);
+
+/** One bone-in cured ham, rind-side out and tied with butcher's twine. */
+export function makeSaltPork(index = 0): THREE.Group {
+  const ham = new THREE.Group();
+  const meat = part(ham, SALT_PORK_GEO, SALT_PORK_MEAT, 0, 0.078, 0, 0, 0, 0);
+  meat.scale.set(1.22, 0.82, 0.85);
+  const rind = part(ham, SALT_PORK_GEO, SALT_PORK_RIND, 0.012, 0.112, -0.018, 0, 0, 0.1);
+  rind.scale.set(0.92, 0.42, 0.7);
+  const fat = part(ham, SALT_PORK_GEO, SALT_PORK_FAT, -0.018, 0.066, 0.055 * (index % 2 === 0 ? 1 : -1), 0, 0, 0);
+  fat.scale.set(0.62, 0.36, 0.25);
+  const bone = part(ham, SALT_PORK_BONE_GEO, SALT_PORK_BONE, 0.145, 0.083, 0, 0, 0, -0.42);
+  bone.scale.set(0.62, 0.85, 0.62);
+  part(ham, SALT_PORK_TWINE_GEO, ROPE, 0.01, 0.078, 0, 0, 0.3, Math.PI / 2);
+  return ham;
+}
+
+/** Crooked stack of cured hams revealed bottom-up; one SaltPork unit per ham. */
+export class SaltPorkPile {
+  public readonly root = new THREE.Group();
+  private readonly hams: THREE.Group[] = [];
+
+  public constructor(maxCount: number) {
+    for (let i = 0; i < maxCount; i++) {
+      const layer = Math.floor(i / 2);
+      const column = i % 2;
+      const ham = makeSaltPork(i);
+      ham.position.set(
+        column === 0 ? -0.115 : 0.115,
+        0.006 + layer * 0.105,
+        (column === 0 ? 0.02 : -0.018) + (layer % 2) * 0.015
+      );
+      ham.rotation.y = (column === 0 ? 0.12 : -0.1) + (i % 3 - 1) * 0.08;
+      ham.scale.setScalar(0.78);
+      ham.visible = false;
+      this.root.add(ham);
+      this.hams.push(ham);
+    }
+  }
+
+  public setCount(count: number): void {
+    const n = Math.min(Math.max(Math.round(count), 0), this.hams.length);
+    for (let i = 0; i < this.hams.length; i++) this.hams[i].visible = i < n;
   }
 }

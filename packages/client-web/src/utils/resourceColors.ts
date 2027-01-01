@@ -21,7 +21,8 @@ export const RESOURCE_COLORS: ReadonlyMap<ResourceType, number> = new Map<Resour
   [ResourceType.Grain, 0xedc458],
   [ResourceType.Pig, 0xf2a3b3],
   [ResourceType.Flour, 0xf5ead4],
-  [ResourceType.Hardtack, 0xe3b563]
+  [ResourceType.Hardtack, 0xe3b563],
+  [ResourceType.SaltPork, 0xb4534a]
 ]);
 
 export function resourceColorHex(type: ResourceType): number {

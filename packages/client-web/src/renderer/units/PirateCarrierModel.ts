@@ -714,6 +714,31 @@ function buildCargoPig(b: UnitPartBuilder): void {
   b.add(new THREE.BoxGeometry(0.026, 0.15, 0.2), P.rope, { y: 0.1, rz: 0.1 });
 }
 
+function buildCargoSaltPork(b: UnitPartBuilder): void {
+  // A shallow salt-dusted tub carrying two bone-in cured hams tied with twine.
+  b.add(new THREE.CylinderGeometry(0.17, 0.15, 0.075, 10), 0x6b4423, { y: 0.04 });
+  b.add(new THREE.TorusGeometry(0.163, 0.018, 5, 10), 0x3b2a1e, { y: 0.08, rx: Math.PI / 2 });
+  b.add(new THREE.CylinderGeometry(0.145, 0.145, 0.018, 10), 0xf1e4c9, { y: 0.07 });
+  const hams = [
+    { x: -0.062, y: 0.145, z: 0.018, ry: 0.3, rz: 0.15, c: 0xa8433a },
+    { x: 0.064, y: 0.145, z: -0.018, ry: -0.4, rz: -0.2, c: 0x933a34 }
+  ];
+  for (const ham of hams) {
+    b.add(new THREE.SphereGeometry(0.082, 9, 7), ham.c, {
+      x: ham.x, y: ham.y, z: ham.z, sx: 1.15, sy: 0.82, sz: 0.78, ry: ham.ry, rz: ham.rz
+    });
+    b.add(new THREE.SphereGeometry(0.055, 7, 5), 0x7a2f2a, {
+      x: ham.x - 0.012, y: ham.y + 0.03, z: ham.z - 0.012, sx: 0.95, sy: 0.42, sz: 0.62, ry: ham.ry
+    });
+    b.add(new THREE.CylinderGeometry(0.015, 0.02, 0.09, 6), 0xf1e4c9, {
+      x: ham.x + (ham.x < 0 ? -0.105 : 0.105), y: ham.y + 0.005, z: ham.z, rz: ham.x < 0 ? 0.7 : -0.7
+    });
+    b.add(new THREE.TorusGeometry(0.067, 0.011, 5, 8), P.rope, {
+      x: ham.x, y: ham.y, z: ham.z, ry: 0.2, rz: Math.PI / 2
+    });
+  }
+}
+
 function buildCargoFallback(b: UnitPartBuilder): void {
   b.add(new THREE.BoxGeometry(0.29, 0.17, 0.215), 0xffffff, { y: 0.085 });
   for (const y of [0.045, 0.125]) {
@@ -744,7 +769,8 @@ const CARGO_BUILDERS: readonly {
   { type: ResourceType.Grain, build: buildCargoGrain },
   { type: ResourceType.Pig, build: buildCargoPig },
   { type: ResourceType.Flour, build: buildCargoFlour },
-  { type: ResourceType.Hardtack, build: buildCargoHardtack }
+  { type: ResourceType.Hardtack, build: buildCargoHardtack },
+  { type: ResourceType.SaltPork, build: buildCargoSaltPork }
 ];
 
 /** Visual carrier variants; all share CARRIER_LAYOUT so one animator drives them. */

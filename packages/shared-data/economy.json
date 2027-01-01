@@ -35,6 +35,12 @@
       "category": "Food",
       "nutrition": 2
     },
+    "SaltPork": {
+      "label": "Солонина",
+      "costLabel": "солонины",
+      "category": "Food",
+      "nutrition": 4
+    },
     "Rum": {
       "label": "Ром",
       "costLabel": "рома"
@@ -94,6 +100,7 @@
     "Pig": 0,
     "Flour": 0,
     "Hardtack": 0,
+    "SaltPork": 0,
     "Rum": 10,
     "Coal": 0,
     "IronOre": 0,
@@ -114,6 +121,7 @@
     "Pig": 10000,
     "Flour": 10000,
     "Hardtack": 10000,
+    "SaltPork": 10000,
     "Rum": 10000,
     "Coal": 10000,
     "IronOre": 10000,
@@ -145,6 +153,7 @@
       "Pig",
       "Flour",
       "Hardtack",
+      "SaltPork",
       "Fish",
       "Bread",
       "CrabMeat",
@@ -167,32 +176,52 @@
     "offers": {
       "BuyCoal": {
         "label": "Купить уголь",
-        "give": { "Doubloons": 2 },
-        "receive": { "Coal": 3 },
+        "give": {
+          "Doubloons": 2
+        },
+        "receive": {
+          "Coal": 3
+        },
         "cycleSec": 4
       },
       "BuyIron": {
         "label": "Купить железо",
-        "give": { "Doubloons": 3 },
-        "receive": { "Iron": 1 },
+        "give": {
+          "Doubloons": 3
+        },
+        "receive": {
+          "Iron": 1
+        },
         "cycleSec": 5
       },
       "BuyGranite": {
         "label": "Купить гранит",
-        "give": { "Doubloons": 2 },
-        "receive": { "Granite": 2 },
+        "give": {
+          "Doubloons": 2
+        },
+        "receive": {
+          "Granite": 2
+        },
         "cycleSec": 4
       },
       "SellRum": {
         "label": "Продать ром",
-        "give": { "Rum": 2 },
-        "receive": { "Doubloons": 3 },
+        "give": {
+          "Rum": 2
+        },
+        "receive": {
+          "Doubloons": 3
+        },
         "cycleSec": 4
       },
       "SellIron": {
         "label": "Продать железо",
-        "give": { "Iron": 1 },
-        "receive": { "Doubloons": 2 },
+        "give": {
+          "Iron": 1
+        },
+        "receive": {
+          "Doubloons": 2
+        },
         "cycleSec": 4
       }
     }
@@ -501,6 +530,35 @@
       },
       "outputs": {
         "Pig": 1
+      }
+    },
+    "Smokehouse": {
+      "label": "Коптильня",
+      "note": "коптит солонину из свинины",
+      "size": 3,
+      "buildCost": {
+        "Planks": 12,
+        "Granite": 4
+      },
+      "allowedTerrains": [
+        "Grove",
+        "Rock"
+      ],
+      "spawnsCarrier": true,
+      "carrierCount": 1,
+      "access": {
+        "side": "south",
+        "offset": 0,
+        "spur": 0.9
+      },
+      "cycleSec": 8,
+      "inputBufferMax": 4,
+      "outputBufferMax": 8,
+      "inputs": {
+        "Pig": 1
+      },
+      "outputs": {
+        "SaltPork": 2
       }
     },
     "Quarry": {
