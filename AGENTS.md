@@ -24,7 +24,7 @@ Write all `packages/core-sim` code for 1:1 translation to C#:
 - **Biomes (coast → interior):**
   1. **Beach Shore (`Y=0..1`, `DrySand`/`WetSand`):** landing, piers, fishing; salt works and sand quarrying are planned. Dry sand erodes in `2s` on water contact.
   2. **Tropical Grove (`Y=1..2`, `GrassSoil`):** forest (`ForestTree`), farms; crab farms are planned. Resists normal water flow.
-  3. **Rocky Plateau (`SlopeRock` terraces `Y=1..3`, `CliffRock` peaks `Y=3..5`):** indestructible/high-HP stone, mines, quarries, narrow chokepoints; the citadel is planned.
+  3. **Rocky Massifs (interior):** three massifs; flat walkable `SlopeRock` foothill around indestructible `CliffRock` cores, carved mine yards and deposits (details: `documents/ISLAND_BIOMES.md`); citadel planned.
 - **Props Layer:** `propType: Uint8Array` (`0=None`, `1=PalmTree`, `2=ForestTree`, `3=Boulder`, `4=OreVein`, `5=SugarCaneCrop`, `6=GraniteDeposit`, `7=WheatCrop`) and `propGrowth: Uint8Array` (`0..100`). Trees and boulders block `A*` until harvested; crops are walkable but block buildings and roads; ore veins and granite deposits are non-blocking markers.
 - **Living field farms (`CaneFarm`, `WheatFarm`):** a `2×2` farm claims circular fields around it (`fieldCount`/`fieldRadius` from `economy.json`), reserving their cells in flat `fieldMask: Uint8Array` (walkable, closed to buildings, roads and block edits). The shared `FarmWorker` lives `Inside`, emerges to harvest mature beds (`propGrowth >= 100`, bed resets to `minGrowth`) into the configured output, plants free cells of its own fields when no bed is mature, and returns `Inside` when idle. Harvest/plant timings and crop growth come from `economy.json` / `terrain.json`. Demolition clears fields, crops and mask; placement rejects with `NotEnoughFieldSpace`.
 - **Workshops & heavy industry:** `Windmill`, `Bakery`, `PigFarm`, `Smokehouse`, `Distillery`, `Smeltery`, `PowderMill`, `Mint` use the generic `Workshop`. `CoalMine` on `SlopeRock` (endless rock); `IronMine` on `SlopeRock` next to a finite `OreVein` (`depositDamage` per cycle). Mines and quarry consume `Food`; where `boostInput` is set, `Rum` speeds the cycle. All recipes, costs, sizes, buffers and boosts (including `FalconetTurret` and `Shieldbearers`) live in `economy.json`.
@@ -36,7 +36,7 @@ Write all `packages/core-sim` code for 1:1 translation to C#:
 - **Building visuals:** `documents/BUILDING_STYLE_GUIDE.md` is the single source for models, buffer-driven visuals and previews — other documents link to it instead of copying; do not duplicate visual specs here.
 
 ## 4. `client-web` Rules
-- **Renderer:** pure Three.js (NO `@react-three/fiber`). Terrain/water via smoothed surface mesh / `InstancedMesh` with vertex-color transitions (sand → grass → rock) and jittered props. Interpolate entity transforms between ticks.
+- **Renderer:** pure Three.js (NO `@react-three/fiber`). Terrain/water via smoothed surface mesh / `InstancedMesh` with vertex-color transitions (sand → grass → rock) and jittered props; static rock layer in `MountainTerrainBuilder` (see `documents/stack-and-arch.md`). Interpolate entity transforms between ticks.
 - **Threading:** `SimulationEngine` runs on the main thread today (`App.tsx`); moving it into a Web Worker with `Transferable` buffers is planned (`FPS_ANALYSIS.md` §15).
 - **UI:** React + Zustand (inline styles; Tailwind is not wired) for 2D HUD only. Throttle state sync to `250ms` (4 Hz).
 

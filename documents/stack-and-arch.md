@@ -31,7 +31,8 @@ packages/
 ├── shared-data/   # Чистые JSON-конфиги: economy, terrain, grid, materials,
 │                  # pathfinding, roads, siege, units
 ├── core-sim/      # Детерминированная симуляция без браузерных API
-│   ├── src/grid/    # VoxelGrid, Pathfinder, RoadGraph, PropType, PropGrowthSystem
+│   ├── src/grid/    # VoxelGrid, Pathfinder, RoadGraph, PropType, PropGrowthSystem,
+│   │                # MountainGenerator/MountainField/MountainBays/MountainAccess/MountainLayout
 │   ├── src/water/   # WaterSystem, WaveSystem
 │   ├── src/economy/ # BuildingManager, Workshop, FieldFarm/FarmField, CaneFarm, WheatFarm, логистика
 │   ├── src/combat/  # Отряды, враги, осада, артиллерия
@@ -41,13 +42,22 @@ packages/
 │   └── tests/       # Vitest-тесты критичных алгоритмов
 └── client-web/    # Vite + React + Zustand + Three.js
     └── src/
-        ├── renderer/ # VoxelScene, PropRenderer, BuildingRenderer, FarmFieldView, CaneFarmRenderer, WheatFarmRenderer, WindmillModel и модели
+        ├── renderer/ # VoxelScene, PropRenderer, BuildingRenderer, FarmFieldView, CaneFarmRenderer, WheatFarmRenderer, WindmillModel и модели;
+        │             # SandTerrainBuilder, MountainTerrainBuilder, MountainRockMaterial
         ├── store/    # useGameStore (Zustand)
         ├── ui/       # React-оверлеи
         └── utils/    # Вспомогательные функции HUD, поворотов зданий и общая математика (math.ts, angles.ts)
 ```
 
 Никакой файл внутри `packages/core-sim` не импортирует код из `packages/client-web`; `packages/shared-data` содержит только JSON и метаданные пакета.
+
+### 3.1. Генерация и рендер гор
+
+* `IslandGenerator.generate(grid, rng)` возвращает `MountainMassifLayout` (`kind`, `top`, `sites`) и вызывает `MountainGenerator.generate(ctx, seed)` после базовых биомов, до расстановки руды, гранита, леса и валунов.
+* `MountainField` строит ядро `CliffRock` из перекрывающихся куполов (`terrain.json → mountain.massifs[].lobes`) и плоское предгорье `SlopeRock` на высоте рощи (BFS-кайма с шумовым расширением); `MountainBays` вырезает дворы `7×5` и резервирует заезды (`MountainAccess`), `MountainGenerator` записывает блоки, гарантированные `OreVein`/`GraniteDeposit` и `mountainBuffer`.
+* Логические гарантии: все клетки предгорья имеют `top = 1` (без ступеней), до трёх дворов на массив с хотя бы одним допустимым размещением `CoalMine`/`IronMine`/`Quarry`, все заезды достижимы от центральной рощи; `CliffRock` и `SlopeRock` не повреждаются `BlockEditor`.
+* Клиентский `MountainTerrainBuilder` строит статичный скальный меш по сетке (чанки `32×32`, один раз при инициализации): вершины `SlopeRock` плоские на точной логической высоте, высота `CliffRock` зависит от глубины внутри ядра (низкий каменный край → крутой пояс → гребни) с 2×2 подразбиением вершин, материал — общий `MeshStandardMaterial` с двумя тайловыми текстурами `512×512` (`MountainRockMaterial`), без LOD и процедурного шума в шейдере.
+* `SandTerrainBuilder` включает низкие колонки `SlopeRock` в общий heightfield (чтобы трава у подножия не проседала и не открывала воду), а внешние клетки скального меша получают плавное окрашивание в цвет травы (`greenFade`); `VoxelScene` опрашивает `MountainTerrainBuilder.sampleSurface` раньше `SandTerrainBuilder`.
 
 ---
 
