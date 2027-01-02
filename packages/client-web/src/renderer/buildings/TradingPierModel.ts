@@ -22,7 +22,7 @@ const HALF_PI = Math.PI / 2;
 const TAU = Math.PI * 2;
 const DECK_GROUP_Y = 0.1;
 const WALK_Y = 0.202;
-// The island's water surface is 0.36 world units above 0, while a y=1 building root sits at 0.5.
+// The game places the pier root at grid.seaLevel + 0.14; the water plane is 0.14 world units below it.
 const WATER_LOCAL_Y = -0.14;
 const STILT_BOTTOM_Y = -0.44;
 const FOOTPRINT_FRONT_Z = 1.5;

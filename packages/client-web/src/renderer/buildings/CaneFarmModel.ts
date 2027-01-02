@@ -51,7 +51,7 @@ function addBox(
 /**
  * Cane farm: a crooked planter's hut under a giant sagging straw hat roof,
  * with a tied giant cane sheaf landmark, hanging cane and an open harvest crate
- * by the porch. The planter, circular fields and crops are drawn by CaneFarmRenderer.
+ * by the porch. The planter, circular fields and crops are not part of this model; fields and crops are drawn by FieldFarmRenderer.
  */
 class CaneFarmModel implements BuildingModel {
   public readonly root = new THREE.Group();

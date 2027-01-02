@@ -30,7 +30,7 @@ const MIN_BASELINE_DELTA_MS = 2;
 /**
  * Resolution state machine driven by presented frame cadence and measured frame load.
  * Load comes from the GPU timer when available, otherwise from CPU work time.
- * Kept free of Three.js / DOM so VoxelScene only applies the returned scale.
+ * Kept free of Three.js / DOM so WorldScene can apply the returned scale.
  */
 export class AdaptiveResolution {
   private index = 0;

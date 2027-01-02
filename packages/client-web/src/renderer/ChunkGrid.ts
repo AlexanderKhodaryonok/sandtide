@@ -1,11 +1,12 @@
-// Shared 32 x 32 logical-cell chunk grid used by every terrain-dependent renderer.
+// Shared 32 x 32 logical-cell chunk grid helpers for heightmap overlays.
 // Chunks are aligned to the world grid: chunk (cx, cz) owns cells
 // [cx * CHUNK_SIZE, (cx + 1) * CHUNK_SIZE - 1] on both horizontal axes.
+// Currently exported for planned dirty-chunk updates; TerrainMesh is static.
 
 export const CHUNK_SIZE = 32;
 /**
- * Changes near a chunk border can reach neighbouring chunks through the sand
- * heightfield blur/normal halo, so mark a band of neighbouring chunks as well.
+ * Overlay changes near a chunk border can affect neighbouring chunk geometry
+ * (borders/normals), so mark a band of neighbouring chunks as well.
  */
 export const TERRAIN_CHUNK_MARGIN = 12;
 
