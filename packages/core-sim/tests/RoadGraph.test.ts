@@ -1,51 +1,31 @@
 import { describe, expect, it } from "vitest";
 import {
-  BlockType, BuildingManager, BuildingType, LogisticsManager, ResourceType, RoadGraph, RoadPlanner,
-  Sawmill, VoxelGrid, Warehouse, applyRoadPlan, pointSegmentDistanceSq, type RoadPoint
+  BuildingManager, BuildingType, HeightmapRoadGraph, LogisticsManager, ResourceType,
+  Sawmill, SurfaceType, Warehouse
 } from "../src";
 import { ensure } from "./testSetup";
+import { connectRoad, makeWorld } from "./worldSetup";
 
-function flatGrid(): VoxelGrid {
-  const grid = new VoxelGrid();
-  for (let z = 0; z < 12; z++) {
-    for (let x = 0; x < 20; x++) grid.setBlock(x, 0, z, BlockType.WetSand);
-  }
-  return grid;
-}
-
-function distanceToRoute(points: readonly RoadPoint[], x: number, z: number): number {
-  let best = Number.POSITIVE_INFINITY;
-  for (let i = 0; i + 1 < points.length; i++) {
-    const d2 = pointSegmentDistanceSq(x, z, points[i].x, points[i].z, points[i + 1].x, points[i + 1].z);
-    if (d2 < best) best = d2;
-  }
-  return Math.sqrt(best);
-}
-
-describe("RoadGraph", () => {
-  it("plans a road around an obstacle and a carrier follows its waypoints", () => {
-    const grid = flatGrid();
-    for (let z = 1; z <= 8; z++) grid.setBlock(8, 1, z, BlockType.CliffRock);
-    const buildings = new BuildingManager(grid);
-    const warehouse = buildings.place(BuildingType.Warehouse, 2, 1, 3) as Warehouse;
-    const sawmill = buildings.place(BuildingType.Sawmill, 14, 1, 3) as Sawmill;
+describe("heightmap road logistics", () => {
+  it("plans a road around a cliff and a carrier follows its cells", () => {
+    const fixture = makeWorld(20, 12, SurfaceType.WetSand, 2);
+    for (let z = 1; z <= 8; z++) {
+      fixture.world.grid.elevation[fixture.world.flatIndex(8, z)] = 4;
+    }
+    const roads = new HeightmapRoadGraph(fixture.world, fixture.objects);
+    const buildings = new BuildingManager(fixture.world, fixture.objects, undefined, roads);
+    const warehouse = buildings.place(BuildingType.Warehouse, 2, 3) as Warehouse;
+    const sawmill = buildings.place(BuildingType.Sawmill, 14, 3) as Sawmill;
+    ensure(warehouse !== null && sawmill !== null, "warehouse and sawmill");
     ensure(sawmill.receiveGoods(ResourceType.Logs, 1), "sawmill logs");
 
-    const roads = new RoadGraph();
-    roads.attachBuilding(warehouse.id, warehouse.getDoorPoint(), warehouse.getLanternPoint());
-    roads.attachBuilding(sawmill.id, sawmill.getDoorPoint(), sawmill.getLanternPoint());
-    const plan = new RoadPlanner().plan(
-      grid, roads, warehouse.getLanternPoint(), sawmill.getLanternPoint()
-    );
-    ensure(plan.isValid, "road plan around the cliff wall");
-    expect(Math.max(...plan.waypoints.map((p) => p.z))).toBeGreaterThan(85);
-    applyRoadPlan(roads, plan);
+    const path = connectRoad(fixture, roads, warehouse, sawmill);
+    expect(Math.max(...Array.from(path).map((flat) => fixture.world.zOf(flat)))).toBeGreaterThan(8);
 
     const accessA = roads.getAccess(warehouse.id)!;
     const accessB = roads.getAccess(sawmill.id)!;
-    const route = roads.findRoute(accessA.doorNodeId, accessB.doorNodeId);
+    const route = roads.findRoute(accessA.doorFlat, accessB.doorFlat);
     expect(route).not.toBeNull();
-    const routePoints = route!.points;
 
     const logistics = new LogisticsManager(buildings, roads);
     let delivered = false;
@@ -54,16 +34,16 @@ describe("RoadGraph", () => {
     for (let tick = 0; tick < 600 && !delivered; tick++) {
       buildings.step();
       const events = logistics.step(100);
-      if (events.some((e) => e.building === warehouse.id && e.resource === ResourceType.Planks)) delivered = true;
+      if (events.some((e) => e.building === warehouse.id && e.resource === ResourceType.Planks)) {
+        delivered = true;
+      }
       const carrier = logistics.carriers[0];
       if (carrier !== undefined && carrier.isMoving) {
-        const x = carrier.positionX * 10;
-        const z = carrier.positionZ * 10;
-        maxCarrierZ = Math.max(maxCarrierZ, z);
-        if (distanceToRoute(routePoints, x, z) > 1.2) everyStepOnRoad = false;
+        maxCarrierZ = Math.max(maxCarrierZ, carrier.cellZ);
+        if (!roads.isCellRoutable(carrier.cellFlat)) everyStepOnRoad = false;
       }
     }
-    expect(everyStepOnRoad && maxCarrierZ > 85).toBe(true);
+    expect(everyStepOnRoad && maxCarrierZ > 8).toBe(true);
     expect(delivered).toBe(true);
   });
 });

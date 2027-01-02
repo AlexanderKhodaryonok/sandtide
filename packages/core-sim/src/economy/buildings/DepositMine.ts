@@ -1,44 +1,47 @@
-import { findNearestProp, PropMatch } from "../../grid/GridQuery";
-import { PropType } from "../../grid/PropType";
-import { VoxelGrid } from "../../grid/VoxelGrid";
+import { NaturalObjectType } from "../../terrain/TerrainSpecs";
+import { NaturalObject } from "../../world/NaturalObjectManager";
 import { BuildingRotation, BuildingType } from "./BuildingDef";
 import { BuildingWorld } from "./BuildingWorld";
 import { Workshop } from "./Workshop";
 
-/** Workshop that mines a finite deposit prop (granite outcrop or ore vein) within workRadius. */
+/** Workshop that mines a finite NaturalObject deposit (granite or ore vein) within workRadius. */
 export class DepositMine extends Workshop {
-  private readonly grid: VoxelGrid | null;
+  private targetId = -1;
 
   constructor(
-    id: number, type: BuildingType, x: number, y: number, z: number,
-    source?: BuildingWorld | VoxelGrid,
+    id: number, type: BuildingType, x: number, z: number, elevation: number,
+    private readonly world: BuildingWorld,
     rotation: BuildingRotation = BuildingRotation.None
   ) {
-    super(id, type, x, y, z, rotation);
-    this.grid = source === undefined ? null : source instanceof VoxelGrid ? source : source.grid;
+    super(id, type, x, z, elevation, rotation);
   }
 
   protected canStartCycle(): boolean {
-    if (this.def.requiresDeposit === PropType.None) return true;
-    return this.findDeposit() !== null;
+    if (this.def.requiresDeposit === NaturalObjectType.None) return true;
+    return this.resolveDeposit() !== null;
   }
 
   protected onCycleStarted(): void {
-    const grid = this.grid;
     const damage = this.def.depositDamage;
-    if (grid === null || damage <= 0) return;
-    const deposit = this.findDeposit();
+    if (damage <= 0) return;
+    const deposit = this.resolveDeposit();
     if (deposit === null) return;
-    grid.damageProp(deposit.x, deposit.y, deposit.z, damage);
+    this.world.objects.damage(deposit.id, damage);
   }
 
-  private findDeposit(): PropMatch | null {
-    const grid = this.grid;
+  private resolveDeposit(): NaturalObject | null {
     const required = this.def.requiresDeposit;
-    if (grid === null || required === PropType.None || this.def.workRadius <= 0) return null;
-    return findNearestProp(
-      grid, this.x, this.z, this.def.size, this.def.workRadius,
-      (type, hp) => type === required && hp > 0
+    if (required === NaturalObjectType.None || this.def.workRadius <= 0) return null;
+    const objects = this.world.objects;
+    const current = this.targetId >= 0 ? objects.get(this.targetId) : null;
+    if (current !== null && current.alive && current.hp > 0 && current.type === required) {
+      return current;
+    }
+    const nearest = objects.findNearestForFootprint(
+      this.x, this.z, this.def.size, this.def.size, this.def.workRadius,
+      (object) => object.type === required && object.hp > 0
     );
+    this.targetId = nearest === null ? -1 : nearest.id;
+    return nearest;
   }
 }

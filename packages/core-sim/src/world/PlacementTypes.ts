@@ -18,7 +18,10 @@ export enum PlaceRejectReason {
   NotNearShore = 13,
   AccessBlocked = 14,
   NotInWater = 15,
-  NotEnoughFieldSpace = 16
+  NotEnoughFieldSpace = 16,
+  AlreadyBuilt = 17,
+  NotEnoughResources = 18,
+  UnitInWay = 19
 }
 
 export interface FarmFieldPlan {

@@ -1,7 +1,8 @@
-import { BlockType } from "../grid/BlockType";
 import { CARRIER_CONFIG } from "../economy/logistics/LogisticsConfig";
-import { GridPos, Pathfinder } from "../grid/Pathfinder";
-import { VoxelGrid } from "../grid/VoxelGrid";
+import { HeightmapPathfinder } from "../world/HeightmapPathfinder";
+import { NaturalObjectManager } from "../world/NaturalObjectManager";
+import { canWalkStep } from "../world/WorldRules";
+import { WorldState } from "../world/WorldState";
 
 const MS_PER_SECOND = 1000;
 
@@ -25,21 +26,24 @@ export interface WalkerSpeed {
   readonly climbMsPerCell: number;
 }
 
+/** Cell on the heightmap, identified by x/z only. */
+export interface WalkerPos {
+  readonly x: number;
+  readonly z: number;
+}
+
 /**
- * A unit that walks the surfaces of a VoxelGrid along Pathfinder routes. It moves
- * one cell per step, timed by the carrier speed profile from economy.json. Where
- * it is inside the current step is stepElapsedMs / stepDurationMs; time only enters
- * through step(tickMs), so the result depends on the ticks alone.
+ * A unit that walks the heightmap along HeightmapPathfinder routes. It moves
+ * one cell per step, timed by the carrier speed profile from economy.json.
+ * Height is derived from the terrain rather than stored in the unit.
  */
 export class Walker {
   /** Cell the unit stands in: the last one it reached. While it walks, the one it is leaving. */
   public x: number;
-  public y: number;
   public z: number;
 
-  /** Cell the current step leads to. The same as x, y, z while the unit stands still. */
+  /** Cell the current step leads to. The same as x, z while the unit stands still. */
   public nextX: number;
-  public nextY: number;
   public nextZ: number;
 
   /** Time already put into the current step and time the whole step takes. */
@@ -48,46 +52,46 @@ export class Walker {
 
   /** Goal of the latest move order. */
   public goalX: number;
-  public goalY: number;
   public goalZ: number;
-
-  /** How many times the unit has been put back on solid ground because its own gave way. */
-  public respawnCount: number = 0;
 
   private path: Int32Array | null = null;
   private pathIndex: number = 0;
   private readonly walkMsPerCell: number;
   private readonly climbMsPerCell: number;
-  private readonly spawnX: number;
-  private readonly spawnY: number;
-  private readonly spawnZ: number;
 
   constructor(
-    protected readonly grid: VoxelGrid,
-    protected readonly pathfinder: Pathfinder,
-    spawn: GridPos,
+    protected readonly world: WorldState,
+    protected readonly objects: NaturalObjectManager,
+    protected readonly pathfinder: HeightmapPathfinder,
+    spawn: WalkerPos,
     speed?: WalkerSpeed
   ) {
     this.walkMsPerCell = speed?.walkMsPerCell ??
       Math.round(MS_PER_SECOND / CARRIER_CONFIG.walkSpeedCellsPerSec);
     this.climbMsPerCell = speed?.climbMsPerCell ??
       Math.round(MS_PER_SECOND / CARRIER_CONFIG.climbSpeedCellsPerSec);
-    this.spawnX = spawn.x;
-    this.spawnY = spawn.y;
-    this.spawnZ = spawn.z;
     this.x = spawn.x;
-    this.y = spawn.y;
     this.z = spawn.z;
     this.nextX = spawn.x;
-    this.nextY = spawn.y;
     this.nextZ = spawn.z;
     this.goalX = spawn.x;
-    this.goalY = spawn.y;
     this.goalZ = spawn.z;
   }
 
   public get isMoving(): boolean {
     return this.path !== null;
+  }
+
+  public get elevation(): number {
+    return this.world.elevationFlat(this.world.flatIndex(this.x, this.z));
+  }
+
+  public get nextElevation(): number {
+    return this.world.elevationFlat(this.world.flatIndex(this.nextX, this.nextZ));
+  }
+
+  public get goalElevation(): number {
+    return this.world.elevationFlat(this.world.flatIndex(this.goalX, this.goalZ));
   }
 
   /** Share of the current step that is done, 0..1. Zero while the unit stands still. */
@@ -99,18 +103,14 @@ export class Walker {
    * Orders the unit to the goal. A unit caught in the middle of a step finishes that
    * step first, so its new route starts at the cell it is entering.
    */
-  public moveTo(x: number, y: number, z: number): MoveStatus {
+  public moveTo(x: number, z: number): MoveStatus {
     const stepping = this.isMoving;
     const fromX = stepping ? this.nextX : this.x;
-    const fromY = stepping ? this.nextY : this.y;
     const fromZ = stepping ? this.nextZ : this.z;
-    const path = this.pathfinder.findPath(
-      { x: fromX, y: fromY, z: fromZ }, { x, y, z }
-    );
+    const path = this.pathfinder.findPath(fromX, fromZ, x, z);
     if (path === null) return MoveStatus.Rejected;
 
     this.goalX = x;
-    this.goalY = y;
     this.goalZ = z;
     if (stepping) {
       // path[0] is the cell the running step leads to; the new route carries on from there.
@@ -127,32 +127,23 @@ export class Walker {
   }
 
   /** Puts the unit on a cell at once, cancelling any route (knockback, wave, tests). */
-  public displaceTo(x: number, y: number, z: number): void {
+  public displaceTo(x: number, z: number): void {
     this.x = x;
-    this.y = y;
     this.z = z;
     this.goalX = x;
-    this.goalY = y;
     this.goalZ = z;
     this.stop();
     this.nextX = x;
-    this.nextY = y;
     this.nextZ = z;
   }
 
   /** Advances the unit by one tick. */
   public step(tickMs: number): MoveStatus {
     const path = this.path;
-    if (!this.settle()) {
-      // Nothing left to stand on in this column (the ground under the unit was dug away).
-      this.respawn();
-      return path !== null ? MoveStatus.Blocked : MoveStatus.None;
-    }
     if (path === null) return MoveStatus.None;
 
-    if (!this.grid.canStep(this.x, this.y, this.z, this.nextX, this.nextY, this.nextZ)) {
-      // The step became impossible while it was being made: a block appeared in front of
-      // the unit or the ground shifted under it. Stand still and look for another way.
+    if (!this.canStep(this.x, this.z, this.nextX, this.nextZ)) {
+      // The step became impossible while it was being made: a building or tree appeared.
       this.stop();
       return this.reroute();
     }
@@ -163,7 +154,6 @@ export class Walker {
     // The step is done; the time left over counts towards the next one.
     this.stepElapsedMs -= this.stepDurationMs;
     this.x = this.nextX;
-    this.y = this.nextY;
     this.z = this.nextZ;
     this.pathIndex++;
     if (this.pathIndex >= path.length) {
@@ -172,11 +162,9 @@ export class Walker {
     }
 
     const nextIdx = path[this.pathIndex];
-    const nextX = this.grid.getX(nextIdx);
-    const nextY = this.grid.getY(nextIdx);
-    const nextZ = this.grid.getZ(nextIdx);
-    if (!this.grid.canStep(this.x, this.y, this.z, nextX, nextY, nextZ)) {
-      // The route can no longer be walked from here (a plank eroded, a block was placed).
+    const nextX = this.world.xOf(nextIdx);
+    const nextZ = this.world.zOf(nextIdx);
+    if (!this.canStep(this.x, this.z, nextX, nextZ)) {
       return this.reroute();
     }
     this.startStep();
@@ -185,10 +173,7 @@ export class Walker {
 
   /** Looks for a new route from the cell the unit is in. Without one the unit stops. */
   private reroute(): MoveStatus {
-    const path = this.pathfinder.findPath(
-      { x: this.x, y: this.y, z: this.z },
-      { x: this.goalX, y: this.goalY, z: this.goalZ }
-    );
+    const path = this.pathfinder.findPath(this.x, this.z, this.goalX, this.goalZ);
     if (path === null) {
       this.stop();
       return MoveStatus.Blocked;
@@ -204,68 +189,34 @@ export class Walker {
     return MoveStatus.None;
   }
 
+  private canStep(fromX: number, fromZ: number, toX: number, toZ: number): boolean {
+    if (!this.world.inBounds(fromX, fromZ) || !this.world.inBounds(toX, toZ)) return false;
+    return canWalkStep(
+      this.world, this.objects,
+      this.world.flatIndex(fromX, fromZ), this.world.flatIndex(toX, toZ)
+    );
+  }
+
   /** Points the unit at path[pathIndex]; the step takes longer when it changes level. */
   private startStep(): void {
     const path = this.path;
     if (path === null) return;
 
     const idx = path[this.pathIndex];
-    const y = this.grid.getY(idx);
-    this.nextX = this.grid.getX(idx);
-    this.nextY = y;
-    this.nextZ = this.grid.getZ(idx);
-    this.stepDurationMs = y === this.y ? this.walkMsPerCell : this.climbMsPerCell;
+    this.nextX = this.world.xOf(idx);
+    this.nextZ = this.world.zOf(idx);
+    const current = this.world.flatIndex(this.x, this.z);
+    this.stepDurationMs =
+      this.world.elevationFlat(idx) === this.world.elevationFlat(current)
+        ? this.walkMsPerCell : this.climbMsPerCell;
   }
 
   private stop(): void {
     this.path = null;
     this.pathIndex = 0;
     this.nextX = this.x;
-    this.nextY = this.y;
     this.nextZ = this.z;
     this.stepElapsedMs = 0;
     this.stepDurationMs = 0;
-  }
-
-  /**
-   * Puts the unit back on solid ground after the terrain changed in its cell: on top
-   * of a block placed into it, or down to the surface when its support is gone.
-   * Returns false when nothing in the column can be stood on.
-   */
-  private settle(): boolean {
-    while (this.grid.hasSolidBlock(this.x, this.y, this.z)) this.y++;
-    while (this.y >= 1 && !this.grid.isStandable(this.x, this.y, this.z)) this.y--;
-    if (this.path === null) this.nextY = this.y;
-    return this.y >= 1;
-  }
-
-  /**
-   * Puts the unit back on its spawn point, or on the first surface left in the grid
-   * when that has been dug away as well. Drops whatever order it was carrying out.
-   */
-  private respawn(): void {
-    this.respawnCount++;
-    if (this.grid.isStandable(this.spawnX, this.spawnY, this.spawnZ)) {
-      this.placeAt(this.spawnX, this.spawnY, this.spawnZ);
-      return;
-    }
-
-    for (let idx = 0; idx < this.grid.totalCells; idx++) {
-      const x = this.grid.getX(idx);
-      const y = this.grid.getY(idx);
-      const z = this.grid.getZ(idx);
-      if (this.grid.isStandable(x, y, z)) {
-        this.placeAt(x, y, z);
-        return;
-      }
-    }
-    this.stop();
-  }
-
-  private placeAt(x: number, y: number, z: number): void {
-    this.x = x;
-    this.y = y;
-    this.z = z;
-    this.stop();
   }
 }

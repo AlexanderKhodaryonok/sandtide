@@ -1,16 +1,16 @@
-import { Pathfinder } from "../../grid/Pathfinder";
-import { PropGrowthSystem } from "../../grid/PropGrowthSystem";
-import { RoadGraph } from "../../grid/RoadGraph";
-import { VoxelGrid } from "../../grid/VoxelGrid";
 import { SeededRandom } from "../../math/SeededRandom";
+import { HeightmapPathfinder } from "../../world/HeightmapPathfinder";
+import { HeightmapRoadGraph } from "../../world/HeightmapRoadGraph";
+import { NaturalObjectManager } from "../../world/NaturalObjectManager";
+import { WorldState } from "../../world/WorldState";
 import type { BuildingManager } from "./BuildingManager";
 
 /** Shared simulation services available to world-interacting buildings. */
 export interface BuildingWorld {
-  readonly grid: VoxelGrid;
+  readonly state: WorldState;
+  readonly objects: NaturalObjectManager;
   readonly rng: SeededRandom;
-  readonly roads: RoadGraph;
+  readonly roads: HeightmapRoadGraph;
   readonly buildings: BuildingManager;
-  readonly growth: PropGrowthSystem;
-  readonly pathfinder: Pathfinder;
+  readonly pathfinder: HeightmapPathfinder;
 }

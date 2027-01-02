@@ -1,25 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
-  BlockType, BuildRejectReason, Building, BuildingManager, BuildingType, LogisticsManager,
-  ResourceType, RoadGraph, RoadPlanner, TradeOffer, TradeOfferRejectReason, TradingPier, VoxelGrid,
-  Warehouse, applyRoadPlan, getTradeOfferDef
+  BuildingManager, BuildingType, HeightmapRoadGraph, LogisticsManager, PlaceRejectReason,
+  ResourceType, SurfaceType, TradeOffer, TradeOfferRejectReason, TradingPier, Warehouse,
+  getTradeOfferDef
 } from "../src";
-
-function attach(roads: RoadGraph, building: Building): void {
-  roads.attachBuilding(building.id, building.getDoorPoint(), building.getLanternPoint());
-}
-
-function connect(roads: RoadGraph, grid: VoxelGrid, from: Building, to: Building): void {
-  const a = roads.getAccess(from.id)!;
-  const b = roads.getAccess(to.id)!;
-  const plan = new RoadPlanner().plan(grid, roads, a.lantern, b.lantern);
-  if (!plan.isValid) throw new Error("road plan failed");
-  applyRoadPlan(roads, plan);
-}
+import { ensure } from "./testSetup";
+import { connectRoad, makeWorld, setSea } from "./worldSetup";
 
 describe("trading pier", () => {
   it("trades the active offer, returns unspent input on switch and locks offers during a cycle", () => {
-    const pier = new TradingPier(1, 0, 1, 0);
+    const pier = new TradingPier(1, 0, 0, 1);
     if (!pier.receiveGoods(ResourceType.Doubloons, 2)) throw new Error("pier setup failed");
     const switchReason = pier.setOffer(TradeOffer.SellRum);
     expect({
@@ -32,7 +22,7 @@ describe("trading pier", () => {
       roomForRum: 12
     });
 
-    const trading = new TradingPier(2, 0, 1, 0);
+    const trading = new TradingPier(2, 0, 0, 1);
     if (!trading.receiveGoods(ResourceType.Doubloons, 2)) {
       throw new Error("pier setup failed");
     }
@@ -64,31 +54,24 @@ describe("trading pier", () => {
   });
 
   it("stands over sea, reaches the beach by boardwalk and trades through the road network", () => {
-    const grid = new VoxelGrid();
-    for (let z = 0; z < 20; z++) {
-      for (let x = 0; x < 24; x++) grid.setBlock(x, 0, z, BlockType.DrySand);
-    }
+    const fixture = makeWorld(24, 20, SurfaceType.DrySand, 1);
     // A small sea bay: the pier footprint stands in water, one water cell separates it from shore.
     for (let z = 8; z <= 12; z++) {
-      for (let x = 4; x <= 9; x++) {
-        grid.setBlock(x, 0, z, BlockType.Air);
-        grid.seaMask[grid.getFlatIndex(x, z)] = 1;
-        grid.waterLevel[grid.getIndex(x, 0, z)] = 4;
-      }
+      for (let x = 4; x <= 9; x++) setSea(fixture.world, x, z);
     }
-    const buildings = new BuildingManager(grid);
-    expect(buildings.canPlace(BuildingType.TradingPier, 2, 1, 3))
-      .toBe(BuildRejectReason.NotInWater);
-    const warehouse = buildings.place(BuildingType.Warehouse, 1, 1, 9) as Warehouse;
+    const roads = new HeightmapRoadGraph(fixture.world, fixture.objects);
+    const buildings = new BuildingManager(fixture.world, fixture.objects, undefined, roads);
+    expect(buildings.canPlace(BuildingType.TradingPier, 2, 3))
+      .toBe(PlaceRejectReason.NotInWater);
+    const warehouse = buildings.place(BuildingType.Warehouse, 1, 9) as Warehouse;
+    ensure(warehouse !== null, "warehouse");
     if (!warehouse.receiveGoods(ResourceType.Granite, 4)) throw new Error("warehouse setup failed");
-    const pier = buildings.place(BuildingType.TradingPier, 5, 1, 9) as TradingPier;
+    const pier = buildings.place(BuildingType.TradingPier, 5, 9) as TradingPier;
+    ensure(pier !== null, "trading pier");
     expect(pier.boardwalk?.length).toBe(2);
     const doubloonsBefore = warehouse.getGoodsCount(ResourceType.Doubloons);
 
-    const roads = new RoadGraph();
-    attach(roads, warehouse);
-    attach(roads, pier);
-    connect(roads, grid, warehouse, pier);
+    connectRoad(fixture, roads, warehouse, pier);
     const logistics = new LogisticsManager(buildings, roads);
     for (let tick = 0; tick < 2400 && buildings.getStock(ResourceType.Coal) < 3; tick++) {
       buildings.step();

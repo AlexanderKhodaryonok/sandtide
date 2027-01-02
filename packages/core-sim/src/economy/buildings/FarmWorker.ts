@@ -1,4 +1,4 @@
-import { VoxelGrid } from "../../grid/VoxelGrid";
+import { WorldState } from "../../world/WorldState";
 
 export enum FarmWorkerState {
   Idle = 0,
@@ -27,17 +27,14 @@ function axisStep(from: number, target: number, budget: number): number {
 
 /**
  * Farm worker state and deterministic cell-path movement. Coordinates are kept in
- * thousandths of a cell so renders can interpolate between economy ticks while the
- * simulation only advances through step().
+ * thousandths of a cell in x/z; height is derived from the heightmap on demand.
  */
 export class FarmWorker {
   public state: FarmWorkerState = FarmWorkerState.Idle;
   public carryingCrop: boolean = false;
   private xMilli: number;
-  private yMilli: number;
   private zMilli: number;
   private prevXMilli: number;
-  private prevYMilli: number;
   private prevZMilli: number;
   private pathValue: Int32Array = new Int32Array(0);
   /** Index of the path cell the worker is currently walking toward. */
@@ -45,25 +42,25 @@ export class FarmWorker {
   private readonly speedMilliPerTick: number;
 
   constructor(
-    private readonly grid: VoxelGrid,
+    private readonly world: WorldState,
     speedCellsPerSec: number,
     tickMs: number,
-    x: number, y: number, z: number
+    x: number, z: number
   ) {
     this.speedMilliPerTick = Math.max(
       1, Math.round(speedCellsPerSec * MILLI_PER_CELL * tickMs / 1000)
     );
     this.xMilli = x * MILLI_PER_CELL;
-    this.yMilli = y * MILLI_PER_CELL;
     this.zMilli = z * MILLI_PER_CELL;
     this.prevXMilli = this.xMilli;
-    this.prevYMilli = this.yMilli;
     this.prevZMilli = this.zMilli;
   }
 
   public get x(): number { return Math.round(this.xMilli / MILLI_PER_CELL); }
-  public get y(): number { return Math.round(this.yMilli / MILLI_PER_CELL); }
   public get z(): number { return Math.round(this.zMilli / MILLI_PER_CELL); }
+  public get elevation(): number {
+    return this.world.elevationFlat(this.world.flatIndex(this.x, this.z));
+  }
   public get path(): Int32Array { return this.pathValue; }
   public get pathIndex(): number { return this.nextPathIndex; }
 
@@ -84,7 +81,6 @@ export class FarmWorker {
   /** Saves the tick-start position for render interpolation. */
   public beginTick(): void {
     this.prevXMilli = this.xMilli;
-    this.prevYMilli = this.yMilli;
     this.prevZMilli = this.zMilli;
   }
 
@@ -104,10 +100,9 @@ export class FarmWorker {
     let budget = this.speedMilliPerTick;
     while (budget > 0 && this.nextPathIndex < this.pathValue.length) {
       const idx = this.pathValue[this.nextPathIndex];
-      const tx = this.grid.getX(idx) * MILLI_PER_CELL;
-      const ty = this.grid.getY(idx) * MILLI_PER_CELL;
-      const tz = this.grid.getZ(idx) * MILLI_PER_CELL;
-      const remaining = abs(tx - this.xMilli) + abs(ty - this.yMilli) + abs(tz - this.zMilli);
+      const tx = this.world.xOf(idx) * MILLI_PER_CELL;
+      const tz = this.world.zOf(idx) * MILLI_PER_CELL;
+      const remaining = abs(tx - this.xMilli) + abs(tz - this.zMilli);
       const move = budget < remaining ? budget : remaining;
       if (move <= 0) {
         this.nextPathIndex++;
@@ -117,15 +112,10 @@ export class FarmWorker {
       if (dx !== 0) {
         this.xMilli += dx;
       } else {
-        const dy = axisStep(this.yMilli, ty, move);
-        if (dy !== 0) {
-          this.yMilli += dy;
-        } else {
-          this.zMilli += axisStep(this.zMilli, tz, move);
-        }
+        this.zMilli += axisStep(this.zMilli, tz, move);
       }
       budget -= move;
-      if (this.xMilli === tx && this.yMilli === ty && this.zMilli === tz) {
+      if (this.xMilli === tx && this.zMilli === tz) {
         this.nextPathIndex++;
       }
     }
@@ -133,7 +123,6 @@ export class FarmWorker {
 
   /** Continuous render position in cell units between the previous and current tick. */
   public renderX(progress: number): number { return this.renderAxis(this.prevXMilli, this.xMilli, progress); }
-  public renderY(progress: number): number { return this.renderAxis(this.prevYMilli, this.yMilli, progress); }
   public renderZ(progress: number): number { return this.renderAxis(this.prevZMilli, this.zMilli, progress); }
 
   private renderAxis(previous: number, current: number, progress: number): number {

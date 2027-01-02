@@ -6,19 +6,15 @@ export class FarmHome {
   constructor(
     private readonly world: BuildingWorld,
     public readonly x: number,
-    public readonly y: number,
     public readonly z: number
   ) {}
 
   public isAt(worker: FarmWorker): boolean {
-    return worker.x === this.x && worker.y === this.y && worker.z === this.z;
+    return worker.x === this.x && worker.z === this.z;
   }
 
   private findPath(worker: FarmWorker): Int32Array | null {
-    return this.world.pathfinder.findPath(
-      { x: worker.x, y: worker.y, z: worker.z },
-      { x: this.x, y: this.y, z: this.z }
-    );
+    return this.world.pathfinder.findPath(worker.x, worker.z, this.x, this.z);
   }
 
   /** Sends an idle worker to the door: walks there, or enters at once when already home. */

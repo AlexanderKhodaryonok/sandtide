@@ -1,15 +1,12 @@
-import {
-  CropRules, SUGAR_CANE_CROP, WHEAT_CROP
-} from "../../grid/PropConfig";
-import { PropType } from "../../grid/PropType";
+import { CropRules, SUGAR_CANE_CROP, WHEAT_CROP } from "../../terrain/TerrainConfig";
 
-/** The prop and growth rules grown by one field-farm building. */
+/** Growth rules grown by one field-farm building; crops are internal farm state. */
 export class FarmCropDef {
   public constructor(
-    public readonly propType: PropType,
+    public readonly name: string,
     public readonly rules: CropRules
   ) {}
 }
 
-export const CANE_FARM_CROP = new FarmCropDef(PropType.SugarCaneCrop, SUGAR_CANE_CROP);
-export const WHEAT_FARM_CROP = new FarmCropDef(PropType.WheatCrop, WHEAT_CROP);
+export const CANE_FARM_CROP = new FarmCropDef("SugarCane", SUGAR_CANE_CROP);
+export const WHEAT_FARM_CROP = new FarmCropDef("Wheat", WHEAT_CROP);

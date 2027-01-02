@@ -1,4 +1,4 @@
-import { PropType } from "../../grid/PropType";
+import { NaturalObjectType } from "../../terrain/TerrainSpecs";
 import {
   RESOURCE_CATEGORY_COUNT, RESOURCE_COUNT, ResourceCategory, ResourceType, getResourceDef
 } from "../resources/Resources";
@@ -67,8 +67,8 @@ export class BuildingDef {
     public readonly treeGrowSec: number,
     /** Maximum distance to water for shore-bound buildings; -1 when unrestricted. */
     public readonly requiresShoreDistanceMax: number,
-    /** Prop that must exist within workRadius before placement; None when not required. */
-    public readonly requiresDeposit: PropType,
+    /** Natural object that must exist within workRadius before placement; None when not required. */
+    public readonly requiresDeposit: NaturalObjectType,
     /** Hit points taken from the nearest deposit per production cycle. */
     public readonly depositDamage: number,
     /** Number of circular fields owned by this building; 0 when it has none. */

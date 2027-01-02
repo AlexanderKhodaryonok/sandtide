@@ -1,6 +1,5 @@
 import pathfindingConfig from "../../../shared-data/pathfinding.json";
 import terrainConfig from "../../../shared-data/terrain.json";
-import { PropType } from "../grid/PropType";
 import { SurfaceType } from "../terrain/HeightmapGrid";
 import { NaturalObjectType } from "../terrain/TerrainSpecs";
 import { TerrainType } from "../economy/buildings/Terrain";
@@ -36,17 +35,6 @@ export function blocksMovementType(type: NaturalObjectType): boolean {
     type === NaturalObjectType.ForestTree ||
     type === NaturalObjectType.Boulder
   );
-}
-
-export function naturalTypeOfProp(type: PropType): NaturalObjectType | null {
-  switch (type) {
-    case PropType.PalmTree: return NaturalObjectType.PalmTree;
-    case PropType.ForestTree: return NaturalObjectType.ForestTree;
-    case PropType.Boulder: return NaturalObjectType.Boulder;
-    case PropType.OreVein: return NaturalObjectType.OreVein;
-    case PropType.GraniteDeposit: return NaturalObjectType.GraniteDeposit;
-    default: return null;
-  }
 }
 
 export function canStepElevation(fromElevation: number, toElevation: number): boolean {
@@ -110,6 +98,7 @@ export function isAccessCellClear(
   if (!isLandSurfaceCell(world, flat)) return false;
   if (world.buildingId[flat] !== NO_ENTITY) return false;
   if (world.fieldMask[flat] !== 0) return false;
+  if (world.boardwalkOwner[flat] !== NO_ENTITY) return false;
   if (world.elevationFlat(flat) !== level) return false;
   const owner = world.objectId[flat];
   if (owner === NO_ENTITY) return true;

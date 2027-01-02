@@ -1,5 +1,4 @@
-import roadsConfig from "../../../../shared-data/roads.json";
-import { RoadGraph } from "../../grid/RoadGraph";
+import { HeightmapRoadGraph } from "../../world/HeightmapRoadGraph";
 import { BuildingManager } from "../buildings/BuildingManager";
 import { Carrier } from "./Carrier";
 import { DeliveryEvent } from "./DeliveryEvent";
@@ -35,7 +34,7 @@ export class LogisticsManager {
 
   constructor(
     private readonly buildings: BuildingManager,
-    private readonly roads: RoadGraph
+    private readonly roads: HeightmapRoadGraph
   ) {
     this.ensureCarriers();
   }
@@ -58,21 +57,17 @@ export class LogisticsManager {
     return this.deliveries;
   }
 
-  /** Spawns one carrier on the nearest road node to the given cell. */
+  /** Spawns one carrier on the nearest routable cell to the given cell. */
   public spawnCarrier(
-    x: number, y: number, z: number, homeBuildingId = -1
+    x: number, z: number, homeBuildingId = -1
   ): Carrier | null {
-    const deci = roadsConfig.deciPerCell;
-    const deciX = Math.round(x) * deci;
-    const deciZ = Math.round(z) * deci;
-    const node = this.roads.findNearestNode(deciX, deciZ);
-    if (node === null) return null;
+    const flat = this.roads.findNearestRoutableCell(Math.round(x), Math.round(z));
+    if (flat < 0) return null;
     const homeId = homeBuildingId >= 0
       ? homeBuildingId
-      : node.buildingId >= 0 ? node.buildingId : -1;
+      : this.roads.accessOwnerAt(flat);
     const carrier = new Carrier(
-      this.roads, this.buildings, node.id, { x: node.x, z: node.z }, this.nextCarrierId++,
-      homeId
+      this.roads, this.buildings, flat, this.nextCarrierId++, homeId
     );
     this.carriers.push(carrier);
     return carrier;
@@ -110,12 +105,12 @@ export class LogisticsManager {
       return { reason: CarrierHireRejectReason.NotEnoughTavernSupplies, carrier: null };
     }
     const cell = this.buildings.findCarrierSpawnCell(
-      target, (cx, _cy, cz) => this.isCarrierInCell(cx, cz)
+      target, (cx, cz) => this.isCarrierInCell(cx, cz)
     );
     if (cell === null) {
       return { reason: CarrierHireRejectReason.NoRoom, carrier: null };
     }
-    const carrier = this.spawnCarrier(cell.x, cell.y, cell.z, buildingId);
+    const carrier = this.spawnCarrier(cell.x, cell.z, buildingId);
     if (carrier === null) {
       return { reason: CarrierHireRejectReason.NoRoom, carrier: null };
     }
@@ -172,10 +167,10 @@ export class LogisticsManager {
       if (spawned >= desired || this.roads.getAccess(building.id) === null) continue;
       while (spawned < desired) {
         const cell = this.buildings.findCarrierSpawnCell(
-          building, (cx, _cy, cz) => this.isCarrierInCell(cx, cz)
+          building, (cx, cz) => this.isCarrierInCell(cx, cz)
         );
         if (cell === null) break;
-        const carrier = this.spawnCarrier(cell.x, cell.y, cell.z);
+        const carrier = this.spawnCarrier(cell.x, cell.z, building.id);
         if (carrier === null) break;
         spawned++;
         this.spawnedByBuilding.set(building.id, spawned);

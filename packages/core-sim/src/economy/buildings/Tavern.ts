@@ -13,10 +13,10 @@ export class Tavern extends Building {
   private readonly inputCaps: Uint16Array = new Uint16Array(RESOURCE_COUNT);
 
   constructor(
-    id: number, x: number, y: number, z: number,
+    id: number, x: number, z: number, elevation: number,
     rotation: BuildingRotation = BuildingRotation.None
   ) {
-    super(id, BuildingType.Tavern, x, y, z, rotation);
+    super(id, BuildingType.Tavern, x, z, elevation, rotation, new Int32Array(0));
     let need = 0;
     for (let r = 0; r < RESOURCE_COUNT; r++) need += this.def.inputs[r];
     for (let r = 0; r < RESOURCE_COUNT; r++) {

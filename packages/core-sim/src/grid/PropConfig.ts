@@ -1,39 +1,13 @@
 import terrainConfig from "../../../shared-data/terrain.json";
 import { PropType } from "./PropType";
 
-/** Shared forestry rules from shared-data/terrain.json. */
-export const FORESTRY = {
-  landingZoneMaxX: terrainConfig.forestry.landingZoneMaxX,
-  entranceClearanceCells: terrainConfig.forestry.entranceClearanceCells,
-  minFreeNeighbors: terrainConfig.forestry.minFreeNeighbors,
-  saplingGrowth: terrainConfig.forestry.saplingGrowth,
-  matureGrowth: terrainConfig.forestry.matureGrowth,
-  defaultTreeGrowSec: terrainConfig.forestry.defaultTreeGrowSec
-} as const;
+export {
+  CropRules, FORESTRY, SUGAR_CANE_CROP, WHEAT_CROP
+} from "../terrain/TerrainConfig";
 
-/** Crop growth rules shared by farm fields and the growth system. */
-export interface CropRules {
-  readonly maxHp: number;
-  readonly minGrowth: number;
-  readonly matureGrowth: number;
-  readonly growSec: number;
-}
-
-/** Sugar cane crop rules from shared-data/terrain.json. */
-export const SUGAR_CANE_CROP: CropRules = {
-  maxHp: terrainConfig.props.SugarCaneCrop.maxHp,
-  minGrowth: terrainConfig.props.SugarCaneCrop.minGrowth,
-  matureGrowth: terrainConfig.props.SugarCaneCrop.matureGrowth,
-  growSec: terrainConfig.props.SugarCaneCrop.growSec
-};
-
-/** Wheat crop rules from shared-data/terrain.json. */
-export const WHEAT_CROP: CropRules = {
-  maxHp: terrainConfig.props.WheatCrop.maxHp,
-  minGrowth: terrainConfig.props.WheatCrop.minGrowth,
-  matureGrowth: terrainConfig.props.WheatCrop.matureGrowth,
-  growSec: terrainConfig.props.WheatCrop.growSec
-};
+import {
+  CropRules, SUGAR_CANE_CROP, WHEAT_CROP
+} from "../terrain/TerrainConfig";
 
 /** Rules for a crop prop, or null when the prop is not a tended field crop. */
 export function getCropRules(type: PropType): CropRules | null {

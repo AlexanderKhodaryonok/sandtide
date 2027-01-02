@@ -1,10 +1,9 @@
-import { findNearestProp } from "../../grid/GridQuery";
-import { FORESTRY } from "../../grid/PropConfig";
-import { PropType } from "../../grid/PropType";
+import { FORESTRY } from "../../terrain/TerrainConfig";
 import { RESOURCE_COUNT, ResourceType } from "../resources/Resources";
 import { Building } from "./Building";
 import { BuildingRotation, BuildingType } from "./BuildingDef";
 import { BuildingWorld } from "./BuildingWorld";
+import { isTreeNaturalType } from "../../world/WorldRules";
 
 /**
  * Woodcutter hut: every cycle fells the nearest mature tree within its work
@@ -16,11 +15,11 @@ export class WoodcutterHut extends Building {
   private working = false;
 
   constructor(
-    id: number, x: number, y: number, z: number,
+    id: number, x: number, z: number, elevation: number,
     private readonly world: BuildingWorld,
     rotation: BuildingRotation = BuildingRotation.None
   ) {
-    super(id, BuildingType.WoodcutterHut, x, y, z, rotation);
+    super(id, BuildingType.WoodcutterHut, x, z, elevation, rotation);
   }
 
   public get isWorking(): boolean {
@@ -64,15 +63,14 @@ export class WoodcutterHut extends Building {
     const logs = this.def.outputs[ResourceType.Logs];
     if (logs <= 0) return false;
     if (this.output[ResourceType.Logs] + logs > this.def.outputBufferMax) return false;
-    const target = findNearestProp(
-      this.world.grid, this.x, this.z, this.def.size, this.def.workRadius,
-      (type, hp, growth) =>
-        hp > 0 &&
-        growth >= FORESTRY.matureGrowth &&
-        (type === PropType.ForestTree || type === PropType.PalmTree)
+    const target = this.world.objects.findNearestForFootprint(
+      this.x, this.z, this.def.size, this.def.size, this.def.workRadius,
+      (object) =>
+        object.hp > 0 && object.growth >= FORESTRY.matureGrowth &&
+        isTreeNaturalType(object.type)
     );
     if (target === null) return false;
-    if (!this.world.grid.clearProp(target.x, target.y, target.z)) return false;
+    if (!this.world.objects.chop(target.id)) return false;
     this.output[ResourceType.Logs] += logs;
     return true;
   }

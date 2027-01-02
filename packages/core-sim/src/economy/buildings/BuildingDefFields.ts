@@ -1,5 +1,5 @@
 import gridConfig from "../../../../shared-data/grid.json";
-import { PropType } from "../../grid/PropType";
+import { NaturalObjectType } from "../../terrain/TerrainSpecs";
 import { BuildingsJson, BuildingJson, BoostInputJson } from "../EconomyConfig";
 import { resourceTypeByName } from "../resources/Resources";
 import { BoostInputDef, BuildingAccessSide, BuildingType } from "./BuildingTypes";
@@ -39,13 +39,14 @@ export const BUILDING_TYPE_BY_NAME: ReadonlyMap<string, BuildingType> = new Map<
   ["FalconetTurret", BuildingType.FalconetTurret]
 ]);
 
-export const PROP_TYPE_BY_NAME: ReadonlyMap<string, PropType> = new Map<string, PropType>([
-  ["PalmTree", PropType.PalmTree],
-  ["ForestTree", PropType.ForestTree],
-  ["Boulder", PropType.Boulder],
-  ["OreVein", PropType.OreVein],
-  ["GraniteDeposit", PropType.GraniteDeposit]
-]);
+export const NATURAL_OBJECT_TYPE_BY_NAME: ReadonlyMap<string, NaturalObjectType> =
+  new Map<string, NaturalObjectType>([
+    ["PalmTree", NaturalObjectType.PalmTree],
+    ["ForestTree", NaturalObjectType.ForestTree],
+    ["Boulder", NaturalObjectType.Boulder],
+    ["OreVein", NaturalObjectType.OreVein],
+    ["GraniteDeposit", NaturalObjectType.GraniteDeposit]
+  ]);
 
 export const TICKS_PER_SECOND = 1000 / gridConfig.economyTickMs;
 export const MAX_AMOUNT = 255;
@@ -128,11 +129,11 @@ export function readBoost(row: BuildingJson, name: string, inputBufferMax: numbe
   return new BoostInputDef(resource, raw.amount, raw.speedMultiplier);
 }
 
-export function readDeposit(row: BuildingJson, name: string): PropType {
+export function readDeposit(row: BuildingJson, name: string): NaturalObjectType {
   const raw = row.requiresDeposit;
-  if (raw === undefined) return PropType.None;
-  const type = PROP_TYPE_BY_NAME.get(raw);
-  if (type === undefined || type === PropType.None) {
+  if (raw === undefined) return NaturalObjectType.None;
+  const type = NATURAL_OBJECT_TYPE_BY_NAME.get(raw);
+  if (type === undefined || type === NaturalObjectType.None) {
     throw new Error(`Unknown requiresDeposit "${raw}" of ${name}`);
   }
   return type;

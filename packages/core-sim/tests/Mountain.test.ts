@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  BlockType, BlockDamageCause, BlockEditor, BuildRejectReason, BuildingManager,
-  BuildingRotation, BuildingType, IslandGenerator, MountainBaySite, Pathfinder,
+  BlockType, BlockDamageCause, BlockEditor, IslandGenerator, MountainBaySite, Pathfinder,
   SeededRandom, VoxelGrid
 } from "../src";
 import { ensure } from "./testSetup";
@@ -33,12 +32,6 @@ function rockTopIndex(grid: VoxelGrid, x: number, z: number): number {
 
 function siteSignature(site: MountainBaySite): string {
   return `${site.massif}:${site.deposit}:${site.anchorX}:${site.anchorZ}:${site.cells[0]}`;
-}
-
-function mineTypeFor(site: MountainBaySite): BuildingType {
-  if (site.deposit === "OreVein") return BuildingType.IronMine;
-  if (site.deposit === "GraniteDeposit") return BuildingType.Quarry;
-  return BuildingType.CoalMine;
 }
 
 describe("mountain massifs and foothill yards", () => {
@@ -110,49 +103,8 @@ describe("mountain massifs and foothill yards", () => {
     expect(totalStep).toBe(0);
   });
 
-  it("allows each mine and quarry on its yard and keeps rock blocks immutable", () => {
+  it("keeps rock blocks immutable", () => {
     const { grid, sites } = generate();
-    const buildings = new BuildingManager(grid, new SeededRandom(7), undefined, true);
-    let warehouse: { x: number; z: number } | null = null;
-    for (let z = 270; z < 340 && warehouse === null; z++) {
-      for (let x = 270; x < 340 && warehouse === null; x++) {
-        if (buildings.place(BuildingType.Warehouse, x, 2, z) !== null) warehouse = { x, z };
-      }
-    }
-    ensure(warehouse !== null, "a flat grove spot for the warehouse");
-    const placedByKind: Record<string, number> = {};
-    for (const site of sites) {
-      const type = mineTypeFor(site);
-      const size = type === BuildingType.Quarry ? 3 : 2;
-      let found: { x: number; z: number; rotation: BuildingRotation } | null = null;
-      const cellSet = new Set(site.cells);
-      for (const flat of site.cells) {
-        const x = flat % grid.width;
-        const z = (flat / grid.width) | 0;
-        let fits = true;
-        for (let dz = 0; dz < size && fits; dz++) {
-          for (let dx = 0; dx < size && fits; dx++) {
-            if (!cellSet.has((z + dz) * grid.width + x + dx)) fits = false;
-          }
-        }
-        if (!fits) continue;
-        for (let rotation = 0; rotation < 4 && found === null; rotation++) {
-          const reason = buildings.canPlace(
-            type, x, site.padTopY + 1, z, undefined, rotation as BuildingRotation
-          );
-          if (reason === BuildRejectReason.None) {
-            found = { x, z, rotation: rotation as BuildingRotation };
-          }
-        }
-        if (found !== null) break;
-      }
-      ensure(found !== null, `${BuildingType[type]} fits its yard`);
-      const placed = buildings.place(type, found.x, site.padTopY + 1, found.z, found.rotation);
-      ensure(placed !== null, `${BuildingType[type]} is registered on its yard`);
-      placedByKind[BuildingType[type]] = (placedByKind[BuildingType[type]] ?? 0) + 1;
-    }
-    expect(placedByKind).toEqual({ CoalMine: 3, IronMine: 3, Quarry: 3 });
-
     const sample = sites[0];
     const flat = sample.cells[0];
     const x = flat % grid.width;

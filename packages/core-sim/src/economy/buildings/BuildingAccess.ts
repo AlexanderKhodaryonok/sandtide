@@ -1,7 +1,8 @@
 import roadsConfig from "../../../../shared-data/roads.json";
-import { isCropProp } from "../../grid/PropType";
-import { RoadPoint } from "../../grid/RoadTypes";
-import { VoxelGrid } from "../../grid/VoxelGrid";
+import { RoadPoint } from "../../world/RoadPoint";
+import { NaturalObjectManager } from "../../world/NaturalObjectManager";
+import { isWalkerCell } from "../../world/WorldRules";
+import { WorldState } from "../../world/WorldState";
 import { BuildingAccessSide, BuildingDef, BuildingRotation } from "./BuildingTypes";
 
 export interface BuildingAccessLayout {
@@ -11,11 +12,10 @@ export interface BuildingAccessLayout {
 
 export interface SpawnCell {
   readonly x: number;
-  readonly y: number;
   readonly z: number;
 }
 
-export type CellOccupancy = (x: number, y: number, z: number) => boolean;
+export type CellOccupancy = (x: number, z: number) => boolean;
 
 function round(value: number): number {
   return Math.round(value);
@@ -80,48 +80,39 @@ export function computeBuildingAccess(
   };
 }
 
-/** Distinct grid cells sampled from the door to the lantern at the building's level. */
-export function getAccessCells(
-  def: BuildingDef, x: number, z: number, rotation: BuildingRotation = BuildingRotation.None
+/** Distinct grid cells sampled from door to lantern at the same terrain height. */
+export function getAccessCellsBetween(
+  door: RoadPoint, lantern: RoadPoint
 ): { x: number; z: number }[] {
-  const layout = computeBuildingAccess(def, x, z, rotation);
   const deci = roadsConfig.deciPerCell;
-  const dx = layout.lantern.x - layout.door.x;
-  const dz = layout.lantern.z - layout.door.z;
+  const dx = lantern.x - door.x;
+  const dz = lantern.z - door.z;
   const length = Math.hypot(dx, dz);
   const samples = Math.max(1, Math.ceil(length / roadsConfig.validationStepDeci));
   const cells: { x: number; z: number }[] = [];
   for (let i = 0; i <= samples; i++) {
     const t = i / samples;
-    const cx = Math.round((layout.door.x + dx * t) / deci);
-    const cz = Math.round((layout.door.z + dz * t) / deci);
+    const cx = Math.round((door.x + dx * t) / deci);
+    const cz = Math.round((door.z + dz * t) / deci);
     const last = cells.length > 0 ? cells[cells.length - 1] : null;
     if (last === null || last.x !== cx || last.z !== cz) cells.push({ x: cx, z: cz });
   }
   return cells;
 }
 
-/** All samples from door to lantern must stand on clear ground at the building's level. */
-export function isAccessClear(
-  grid: VoxelGrid, def: BuildingDef, x: number, y: number, z: number,
-  rotation: BuildingRotation = BuildingRotation.None
-): boolean {
-  const cells = getAccessCells(def, x, z, rotation);
-  for (let i = 0; i < cells.length; i++) {
-    const cx = cells[i].x;
-    const cz = cells[i].z;
-    if (!grid.isStandable(cx, y, cz, true)) return false;
-    if (isCropProp(grid.getPropType(cx, y, cz))) return false;
-    if (grid.hasFieldCell(cx, y, cz)) return false;
-    if (grid.waterLevel[grid.getIndex(cx, y, cz)] !== 0) return false;
-  }
-  return true;
+/** Distinct grid cells sampled from the door to the lantern. */
+export function getAccessCells(
+  def: BuildingDef, x: number, z: number, rotation: BuildingRotation = BuildingRotation.None
+): { x: number; z: number }[] {
+  const layout = computeBuildingAccess(def, x, z, rotation);
+  return getAccessCellsBetween(layout.door, layout.lantern);
 }
 
-/** Nearest free, passable cell on the building's level, starting at the door and spiralling out. */
+/** Nearest free, passable cell near the door, spiralling out on the heightmap. */
 export function findCarrierSpawnCell(
-  grid: VoxelGrid, def: BuildingDef, x: number, y: number, z: number,
-  isOccupied?: CellOccupancy, rotation: BuildingRotation = BuildingRotation.None,
+  world: WorldState, objects: NaturalObjectManager, def: BuildingDef,
+  x: number, z: number, isOccupied?: CellOccupancy,
+  rotation: BuildingRotation = BuildingRotation.None,
   doorOverride?: RoadPoint
 ): SpawnCell | null {
   const door = doorOverride ?? computeBuildingAccess(def, x, z, rotation).door;
@@ -135,10 +126,11 @@ export function findCarrierSpawnCell(
         if (Math.max(Math.abs(dx), Math.abs(dz)) !== radius) continue;
         const cx = startX + dx;
         const cz = startZ + dz;
-        if (!grid.isStandable(cx, y, cz)) continue;
-        if (grid.waterLevel[grid.getIndex(cx, y, cz)] !== 0) continue;
-        if (isOccupied !== undefined && isOccupied(cx, y, cz)) continue;
-        return { x: cx, y, z: cz };
+        if (!world.inBounds(cx, cz)) continue;
+        const flat = world.flatIndex(cx, cz);
+        if (!isWalkerCell(world, objects, flat)) continue;
+        if (isOccupied !== undefined && isOccupied(cx, cz)) continue;
+        return { x: cx, z: cz };
       }
     }
   }

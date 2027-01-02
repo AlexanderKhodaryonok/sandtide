@@ -8,9 +8,8 @@ import { NaturalObjectManager } from "./NaturalObjectManager";
 import {
   BuildingPlacementResult, FarmFieldPlan, PlaceRejectReason
 } from "./PlacementTypes";
-import {
-  isAccessCellClear, naturalTypeOfProp, terrainOfSurface
-} from "./WorldRules";
+import { isAccessCellClear, terrainOfSurface } from "./WorldRules";
+import { NaturalObjectType } from "../terrain/TerrainSpecs";
 import { NO_ENTITY, WorldState } from "./WorldState";
 
 type BuildingRef = BuildingDef | BuildingType;
@@ -47,6 +46,7 @@ function waterReason(
     if (world.fieldMask[flat] !== 0) return { reason: PlaceRejectReason.FieldOccupied, plan: null };
     if (world.roadMask[flat] !== 0) return { reason: PlaceRejectReason.RoadOccupied, plan: null };
     if (world.accessOwner[flat] !== NO_ENTITY) return { reason: PlaceRejectReason.AccessOccupied, plan: null };
+    if (world.boardwalkOwner[flat] !== NO_ENTITY) return { reason: PlaceRejectReason.AccessOccupied, plan: null };
     if (world.objectId[flat] !== NO_ENTITY) return { reason: PlaceRejectReason.ObjectInFootprint, plan: null };
   }
   const boardwalk = findHeightmapBoardwalk(world, objects, def, x, z, rotation);
@@ -88,9 +88,11 @@ function landReason(
     if (world.fieldMask[flat] !== 0) return { reason: PlaceRejectReason.FieldOccupied, plan: null };
     if (world.roadMask[flat] !== 0) return { reason: PlaceRejectReason.RoadOccupied, plan: null };
     if (world.accessOwner[flat] !== NO_ENTITY) return { reason: PlaceRejectReason.AccessOccupied, plan: null };
+    if (world.boardwalkOwner[flat] !== NO_ENTITY) return { reason: PlaceRejectReason.AccessOccupied, plan: null };
   }
 
-  const requiredType = naturalTypeOfProp(def.requiresDeposit);
+  const requiredType = def.requiresDeposit === NaturalObjectType.None
+    ? null : def.requiresDeposit;
   if (requiredType !== null) {
     const inFootprint = objects.objectsInFootprint(
       x, z, def.size, def.size,

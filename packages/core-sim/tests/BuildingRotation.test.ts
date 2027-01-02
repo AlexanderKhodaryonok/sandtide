@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  BlockType, BuildRejectReason, BuildingManager, BuildingRotation, BuildingType,
-  FishermanHut, RoadGraph, VoxelGrid, computeBuildingAccess,
-  getBuildingDef
+  BuildingManager, BuildingRotation, BuildingType, FishermanHut, HeightmapRoadGraph,
+  PlaceRejectReason, SurfaceType, computeBuildingAccess, getBuildingDef
 } from "../src";
 import { ensure } from "./testSetup";
+import { makeWorld, setSea } from "./worldSetup";
 
 describe("building rotation", () => {
   it("turns the entrance around the footprint centre", () => {
@@ -16,32 +16,29 @@ describe("building rotation", () => {
   });
 
   it("lets a fishing hut put its entrance on the dry side of a shore", () => {
-    const grid = new VoxelGrid();
-    for (let z = 0; z < 24; z++) {
-      for (let x = 0; x < 24; x++) grid.setBlock(x, 0, z, BlockType.DrySand);
-    }
+    const fixture = makeWorld(24, 24, SurfaceType.DrySand, 1);
     // Open water right south of the hut spot.
-    for (const x of [8, 9]) {
-      grid.setBlock(x, 0, 10, BlockType.Air);
-      grid.seaMask[grid.getFlatIndex(x, 10)] = 1;
-    }
-    const buildings = new BuildingManager(grid);
-    ensure(buildings.place(BuildingType.Warehouse, 2, 1, 2) !== null, "warehouse");
+    for (const x of [8, 9]) setSea(fixture.world, x, 10);
+    const roads = new HeightmapRoadGraph(fixture.world, fixture.objects);
+    const buildings = new BuildingManager(fixture.world, fixture.objects, undefined, roads);
+    ensure(buildings.place(BuildingType.Warehouse, 2, 2) !== null, "warehouse");
 
     expect(buildings.canPlace(
-      BuildingType.FishermanHut, 8, 1, 8, undefined, BuildingRotation.None
-    )).toBe(BuildRejectReason.AccessBlocked);
+      BuildingType.FishermanHut, 8, 8, undefined, BuildingRotation.None
+    )).toBe(PlaceRejectReason.AccessBlocked);
     expect(buildings.canPlace(
-      BuildingType.FishermanHut, 8, 1, 8, undefined, BuildingRotation.HalfTurn
-    )).toBe(BuildRejectReason.None);
+      BuildingType.FishermanHut, 8, 8, undefined, BuildingRotation.HalfTurn
+    )).toBe(PlaceRejectReason.None);
 
     const hut = buildings.place(
-      BuildingType.FishermanHut, 8, 1, 8, BuildingRotation.HalfTurn
+      BuildingType.FishermanHut, 8, 8, BuildingRotation.HalfTurn
     ) as FishermanHut;
     ensure(hut !== null, "fishing hut");
     expect(hut.getDoorPoint()).toEqual({ x: 85, z: 74 });
-    const roads = new RoadGraph();
-    expect(roads.attachBuilding(hut.id, hut.getDoorPoint(), hut.getLanternPoint()).lantern)
-      .toEqual(hut.getLanternPoint());
+    const access = roads.getAccess(hut.id);
+    ensure(access !== null, "hut access attached");
+    expect(access.doorFlat).toBe(fixture.world.flatIndex(
+      Math.round(hut.getDoorPoint().x / 10), Math.round(hut.getDoorPoint().z / 10)
+    ));
   });
 });

@@ -20,10 +20,10 @@ export class Workshop extends Building {
   private cycleTicksTotal: number = 0;
 
   constructor(
-    id: number, type: BuildingType, x: number, y: number, z: number,
+    id: number, type: BuildingType, x: number, z: number, elevation: number,
     rotation: BuildingRotation = BuildingRotation.None
   ) {
-    super(id, type, x, y, z, rotation);
+    super(id, type, x, z, elevation, rotation);
   }
 
   /** Whether a production cycle is running. */

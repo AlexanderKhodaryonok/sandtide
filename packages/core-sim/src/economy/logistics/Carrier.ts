@@ -1,4 +1,3 @@
-import { RoadRoute } from "../../grid/RoadTypes";
 import { Building } from "../buildings/Building";
 import { DeliveryEvent } from "./DeliveryEvent";
 import { DeliveryRequest } from "./DeliveryRequest";
@@ -8,9 +7,8 @@ import { WaypointMover } from "./WaypointMover";
 export { CarrierState, NO_RESOURCE } from "./CarrierBase";
 
 /**
- * A crab carrier that travels only on the RoadGraph. It leaves a building by its
- * fixed door, follows its own spur to the lantern, then follows edge waypoints to
- * the destination door. Positions are kept in deci-cells.
+ * A crab carrier that travels only on the road graph. It leaves a building by its
+ * fixed door, follows the road/access cells to the destination door.
  */
 export class Carrier extends CarrierBase {
   /** Drops the current trip, returning any carried goods so nothing is lost; yields the trip for requeueing. */
@@ -49,11 +47,7 @@ export class Carrier extends CarrierBase {
     if (!this.inside) return;
     const access = this.roads.getAccess(this.homeBuildingId);
     if (access !== null) {
-      this.currentNodeId = access.doorNodeId;
-      this.deciX = access.door.x;
-      this.deciZ = access.door.z;
-      this.prevDeciX = access.door.x;
-      this.prevDeciZ = access.door.z;
+      this.placeAtCell(access.doorFlat);
     }
     this.inside = false;
   }
@@ -66,13 +60,13 @@ export class Carrier extends CarrierBase {
 
     if (this.mover !== null) {
       if (!this.mover.routeValid(this.roads)) {
-        this.returnToLastNode();
+        this.returnToLastCell();
       } else {
         this.mover.advance(tickMs * this.speedDeciPerMs);
         this.deciX = this.mover.x;
         this.deciZ = this.mover.z;
         if (this.mover.isFinished) {
-          this.currentNodeId = this.mover.destinationNodeId;
+          this.currentFlat = this.mover.destinationCell;
           this.mover = null;
         }
       }
@@ -106,38 +100,42 @@ export class Carrier extends CarrierBase {
     return null;
   }
 
-  private returnToLastNode(): void {
+  private placeAtCell(flat: number): void {
+    this.currentFlat = flat;
+    const point = this.roads.cellCenterDeci(flat);
+    this.deciX = point.x;
+    this.deciZ = point.z;
+    this.prevDeciX = point.x;
+    this.prevDeciZ = point.z;
+  }
+
+  private returnToLastCell(): void {
     const mover = this.mover;
     if (mover === null) return;
-    const node = this.roads.getNode(mover.lastCompletedNodeId);
-    if (node !== null) {
-      this.currentNodeId = node.id;
-      this.deciX = node.x;
-      this.deciZ = node.z;
-    }
+    this.placeAtCell(mover.lastCompletedCell);
     this.mover = null;
   }
 
   private isAt(building: Building): boolean {
     const access = this.roads.getAccess(building.id);
-    return access !== null && this.mover === null && this.currentNodeId === access.doorNodeId;
+    return access !== null && this.mover === null && this.currentFlat === access.doorFlat;
   }
 
-  /** Finds a graph route from the current node to the building's fixed door. */
+  /** Finds a graph route from the current cell to the building's fixed door. */
   private approach(building: Building): boolean {
     const access = this.roads.getAccess(building.id);
     if (access === null) return false;
-    if (this.currentNodeId === access.doorNodeId) {
+    if (this.currentFlat === access.doorFlat) {
       this.mover = null;
       return true;
     }
-    const route: RoadRoute | null = this.roads.findRoute(this.currentNodeId, access.doorNodeId);
+    const route = this.roads.findRoute(this.currentFlat, access.doorFlat);
     if (route === null) return false;
     this.mover = new WaypointMover(route, this.roads);
     this.deciX = this.mover.x;
     this.deciZ = this.mover.z;
     if (this.mover.isFinished) {
-      this.currentNodeId = this.mover.destinationNodeId;
+      this.currentFlat = this.mover.destinationCell;
       this.mover = null;
     }
     return true;

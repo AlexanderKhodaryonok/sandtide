@@ -82,6 +82,7 @@ export function findHeightmapFarmFieldSites(
       if (world.fieldMask[flat] !== 0) return false;
       if (world.roadMask[flat] !== 0) return false;
       if (world.accessOwner[flat] !== NO_ENTITY) return false;
+      if (world.boardwalkOwner[flat] !== NO_ENTITY) return false;
       if (objects.objectAtFlat(flat) !== null) return false;
     }
     return true;

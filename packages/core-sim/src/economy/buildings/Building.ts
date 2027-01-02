@@ -1,4 +1,4 @@
-import { RoadPoint } from "../../grid/RoadTypes";
+import { RoadPoint } from "../../world/RoadPoint";
 import {
   RESOURCE_COUNT, ResourceCategory, ResourceType, getResourceDef
 } from "../resources/Resources";
@@ -6,24 +6,49 @@ import { computeBuildingAccess, getAccessCells } from "./BuildingAccess";
 import { BuildingDef, BuildingRotation, BuildingType, getBuildingDef } from "./BuildingDef";
 
 /**
- * A building on the island: a size×size footprint of cells on one level, with buffers
- * of goods. Its stats come from shared-data/economy.json (see BuildingDef).
+ * A building on the island: a size×size footprint of cells on one relief height,
+ * with buffers of goods and its own hit points.
  */
 export abstract class Building {
   public readonly def: BuildingDef;
+  private hpValue: number;
 
   constructor(
     public readonly id: number,
     public readonly type: BuildingType,
     /** Corner of the footprint nearest the grid origin. */
     public readonly x: number,
-    /** Level of the cells the building occupies: the ones a unit would stand in. */
-    public readonly y: number,
     public readonly z: number,
+    /** Height of the footprint from the heightmap. */
+    public readonly elevation: number,
     /** Quarter turns around the footprint centre; the default keeps the base access side. */
-    public readonly rotation: BuildingRotation = BuildingRotation.None
+    public readonly rotation: BuildingRotation = BuildingRotation.None,
+    /** Flat cells reserved by this building's body. */
+    public footprint: Int32Array = new Int32Array(0)
   ) {
     this.def = getBuildingDef(type);
+    this.hpValue = this.def.maxHp;
+  }
+
+  public get hp(): number {
+    return this.hpValue;
+  }
+
+  public get maxHp(): number {
+    return this.def.maxHp;
+  }
+
+  /** Buildings with maxHp 0 cannot be destroyed; the others stay alive at positive hp. */
+  public get isAlive(): boolean {
+    return this.def.maxHp <= 0 || this.hpValue > 0;
+  }
+
+  /** Applies damage and returns the hit points actually removed. */
+  public takeDamage(amount: number): number {
+    if (amount <= 0 || this.def.maxHp <= 0 || this.hpValue <= 0) return 0;
+    const dealt = Math.min(this.hpValue, Math.floor(amount));
+    this.hpValue -= dealt;
+    return dealt;
   }
 
   /** Units of the resource the building gives up: what it has made, or what a warehouse holds. */
@@ -87,6 +112,11 @@ export abstract class Building {
 
   /** Cells whose trees are cleared to keep the entrance approach open. */
   public getAccessFootprintCells(): readonly { x: number; z: number }[] {
+    return getAccessCells(this.def, this.x, this.z, this.rotation);
+  }
+
+  /** Cell path a carrier follows from the door to the public road network. */
+  public getRoadAccessCells(): readonly { x: number; z: number }[] {
     return getAccessCells(this.def, this.x, this.z, this.rotation);
   }
 

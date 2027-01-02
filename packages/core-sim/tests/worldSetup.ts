@@ -1,6 +1,7 @@
 import terrainConfig from "../../shared-data/terrain.json";
 import {
-  HeightmapGrid, NaturalObjectManager, NaturalObjectSpec, NaturalObjectType,
+  Building, HeightmapGrid, HeightmapRoadGraph, HeightmapRoadPlanner,
+  NaturalObjectManager, NaturalObjectSpec, NaturalObjectType,
   SurfaceType, WorldState
 } from "../src";
 
@@ -58,6 +59,26 @@ function defaultMaxHp(type: NaturalObjectType): number {
     case NaturalObjectType.GraniteDeposit: return terrainConfig.props.GraniteDeposit.maxHp;
     default: return 1;
   }
+}
+
+/** Plans and reserves a public road between two buildings' lantern cells. */
+export function connectRoad(
+  fixture: WorldFixture, roads: HeightmapRoadGraph, from: Building, to: Building
+): Int32Array {
+  const fromAccess = from.getRoadAccessCells();
+  const toAccess = to.getRoadAccessCells();
+  if (fromAccess.length === 0 || toAccess.length === 0) {
+    throw new Error("Test setup failed: building has no road access cells");
+  }
+  const a = fromAccess[fromAccess.length - 1];
+  const b = toAccess[toAccess.length - 1];
+  const planner = new HeightmapRoadPlanner(fixture.world, fixture.objects);
+  const path = planner.planCells(a.x, a.z, b.x, b.z);
+  if (path === null) throw new Error("Test setup failed: no road plan between buildings");
+  if (roads.addRoad(Array.from(path)) < 0) {
+    throw new Error("Test setup failed: road cells could not be reserved");
+  }
+  return path;
 }
 
 export function makeSpec(

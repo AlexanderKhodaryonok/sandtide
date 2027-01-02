@@ -13,6 +13,7 @@ export * from "./world/HeightmapPathfinder";
 export * from "./world/HeightmapRoadPlanner";
 export * from "./world/HeightmapRoadGraph";
 export * from "./world/PlacementTypes";
+export * from "./world/RoadPoint";
 export * from "./world/BoardwalkPlacement";
 export * from "./world/FarmFields";
 export * from "./world/BuildingPlacement";

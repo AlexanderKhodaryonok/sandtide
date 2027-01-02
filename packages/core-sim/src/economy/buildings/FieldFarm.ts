@@ -5,12 +5,14 @@ import { BuildingRotation, BuildingType } from "./BuildingDef";
 import { BuildingWorld } from "./BuildingWorld";
 import { FarmCropDef } from "./FarmCrop";
 import {
-  FarmField, clearFarmFields, findFarmFieldSites, findFreeFieldCell,
-  findMatureCrop, isFieldCellPlantable, isMatureCrop, reserveFarmFields
+  FarmField, cropGrowTicks, cropGrowthAt, findFreeFieldCell, findMatureCrop,
+  isFieldCellPlantable, isMatureCrop
 } from "./FarmField";
 import { FarmHome } from "./FarmHome";
 import { FarmWorker, FarmWorkerState } from "./FarmWorker";
 import { Workshop } from "./Workshop";
+import { releaseHeightmapFarmFields, reserveHeightmapFarmFields } from "../../world/FarmFields";
+import { FarmFieldPlan } from "../../world/PlacementTypes";
 
 /**
  * Living field farm: a worker lives in the farm building, tends several circular
@@ -20,46 +22,58 @@ export class FieldFarm extends Workshop {
   public readonly fields: readonly FarmField[];
   public readonly home: FarmHome;
   protected readonly workerValue: FarmWorker;
+  private readonly fieldPlans: readonly FarmFieldPlan[];
+  private readonly cropBeds: Map<number, number> = new Map<number, number>();
+  private readonly totalGrowTicks: number;
   private targetIndex = -1;
   private timerTicks = 0;
 
   constructor(
-    id: number, type: BuildingType, x: number, y: number, z: number,
-    protected readonly world: BuildingWorld,
+    id: number, type: BuildingType, x: number, z: number, elevation: number,
     rotation: BuildingRotation,
-    protected readonly crop: FarmCropDef
+    protected readonly world: BuildingWorld,
+    protected readonly crop: FarmCropDef,
+    fieldPlans: readonly FarmFieldPlan[]
   ) {
-    super(id, type, x, y, z, rotation);
-    const sites = findFarmFieldSites(
-      this.world.grid, this.def, x, y, z, rotation,
-      this.world.roads, this.world.buildings.getAll()
+    super(id, type, x, z, elevation, rotation);
+    this.fieldPlans = fieldPlans;
+    this.fields = fieldPlans.map((plan) =>
+      new FarmField(plan.x, plan.z, elevation, plan.radius, plan.cells)
     );
-    this.fields = sites ?? [];
-    const door = getAccessCells(this.def, x, z, rotation)[0];
-    this.home = new FarmHome(this.world, door.x, y, door.z);
+    this.totalGrowTicks = cropGrowTicks(crop);
+    const access = getAccessCells(this.def, x, z, rotation);
+    const door = access.length > 0 ? access[0] : { x, z };
+    this.home = new FarmHome(this.world, door.x, door.z);
     this.workerValue = new FarmWorker(
-      this.world.grid, this.def.workerWalkSpeedCellsPerSec, gridConfig.economyTickMs,
-      this.home.x, this.home.y, this.home.z
+      this.world.state, this.def.workerWalkSpeedCellsPerSec, gridConfig.economyTickMs,
+      door.x, door.z
     );
     this.workerValue.state = FarmWorkerState.Inside;
   }
 
   public get worker(): FarmWorker { return this.workerValue; }
 
+  /** Elapsed and current growth of a planted bed; 0 when the cell has no crop. */
+  public getCropGrowth(flat: number): number {
+    const elapsed = this.cropBeds.get(flat);
+    if (elapsed === undefined) return 0;
+    return cropGrowthAt(this.crop, elapsed, this.totalGrowTicks);
+  }
+
+  public get plantedBedCount(): number { return this.cropBeds.size; }
+
   public override get isWorking(): boolean {
     return this.workerValue.state !== FarmWorkerState.Idle &&
       this.workerValue.state !== FarmWorkerState.Inside;
   }
 
-  public override onPlaced(): void {
-    reserveFarmFields(this.world.grid, this.fields);
-  }
-
+  public override onPlaced(): void { reserveHeightmapFarmFields(this.world.state, this.id, this.fieldPlans); }
   public override onRemoved(): void {
-    clearFarmFields(this.world.grid, this.fields);
+    this.cropBeds.clear(); releaseHeightmapFarmFields(this.world.state, this.id, this.fieldPlans);
   }
 
   public override step(): void {
+    this.advanceCrops();
     this.workerValue.beginTick();
     switch (this.workerValue.state) {
       case FarmWorkerState.Idle:
@@ -69,7 +83,7 @@ export class FieldFarm extends Workshop {
       case FarmWorkerState.MovingToHarvest:
         this.workerValue.advance();
         if (!this.workerValue.hasArrivedPath) break;
-        if (isMatureCrop(this.world.grid, this.targetIndex, this.crop)) {
+        if (isMatureCrop(this.cropBeds, this.targetIndex, this.crop, this.totalGrowTicks)) {
           this.workerValue.state = FarmWorkerState.Harvesting;
           this.timerTicks = this.def.harvestTicks;
         } else {
@@ -77,7 +91,7 @@ export class FieldFarm extends Workshop {
         }
         break;
       case FarmWorkerState.Harvesting:
-        if (!isMatureCrop(this.world.grid, this.targetIndex, this.crop)) {
+        if (!isMatureCrop(this.cropBeds, this.targetIndex, this.crop, this.totalGrowTicks)) {
           this.abortToIdle();
         } else if (--this.timerTicks <= 0) {
           this.finishHarvest();
@@ -109,13 +123,17 @@ export class FieldFarm extends Workshop {
     }
   }
 
+  private advanceCrops(): void {
+    for (const [flat, elapsed] of this.cropBeds) {
+      if (elapsed < this.totalGrowTicks) this.cropBeds.set(flat, elapsed + 1);
+    }
+  }
+
   private get outputResource(): ResourceType {
     return this.def.outputResource as ResourceType;
   }
 
-  private get outputAmount(): number {
-    return this.def.outputs[this.outputResource];
-  }
+  private get outputAmount(): number { return this.def.outputs[this.outputResource]; }
 
   private chooseTask(): void {
     this.timerTicks = 0;
@@ -123,9 +141,10 @@ export class FieldFarm extends Workshop {
       this.startReturn();
       return;
     }
-    const grid = this.world.grid;
+    const state = this.world.state;
     const mature = findMatureCrop(
-      grid, this.fields, this.crop, this.workerValue.x, this.workerValue.z
+      state, this.fields, this.cropBeds, this.crop, this.totalGrowTicks,
+      this.workerValue.x, this.workerValue.z
     );
     if (mature >= 0) {
       if (this.canStoreOutput(this.outputResource, this.outputAmount) &&
@@ -133,7 +152,10 @@ export class FieldFarm extends Workshop {
       this.goHome();
       return;
     }
-    const spot = findFreeFieldCell(grid, this.fields, this.workerValue.x, this.workerValue.z);
+    const spot = findFreeFieldCell(
+      state, this.fields, this.cropBeds, this.id, this.elevation,
+      this.workerValue.x, this.workerValue.z
+    );
     if (spot >= 0 && this.startTrip(FarmWorkerState.MovingToPlant, spot)) return;
     this.goHome();
   }
@@ -145,10 +167,10 @@ export class FieldFarm extends Workshop {
   }
 
   private startTrip(state: FarmWorkerState, targetIndex: number): boolean {
-    const grid = this.world.grid;
+    const worldState = this.world.state;
     const path = this.world.pathfinder.findPath(
-      { x: this.workerValue.x, y: this.workerValue.y, z: this.workerValue.z },
-      { x: grid.getX(targetIndex), y: grid.getY(targetIndex), z: grid.getZ(targetIndex) }
+      this.workerValue.x, this.workerValue.z,
+      worldState.xOf(targetIndex), worldState.zOf(targetIndex)
     );
     if (path === null) {
       this.abortToIdle();
@@ -161,33 +183,22 @@ export class FieldFarm extends Workshop {
   }
 
   private finishHarvest(): void {
-    const grid = this.world.grid;
-    const x = grid.getX(this.targetIndex);
-    const y = grid.getY(this.targetIndex);
-    const z = grid.getZ(this.targetIndex);
-    if (!grid.setPropGrowth(x, y, z, this.crop.rules.minGrowth)) {
+    if (!isMatureCrop(this.cropBeds, this.targetIndex, this.crop, this.totalGrowTicks)) {
       this.abortToIdle();
       return;
     }
-    this.world.growth.trackCrop(x, y, z);
+    this.cropBeds.set(this.targetIndex, 0);
     this.workerValue.carryingCrop = true;
     this.targetIndex = -1;
     this.startReturn();
   }
 
   private finishPlant(): void {
-    const grid = this.world.grid;
-    const x = grid.getX(this.targetIndex);
-    const y = grid.getY(this.targetIndex);
-    const z = grid.getZ(this.targetIndex);
-    const planted = grid.setProp(
-      x, y, z, this.crop.propType, this.crop.rules.maxHp, this.crop.rules.minGrowth
-    );
-    if (!planted) {
+    if (!this.isPlantCellFree(this.targetIndex)) {
       this.abortToIdle();
       return;
     }
-    this.world.growth.trackCrop(x, y, z);
+    this.cropBeds.set(this.targetIndex, 0);
     this.abortToIdle();
   }
 
@@ -232,6 +243,7 @@ export class FieldFarm extends Workshop {
   }
 
   private isPlantCellFree(index: number): boolean {
-    return isFieldCellPlantable(this.world.grid, index, this.y);
+    return !this.cropBeds.has(index) &&
+      isFieldCellPlantable(this.world.state, index, this.id, this.elevation);
   }
 }

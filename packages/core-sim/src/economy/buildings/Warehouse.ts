@@ -11,11 +11,11 @@ export class Warehouse extends Building {
   private readonly storageCapacity: number;
 
   constructor(
-    id: number, x: number, y: number, z: number,
+    id: number, x: number, z: number, elevation: number,
     rotation: BuildingRotation = BuildingRotation.None,
     storageCapacity = -1
   ) {
-    super(id, BuildingType.Warehouse, x, y, z, rotation);
+    super(id, BuildingType.Warehouse, x, z, elevation, rotation, new Int32Array(0));
     this.storageCapacity = storageCapacity >= 0 ? storageCapacity : this.def.outputBufferMax;
   }
 

@@ -11,10 +11,10 @@ export class FalconetTurret extends Building {
   private readonly ammo: Uint8Array = new Uint8Array(RESOURCE_COUNT);
 
   constructor(
-    id: number, x: number, y: number, z: number,
+    id: number, x: number, z: number, elevation: number,
     rotation: BuildingRotation = BuildingRotation.None
   ) {
-    super(id, BuildingType.FalconetTurret, x, y, z, rotation);
+    super(id, BuildingType.FalconetTurret, x, z, elevation, rotation, new Int32Array(0));
   }
 
   /** Cannonballs in the gun's buffer. */

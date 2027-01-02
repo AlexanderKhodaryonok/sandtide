@@ -1,10 +1,11 @@
 import roadsConfig from "../../../../shared-data/roads.json";
-import { BlockType } from "../../grid/BlockType";
-import {
-  columnHasWater, countFreeNeighbors, findStandableSurface, forEachFootprintCell
-} from "../../grid/GridQuery";
-import { FORESTRY, getPropMaxHp } from "../../grid/PropConfig";
-import { PropType } from "../../grid/PropType";
+import terrainConfig from "../../../../shared-data/terrain.json";
+import { SurfaceType } from "../../terrain/HeightmapGrid";
+import { FORESTRY, naturalObjectConfig } from "../../terrain/TerrainConfig";
+import { NaturalObjectType } from "../../terrain/TerrainSpecs";
+import { forEachRectCell } from "../../world/FootprintMath";
+import { isWalkerCell } from "../../world/WorldRules";
+import { NO_ENTITY } from "../../world/WorldState";
 import { ResourceType } from "../resources/Resources";
 import { Building } from "./Building";
 import { BuildingRotation, BuildingType } from "./BuildingDef";
@@ -12,10 +13,15 @@ import { BuildingWorld } from "./BuildingWorld";
 
 interface PlantCandidate {
   readonly x: number;
-  readonly y: number;
   readonly z: number;
-  readonly type: PropType;
+  readonly type: NaturalObjectType;
 }
+
+const NEIGHBOR_DIRS: readonly { x: number; z: number }[] = [
+  { x: -1, z: -1 }, { x: 0, z: -1 }, { x: 1, z: -1 },
+  { x: -1, z: 0 }, { x: 1, z: 0 },
+  { x: -1, z: 1 }, { x: 0, z: 1 }, { x: 1, z: 1 }
+];
 
 /**
  * Forester hut: every cycle picks a random free walkable cell within its work
@@ -26,11 +32,11 @@ export class ForesterHut extends Building {
   private working = false;
 
   constructor(
-    id: number, x: number, y: number, z: number,
+    id: number, x: number, z: number, elevation: number,
     private readonly world: BuildingWorld,
     rotation: BuildingRotation = BuildingRotation.None
   ) {
-    super(id, BuildingType.ForesterHut, x, y, z, rotation);
+    super(id, BuildingType.ForesterHut, x, z, elevation, rotation);
   }
 
   public get isWorking(): boolean {
@@ -70,40 +76,66 @@ export class ForesterHut extends Building {
     const candidates = this.collectCandidates();
     if (candidates.length === 0) return false;
     const pick = candidates[this.world.rng.nextInt(0, candidates.length)];
-    const planted = this.world.grid.setProp(
-      pick.x, pick.y, pick.z, pick.type, getPropMaxHp(pick.type), FORESTRY.saplingGrowth
-    );
-    if (!planted) return false;
-    this.world.growth.track(pick.x, pick.y, pick.z, this.def.treeGrowSec);
-    return true;
+    const cfg = naturalObjectConfig(pick.type);
+    const state = this.world.state;
+    const id = this.world.objects.addFromSpec({
+      type: pick.type,
+      anchorX: pick.x,
+      anchorZ: pick.z,
+      footprint: { width: cfg.footprintWidth, depth: cfg.footprintDepth },
+      height: state.elevationFlat(state.flatIndex(pick.x, pick.z)),
+      maxHp: cfg.maxHp,
+      growth: FORESTRY.saplingGrowth
+    }, this.def.treeGrowSec);
+    return id !== NO_ENTITY;
   }
 
   private collectCandidates(): PlantCandidate[] {
-    const grid = this.world.grid;
+    const state = this.world.state;
+    const objects = this.world.objects;
     const candidates: PlantCandidate[] = [];
     const doors = this.collectDoorCells();
-    forEachFootprintCell(
-      grid, this.x, this.z, this.def.size, this.def.workRadius,
+    forEachRectCell(
+      state.width, state.depth, this.x, this.z, this.def.size, this.def.size,
+      this.def.workRadius,
       (x, z) => {
-        if (x <= FORESTRY.landingZoneMaxX) return;
-        if (grid.seaMask[grid.getFlatIndex(x, z)] !== 0) return;
-        if (columnHasWater(grid, x, z)) return;
-        if (this.world.roads.isCellOnRoad(x, z)) return;
+        if (x <= terrainConfig.forestry.landingZoneMaxX) return;
+        const flat = state.flatIndex(x, z);
+        if (!state.isLandFlat(flat)) return;
+        if (state.surfaceFlat(flat) === SurfaceType.Seabed) return;
+        if (state.roadMask[flat] !== 0) return;
+        if (state.buildingId[flat] !== NO_ENTITY) return;
+        if (state.fieldMask[flat] !== 0) return;
+        if (state.accessOwner[flat] !== NO_ENTITY) return;
+        if (state.boardwalkOwner[flat] !== NO_ENTITY) return;
         if (this.nearDoor(x, z, doors)) return;
-        const surface = findStandableSurface(grid, x, z);
-        if (surface === null) return;
-        const { y, ground } = surface;
-        let type: PropType;
-        if (ground === BlockType.GrassSoil) type = PropType.ForestTree;
-        else if (ground === BlockType.DrySand) type = PropType.PalmTree;
+        if (objects.objectAtFlat(flat) !== null) return;
+        const surface = state.surfaceFlat(flat);
+        let type: NaturalObjectType;
+        if (surface === SurfaceType.Grass) type = NaturalObjectType.ForestTree;
+        else if (surface === SurfaceType.DrySand) type = NaturalObjectType.PalmTree;
         else return;
-        const idx = grid.getIndex(x, y, z);
-        if (grid.propType[idx] !== PropType.None) return;
-        if (countFreeNeighbors(grid, x, y, z) < FORESTRY.minFreeNeighbors) return;
-        candidates.push({ x, y, z, type });
+        const elevation = state.elevationFlat(flat);
+        if (this.countFreeNeighbors(x, z, elevation) < FORESTRY.minFreeNeighbors) return;
+        candidates.push({ x, z, type });
       }
     );
     return candidates;
+  }
+
+  private countFreeNeighbors(x: number, z: number, elevation: number): number {
+    const state = this.world.state;
+    const objects = this.world.objects;
+    let count = 0;
+    for (let i = 0; i < NEIGHBOR_DIRS.length; i++) {
+      const nx = x + NEIGHBOR_DIRS[i].x;
+      const nz = z + NEIGHBOR_DIRS[i].z;
+      if (!state.inBounds(nx, nz)) continue;
+      const flat = state.flatIndex(nx, nz);
+      if (state.elevationFlat(flat) !== elevation) continue;
+      if (isWalkerCell(state, objects, flat)) count++;
+    }
+    return count;
   }
 
   private collectDoorCells(): { x: number; z: number }[] {

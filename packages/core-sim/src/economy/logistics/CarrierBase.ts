@@ -1,6 +1,5 @@
 import roadsConfig from "../../../../shared-data/roads.json";
-import { RoadGraph } from "../../grid/RoadGraph";
-import { RoadPoint } from "../../grid/RoadTypes";
+import { HeightmapRoadGraph } from "../../world/HeightmapRoadGraph";
 import { BuildingManager } from "../buildings/BuildingManager";
 import { ResourceType } from "../resources/Resources";
 import { DeliveryRequest } from "./DeliveryRequest";
@@ -20,8 +19,9 @@ export enum CarrierState {
 export const NO_RESOURCE = -1;
 
 /**
- * A crab carrier's place on the road graph, its job slot and the read-only views that
- * logistics and the renderer use. The trip state machine lives in Carrier.
+ * A crab carrier's place on the road graph, its job slot and the read-only views
+ * that logistics and the renderer use. Positions stay in 2D deci-cells; height is
+ * derived from the heightmap by the renderer.
  */
 export class CarrierBase {
   public state: CarrierState = CarrierState.Idle;
@@ -31,7 +31,7 @@ export class CarrierBase {
   protected readonly loadTicks: number = CARRIER_CONFIG.loadTicks;
   protected readonly speedDeciPerMs: number =
     CARRIER_CONFIG.walkSpeedCellsPerSec * roadsConfig.deciPerCell / MS_PER_SECOND;
-  protected currentNodeId: number;
+  protected currentFlat: number;
   protected deciX: number;
   protected deciZ: number;
   protected prevDeciX: number;
@@ -40,18 +40,18 @@ export class CarrierBase {
   protected inside: boolean;
 
   constructor(
-    protected readonly roads: RoadGraph,
+    protected readonly roads: HeightmapRoadGraph,
     protected readonly buildings: BuildingManager,
-    doorNodeId: number,
-    door: RoadPoint,
+    startFlat: number,
     public readonly id: number,
     public readonly homeBuildingId: number = -1
   ) {
-    this.currentNodeId = doorNodeId;
-    this.deciX = door.x;
-    this.deciZ = door.z;
-    this.prevDeciX = door.x;
-    this.prevDeciZ = door.z;
+    this.currentFlat = startFlat;
+    const start = roads.cellCenterDeci(startFlat);
+    this.deciX = start.x;
+    this.deciZ = start.z;
+    this.prevDeciX = start.x;
+    this.prevDeciZ = start.z;
     this.inside = homeBuildingId >= 0;
   }
 
@@ -83,6 +83,7 @@ export class CarrierBase {
   public get isInside(): boolean { return this.inside; }
   public get cellX(): number { return Math.round(this.deciX / roadsConfig.deciPerCell); }
   public get cellZ(): number { return Math.round(this.deciZ / roadsConfig.deciPerCell); }
+  public get cellFlat(): number { return this.currentFlat; }
   public renderDeciX(progress: number): number { return this.prevDeciX + (this.deciX - this.prevDeciX) * progress; }
   public renderDeciZ(progress: number): number { return this.prevDeciZ + (this.deciZ - this.prevDeciZ) * progress; }
   public get positionX(): number { return this.deciX / roadsConfig.deciPerCell; }

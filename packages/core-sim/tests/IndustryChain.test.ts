@@ -1,36 +1,28 @@
 import { describe, expect, it } from "vitest";
 import {
-  BlockType, Building, BuildingManager, BuildingType, DeliveryEvent, FalconetTurret,
-  LogisticsManager, PowderMill, PropType, ResourceType, RoadGraph, RoadPlanner, Smeltery, VoxelGrid,
-  Warehouse, Workshop, applyRoadPlan
+  BuildingManager, BuildingType, DeliveryEvent, FalconetTurret,
+  HeightmapRoadGraph, LogisticsManager, NaturalObjectType, PowderMill, ResourceType,
+  Smeltery, SurfaceType, Warehouse, Workshop
 } from "../src";
 import { ensure } from "./testSetup";
-
-function attach(roads: RoadGraph, building: Building): void {
-  roads.attachBuilding(building.id, building.getDoorPoint(), building.getLanternPoint());
-}
-
-function connect(roads: RoadGraph, grid: VoxelGrid, from: Building, to: Building): void {
-  const a = roads.getAccess(from.id)!;
-  const b = roads.getAccess(to.id)!;
-  const plan = new RoadPlanner().plan(grid, roads, a.lantern, b.lantern);
-  ensure(plan.isValid, `road plan from building ${from.id} to ${to.id}`);
-  applyRoadPlan(roads, plan);
-}
+import { connectRoad, makeSpec, makeWorld, setLand } from "./worldSetup";
 
 describe("heavy industry chain", () => {
   it("chains IronOre and Coal into Iron, then Iron and Coal into Falconet ammo", () => {
-    const grid = new VoxelGrid();
-    for (let z = 0; z < 24; z++) {
-      for (let x = 0; x < 30; x++) grid.setBlock(x, 0, z, BlockType.GrassSoil);
-    }
+    const fixture = makeWorld(30, 24, SurfaceType.Grass, 2);
     for (let z = 1; z <= 12; z++) {
-      for (let x = 14; x <= 25; x++) grid.setBlock(x, 0, z, BlockType.SlopeRock);
+      for (let x = 14; x <= 25; x++) {
+        setLand(fixture.world, x, z, SurfaceType.Rock, 2);
+      }
     }
-    ensure(grid.setProp(14, 1, 5, PropType.OreVein, 80), "ore vein");
+    ensure(fixture.objects.addFromSpec(
+      makeSpec(NaturalObjectType.OreVein, 14, 5, 0, 1, 1, 80)
+    ) > 0, "ore vein");
 
-    const buildings = new BuildingManager(grid);
-    const warehouse = buildings.place(BuildingType.Warehouse, 2, 1, 2) as Warehouse;
+    const roads = new HeightmapRoadGraph(fixture.world, fixture.objects);
+    const buildings = new BuildingManager(fixture.world, fixture.objects, undefined, roads);
+    const warehouse = buildings.place(BuildingType.Warehouse, 2, 2) as Warehouse;
+    ensure(warehouse !== null, "warehouse");
     warehouse.takeGoods(ResourceType.Cannonballs, warehouse.getGoodsCount(ResourceType.Cannonballs));
     warehouse.takeGoods(ResourceType.Rum, warehouse.getGoodsCount(ResourceType.Rum));
     warehouse.takeGoods(ResourceType.Bread, warehouse.getGoodsCount(ResourceType.Bread));
@@ -38,25 +30,21 @@ describe("heavy industry chain", () => {
     ensure(warehouse.receiveGoods(ResourceType.Granite, 8), "warehouse granite");
     ensure(warehouse.receiveGoods(ResourceType.Iron, 1), "warehouse iron");
 
-    const coalMine = buildings.place(BuildingType.CoalMine, 20, 1, 2) as Workshop;
-    const ironMine = buildings.place(BuildingType.IronMine, 15, 1, 6) as Workshop;
-    const smeltery = buildings.place(BuildingType.Smeltery, 8, 1, 14) as Smeltery;
-    const powderMill = buildings.place(BuildingType.PowderMill, 14, 1, 18) as PowderMill;
-    const falconet = buildings.place(BuildingType.FalconetTurret, 4, 1, 18) as FalconetTurret;
+    const coalMine = buildings.place(BuildingType.CoalMine, 20, 2) as Workshop;
+    const ironMine = buildings.place(BuildingType.IronMine, 15, 6) as Workshop;
+    const smeltery = buildings.place(BuildingType.Smeltery, 8, 14) as Smeltery;
+    const powderMill = buildings.place(BuildingType.PowderMill, 14, 18) as PowderMill;
+    const falconet = buildings.place(BuildingType.FalconetTurret, 4, 18) as FalconetTurret;
     ensure(
       [coalMine, ironMine, smeltery, powderMill, falconet].every((b) => b !== null),
       "industry buildings"
     );
 
-    const roads = new RoadGraph();
-    for (const building of [warehouse, coalMine, ironMine, smeltery, powderMill, falconet]) {
-      attach(roads, building);
-    }
-    connect(roads, grid, warehouse, coalMine);
-    connect(roads, grid, coalMine, ironMine);
-    connect(roads, grid, ironMine, smeltery);
-    connect(roads, grid, smeltery, powderMill);
-    connect(roads, grid, powderMill, falconet);
+    connectRoad(fixture, roads, warehouse, coalMine);
+    connectRoad(fixture, roads, coalMine, ironMine);
+    connectRoad(fixture, roads, ironMine, smeltery);
+    connectRoad(fixture, roads, smeltery, powderMill);
+    connectRoad(fixture, roads, powderMill, falconet);
 
     const logistics = new LogisticsManager(buildings, roads);
     ensure(coalMine.receiveGoods(ResourceType.CrabMeat, 1), "coal mine food");

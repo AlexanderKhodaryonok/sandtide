@@ -60,6 +60,38 @@ export interface MountainConfig {
 export const HEIGHTMAP: HeightmapConfig = terrainConfig.heightmap;
 export const MOUNTAIN: MountainConfig = terrainConfig.mountain as unknown as MountainConfig;
 
+/** Shared forestry rules from shared-data/terrain.json. */
+export const FORESTRY = {
+  landingZoneMaxX: terrainConfig.forestry.landingZoneMaxX,
+  entranceClearanceCells: terrainConfig.forestry.entranceClearanceCells,
+  minFreeNeighbors: terrainConfig.forestry.minFreeNeighbors,
+  saplingGrowth: terrainConfig.forestry.saplingGrowth,
+  matureGrowth: terrainConfig.forestry.matureGrowth,
+  defaultTreeGrowSec: terrainConfig.forestry.defaultTreeGrowSec
+} as const;
+
+/** Crop growth rules shared by farm fields. */
+export interface CropRules {
+  readonly maxHp: number;
+  readonly minGrowth: number;
+  readonly matureGrowth: number;
+  readonly growSec: number;
+}
+
+export const SUGAR_CANE_CROP: CropRules = {
+  maxHp: terrainConfig.props.SugarCaneCrop.maxHp,
+  minGrowth: terrainConfig.props.SugarCaneCrop.minGrowth,
+  matureGrowth: terrainConfig.props.SugarCaneCrop.matureGrowth,
+  growSec: terrainConfig.props.SugarCaneCrop.growSec
+};
+
+export const WHEAT_CROP: CropRules = {
+  maxHp: terrainConfig.props.WheatCrop.maxHp,
+  minGrowth: terrainConfig.props.WheatCrop.minGrowth,
+  matureGrowth: terrainConfig.props.WheatCrop.matureGrowth,
+  growSec: terrainConfig.props.WheatCrop.growSec
+};
+
 /** Config of a natural object, resolved by numeric enum without string maps. */
 export function naturalObjectConfig(type: NaturalObjectType): NaturalObjectConfig {
   switch (type) {

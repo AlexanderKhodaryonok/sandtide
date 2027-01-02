@@ -12,6 +12,7 @@ function landingAllowed(
   if (world.fieldMask[flat] !== 0) return false;
   if (world.roadMask[flat] !== 0) return false;
   if (world.accessOwner[flat] !== NO_ENTITY) return false;
+  if (world.boardwalkOwner[flat] !== NO_ENTITY) return false;
   const surface = terrainOfSurface(world.surfaceFlat(flat));
   if (!def.allowsTerrain(surface)) return false;
   const owner = world.objectId[flat];
@@ -45,6 +46,8 @@ export function findHeightmapBoardwalk(
       if (world.buildingId[flat] !== NO_ENTITY) return null;
       if (world.fieldMask[flat] !== 0) return null;
       if (world.roadMask[flat] !== 0) return null;
+      if (world.accessOwner[flat] !== NO_ENTITY) return null;
+      if (world.boardwalkOwner[flat] !== NO_ENTITY) return null;
       if (world.objectId[flat] !== NO_ENTITY) return null;
       cells.push({ x: cx, z: cz });
       continue;

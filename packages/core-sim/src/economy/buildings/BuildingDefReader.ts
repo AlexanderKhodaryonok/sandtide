@@ -1,4 +1,4 @@
-import { PropType } from "../../grid/PropType";
+import { NaturalObjectType } from "../../terrain/TerrainSpecs";
 import { BuildingJson } from "../EconomyConfig";
 import {
   RESOURCE_CATEGORY_COUNT, RESOURCE_COUNT, copyAmounts, copyCategoryAmounts
@@ -63,7 +63,7 @@ export function readDef(name: BuildingName, row: BuildingJson): BuildingDef {
   }
   const requiresDeposit = readDeposit(row, name);
   const depositDamage = readCount(row.depositDamage ?? 0, `depositDamage of ${name}`);
-  if (requiresDeposit !== PropType.None && (workRadius <= 0 || depositDamage <= 0)) {
+  if (requiresDeposit !== NaturalObjectType.None && (workRadius <= 0 || depositDamage <= 0)) {
     throw new Error(`requiresDeposit of ${name} requires workRadius and depositDamage`);
   }
   const hasWorkerFields = row.fieldCount !== undefined || row.fieldRadius !== undefined ||

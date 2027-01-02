@@ -1,8 +1,6 @@
-/** Integer point in deci-cells: 10 units make one terrain cell. */
-export interface RoadPoint {
-  readonly x: number;
-  readonly z: number;
-}
+import { RoadPoint } from "../world/RoadPoint";
+
+export type { RoadPoint };
 
 export enum RoadNodeKind {
   Junction = 0,

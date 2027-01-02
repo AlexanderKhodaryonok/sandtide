@@ -1,4 +1,5 @@
-import { RoadPoint } from "../../grid/RoadTypes";
+import { RoadPoint } from "../../world/RoadPoint";
+import { getAccessCellsBetween } from "./BuildingAccess";
 import {
   DEFAULT_TRADE_OFFER, TradeOffer, getTradeOfferDef, isTradeOffer
 } from "../TradingPierConfig";
@@ -22,12 +23,12 @@ export class TradingPier extends Building {
   private cycleTicksTotal = 0;
 
   constructor(
-    id: number, x: number, y: number, z: number,
+    id: number, x: number, z: number, elevation: number,
     rotation: BuildingRotation = BuildingRotation.None,
     /** Shore connection computed on placement; null only for detached test instances. */
     public readonly boardwalk: BoardwalkPlan | null = null
   ) {
-    super(id, BuildingType.TradingPier, x, y, z, rotation);
+    super(id, BuildingType.TradingPier, x, z, elevation, rotation, new Int32Array(0));
   }
 
   /** The road reaches the pier at the shore end of its boardwalk, not at the footprint. */
@@ -43,6 +44,12 @@ export class TradingPier extends Building {
 
   public getAccessFootprintCells(): readonly { x: number; z: number }[] {
     return this.boardwalk === null ? super.getAccessFootprintCells() : this.boardwalk.cells;
+  }
+
+  public override getRoadAccessCells(): readonly { x: number; z: number }[] {
+    return this.boardwalk === null
+      ? super.getRoadAccessCells()
+      : getAccessCellsBetween(this.getDoorPoint(), this.getLanternPoint());
   }
 
   public get offer(): TradeOffer {
