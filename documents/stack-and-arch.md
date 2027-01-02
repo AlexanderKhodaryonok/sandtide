@@ -35,8 +35,9 @@ packages/
 │   │                # MountainGenerator/MountainField/MountainBays/MountainAccess/MountainLayout
 │   ├── src/economy/ # BuildingManager, Workshop, FieldFarm/FarmField, CaneFarm, WheatFarm, логистика
 │   ├── src/combat/  # Отряды, враги, артиллерия (legacy-волны до перехода на «Запах золота»)
+│   ├── src/terrain/ # HeightmapGrid, TerrainQuery, TerrainGenerator, TerrainSpecs
 │   ├── src/math/    # SeededRandom
-│   ├── src/utils/   # IntegerHash: общий 0..1-хэш для генерации острова и рендера
+│   ├── src/utils/   # IntegerHash, CoastDistance, TerrainMath, TerrainNoise
 │   ├── src/units/   # Walker, TestUnit
 │   └── tests/       # Vitest-тесты критичных алгоритмов
 └── client-web/    # Vite + React + Zustand + Three.js
@@ -57,6 +58,12 @@ packages/
 * Логические гарантии: все клетки предгорья имеют `top = 1` (без ступеней), до трёх дворов на массив с хотя бы одним допустимым размещением `CoalMine`/`IronMine`/`Quarry`, все заезды достижимы от центральной рощи; `CliffRock` и `SlopeRock` не повреждаются `BlockEditor`.
 * Клиентский `MountainTerrainBuilder` строит статичный скальный меш по сетке (чанки `32×32`, один раз при инициализации): вершины `SlopeRock` плоские на точной логической высоте, высота `CliffRock` зависит от глубины внутри ядра (низкий каменный край → крутой пояс → гребни) с 2×2 подразбиением вершин, материал — общий `MeshStandardMaterial` с двумя тайловыми текстурами `512×512` (`MountainRockMaterial`), без LOD и процедурного шума в шейдере.
 * `SandTerrainBuilder` включает низкие колонки `SlopeRock` в общий heightfield (чтобы трава у подножия не проседала и не открывала воду), а внешние клетки скального меша получают плавное окрашивание в цвет травы (`greenFade`); `VoxelScene` опрашивает `MountainTerrainBuilder.sampleSurface` раньше `SandTerrainBuilder`.
+
+### 3.2. Фундамент 2.5D-рельефа
+
+* В `core-sim/src/terrain/` находятся `HeightmapGrid` (`width`, `depth`, `seaMask`, фиксированный `seaLevel`, `elevation: Uint8Array`, `surface: Uint8Array` с `SurfaceType` `Seabed`/`WetSand`/`DrySand`/`Grass`/`Rock`), `TerrainQuery` (границы, высота, поверхность, суша/море, максимальный перепад и ровность footprint) и `TerrainGenerator.generate(seed)`.
+* Генератор строит остров детерминированно по `terrain.json`, `grid.json` и `units.json` (высоты и пороги — в `terrain.json → heightmap`, размеры footprint — в `props.<Name>.footprintWidth/footprintDepth`) и возвращает `TerrainGenerationResult`: неизменяемый `heightmap`, спецификации природных объектов (`NaturalObjectType`, якорь, footprint, высота, `maxHp`, `growth`), горные дворы и стартовые площадки.
+* Модули экспортируются из `core-sim/src/index.ts`, но не подключены к `SimulationEngine`, `VoxelGrid`, `BuildingManager` или `client-web`: исполняемый мир остаётся воксельным до стадии переноса ядра. Покрытие — `packages/core-sim/tests/TerrainHeightmap.test.ts`.
 
 ---
 
