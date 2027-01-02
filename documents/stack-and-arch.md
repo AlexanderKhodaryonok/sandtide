@@ -18,7 +18,7 @@
 | **Язык и сборка** | `TypeScript 5.x` (strict), `Vite`, `npm workspaces` | Корневой `package.json` объединяет `packages/*`; lock-файл — `package-lock.json`. |
 | **Ядро симуляции (`core-sim`)** | Чистый TypeScript без DOM/Web/Three/React | Тесты запускаются через `Vitest` (`npm test`). |
 | **Поиск пути** | Собственный A* по клеткам heightmap | Экономика, здания, фермы, логистика, юниты, бой и `SimulationEngine` ходят по `HeightmapPathfinder`/`HeightmapRoadGraph` (`core-sim/src/world/`) по клеткам `x/z` (`packages/shared-data/grid.json`, `608 × 608`). |
-| **Симуляция и рендер** | Один поток браузера | `SimulationEngine` создаётся в `client-web/src/App.tsx`, `VoxelScene` читает его состояние напрямую. Вынос симуляции в `Web Worker` пока не реализован и остаётся плановой оптимизацией. |
+| **Симуляция и рендер** | Один поток браузера | `SimulationEngine` создаётся в `client-web/src/App.tsx`, `WorldScene` читает его состояние напрямую. Вынос симуляции в `Web Worker` пока не реализован и остаётся плановой оптимизацией. |
 | **3D-рендеринг** | Чистый `Three.js` (без `@react-three/fiber`) + `InstancedMesh` | Террейн, статическое море, пропсы, здания, юниты и эффекты — процедурные модели и батчи. |
 | **HUD** | `React 19` + `Zustand` + inline-стили | HUD синхронизируется с симуляцией раз в `250 мс` (`HUD_SYNC_MS`). Tailwind в текущем прототипе не подключён. |
 
@@ -43,8 +43,9 @@ packages/
 │   └── tests/       # Vitest-тесты критичных алгоритмов
 └── client-web/    # Vite + React + Zustand + Three.js
     └── src/
-        ├── renderer/ # VoxelScene, PropRenderer, BuildingRenderer, FarmFieldView, CaneFarmRenderer, WheatFarmRenderer, WindmillModel и модели;
-        │             # SandTerrainBuilder, MountainTerrainBuilder, MountainRockMaterial
+        ├── renderer/ # WorldScene, BuildingRenderer, модели зданий и юнитов;
+        │             # world/ — TerrainMesh, WorldSampler, NaturalObjectRenderer,
+        │             # FieldFarmRenderer, RoadRenderer
         ├── store/    # useGameStore (Zustand)
         ├── ui/       # React-оверлеи
         └── utils/    # Вспомогательные функции HUD, поворотов зданий и общая математика (math.ts, angles.ts)
@@ -57,14 +58,14 @@ packages/
 * `TerrainGenerator.generate(seed)` создаёт heightmap и вызывает `MountainGenerator.generate(ctx, seed)` после базовых биомов, до расстановки руды, гранита, леса и валунов; результат содержит `HeightmapGrid`, спецификации природных объектов, горные дворы и стартовые площадки.
 * `MountainField` строит ядро скал и плоское предгорье по высотам `terrain.json → mountain.massifs[].lobes`; `MountainBays` вырезает дворы и резервирует заезды (`MountainAccess`), `MountainGenerator` записывает поверхность `SlopeRock`/`CliffRock`, гарантированные `OreVein`/`GraniteDeposit` и `mountainBuffer`.
 * Логические гарантии: все клетки предгорья плоские, до трёх дворов на массив с допустимым размещением `CoalMine`/`IronMine`/`Quarry`, все заезды достижимы от центральной рощи.
-* Клиентский `MountainTerrainBuilder` строит статичный скальный меш по сетке (чанки `32×32`, один раз при инициализации): вершины `SlopeRock` плоские на точной логической высоте, высота `CliffRock` зависит от глубины внутри ядра (низкий каменный край → крутой пояс → гребни) с 2×2 подразбиением вершин, материал — общий `MeshStandardMaterial` с двумя тайловыми текстурами `512×512` (`MountainRockMaterial`), без LOD и процедурного шума в шейдере.
-* `SandTerrainBuilder` включает низкие колонки `SlopeRock` в общий heightfield (чтобы трава у подножия не проседала и не открывала воду), а внешние клетки скального меша получают плавное окрашивание в цвет травы (`greenFade`); `VoxelScene` опрашивает `MountainTerrainBuilder.sampleSurface` раньше `SandTerrainBuilder`.
+* Клиентский `TerrainMesh` строит статический чанковый меш по `HeightmapGrid` один раз при инициализации. Высоты вершин усредняются по соседним клеткам: перепады в один уровень выглядят склонами, крутые перепады — скальными обрывами; поверхности окрашиваются по `SurfaceType`, высокие каменные вершины получают снежные шапки.
+* `WorldSampler` задаёт единое соответствие клеток, высот и уровня моря для рельефа, зданий, юнитов, дорог и превью. Море — статическая плоскость на `seaLevel`; мокрый песок и берег входят в рельеф. Природные объекты рисуются инстансами по `NaturalObjectManager`, поля и культуры — по маскам `WorldState` и состоянию ферм, дороги — по `roadMask`/`accessOwner`.
 
 ### 3.2. Фундамент 2.5D-рельефа
 
 * В `core-sim/src/terrain/` находятся `HeightmapGrid` (`width`, `depth`, `seaMask`, фиксированный `seaLevel`, `elevation: Uint8Array`, `surface: Uint8Array` с `SurfaceType` `Seabed`/`WetSand`/`DrySand`/`Grass`/`Rock`), `TerrainQuery` (границы, высота, поверхность, суша/море, максимальный перепад и ровность footprint) и `TerrainGenerator.generate(seed)`.
 * Генератор строит остров детерминированно по `terrain.json`, `grid.json` и `units.json` (высоты и пороги — в `terrain.json → heightmap`, размеры footprint — в `props.<Name>.footprintWidth/footprintDepth`) и возвращает `TerrainGenerationResult`: неизменяемый `heightmap`, спецификации природных объектов (`NaturalObjectType`, якорь, footprint, высота, `maxHp`, `growth`), горные дворы и стартовые площадки.
-* В `core-sim/src/world/` поверх heightmap построен исполняемый слой: `WorldState` с плоскими 2D-масками занятости (здания, поля, дороги, доступы, настилы, природные объекты), `NaturalObjectManager` с целыми природными объектами и id, A* и дорожный граф по клеткам x/z, правила размещения зданий (`BuildingPlacement`, `BoardwalkPlacement`) и API ферм/полей (`FarmFields`). На нём работают `BuildingManager` и классы зданий (позиция `x/z` + высота рельефа, прочность на сущности), фермы с внутренним состоянием культур, `LogisticsManager`/носильщики на `HeightmapRoadGraph`, `Walker`/`TestUnit`, `FarmWorker`, отряды, враги и бой на `HeightmapPathfinder` без вертикальной координаты в клетке. `SimulationEngine` собирает мир из `TerrainGenerator`, `WorldState` и `NaturalObjectManager`; клиент переводится отдельной стадией. Покрытие — тесты terrain/world/economy/logistics и `Combat.test.ts`, `SimulationEngine.test.ts`.
+* В `core-sim/src/world/` поверх heightmap построен исполняемый слой: `WorldState` с плоскими 2D-масками занятости (здания, поля, дороги, доступы, настилы, природные объекты), `NaturalObjectManager` с целыми природными объектами и id, A* и дорожный граф по клеткам x/z, правила размещения зданий (`BuildingPlacement`, `BoardwalkPlacement`) и API ферм/полей (`FarmFields`). На нём работают `BuildingManager` и классы зданий (позиция `x/z` + высота рельефа, прочность на сущности), фермы с внутренним состоянием культур, `LogisticsManager`/носильщики на `HeightmapRoadGraph`, `Walker`/`TestUnit`, `FarmWorker`, отряды, враги и бой на `HeightmapPathfinder` без вертикальной координаты в клетке. `SimulationEngine` собирает мир из `TerrainGenerator`, `WorldState` и `NaturalObjectManager`; клиент работает на нём через `WorldScene` и рендереры `client-web/src/renderer/world/`. Покрытие — тесты terrain/world/economy/logistics и `Combat.test.ts`, `SimulationEngine.test.ts`.
 
 ---
 

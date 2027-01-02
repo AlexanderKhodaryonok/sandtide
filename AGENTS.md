@@ -39,7 +39,7 @@ Write all `packages/core-sim` code for 1:1 translation to C#:
 - **Building visuals:** `documents/BUILDING_STYLE_GUIDE.md` is the single source for models, buffer-driven visuals and previews — other documents link to it instead of copying; do not duplicate visual specs here.
 
 ## 4. `client-web` Rules
-- **Renderer:** pure Three.js (NO `@react-three/fiber`). Terrain/water via smoothed surface mesh / `InstancedMesh` with vertex-color transitions (sand → grass → rock) and jittered props; static rock layer in `MountainTerrainBuilder` (see `documents/stack-and-arch.md`). Interpolate entity transforms between ticks.
+- **Renderer:** pure Three.js (NO `@react-three/fiber`). `WorldScene` renders the heightmap terrain as a static chunked mesh (`TerrainMesh`) with vertex-color transitions (sand → grass → rock, cliffs and snow caps), a static sea plane at `seaLevel`, instanced whole natural objects (`NaturalObjectRenderer`), farm fields/crops (`FieldFarmRenderer`), cell roads (`RoadRenderer`) and building models on foundations (see `documents/stack-and-arch.md`). Interpolate entity transforms between ticks.
 - **Threading:** `SimulationEngine` runs on the main thread today (`App.tsx`); moving it into a Web Worker with `Transferable` buffers is planned (`FPS_ANALYSIS.md` §15).
 - **UI:** React + Zustand (inline styles; Tailwind is not wired) for 2D HUD only. Throttle state sync to `250ms` (4 Hz).
 

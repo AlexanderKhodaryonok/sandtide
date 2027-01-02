@@ -3,8 +3,7 @@ import {
   BuildingType,
   EnemySquad,
   PendingShot,
-  SIEGE_CONFIG,
-  SimEvent,
+  COMBAT_CONFIG,
   distanceSq
 } from "@sandtide/core-sim";
 import * as THREE from "three";
@@ -47,7 +46,7 @@ export class FalconetRenderer {
   private readonly tmpTarget = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, private readonly heightAt: (wx: number, wz: number) => number) {
     scene.add(this.group);
     this.effects = new FalconetShotEffects(scene);
   }
@@ -57,21 +56,20 @@ export class FalconetRenderer {
     buildings: readonly Building[],
     enemies: readonly EnemySquad[],
     pendingShots: readonly PendingShot[],
-    events: readonly SimEvent[],
+    events: readonly { type: string; turretId?: number; targetX?: number; targetZ?: number }[],
     timeTicks: number
   ): boolean {
     let structureChanged = false;
 
-    const firedByTurret = new Map<
-      number, { targetX: number; targetY: number; targetZ: number }
-    >();
-    const impacts: {
-      turretId: number; targetX: number; targetY: number; targetZ: number;
-    }[] = [];
+    const firedByTurret = new Map<number, { targetX: number; targetZ: number }>();
+    const impacts: { turretId: number; targetX: number; targetZ: number }[] = [];
     for (let i = 0; i < events.length; i++) {
       const event = events[i];
-      if (event.type === "FALCONET_FIRED") firedByTurret.set(event.turretId, event);
-      else if (event.type === "CANNON_IMPACT") impacts.push(event);
+      if (event.type === "FALCONET_FIRED" && event.turretId !== undefined && event.targetX !== undefined && event.targetZ !== undefined) {
+        firedByTurret.set(event.turretId, { targetX: event.targetX, targetZ: event.targetZ });
+      } else if (event.type === "CANNON_IMPACT" && event.turretId !== undefined && event.targetX !== undefined && event.targetZ !== undefined) {
+        impacts.push({ turretId: event.turretId, targetX: event.targetX, targetZ: event.targetZ });
+      }
     }
     const pendingByTurret = new Map<number, PendingShot>();
     for (let i = 0; i < pendingShots.length; i++) {
@@ -107,7 +105,7 @@ export class FalconetRenderer {
         view.model.muzzle.getWorldQuaternion(this.tmpQuat);
         this.tmpDirection.set(0, 1, 0).applyQuaternion(this.tmpQuat).normalize();
         this.tmpTarget.set(
-          fired.targetX, fired.targetY - 0.5 + SHOT_IMPACT_LIFT, fired.targetZ
+          fired.targetX, this.heightAt(fired.targetX, fired.targetZ) + SHOT_IMPACT_LIFT, fired.targetZ
         );
         this.effects.fire(building.id, this.tmpMuzzle, this.tmpDirection, this.tmpTarget);
       }
@@ -116,7 +114,7 @@ export class FalconetRenderer {
     for (let i = 0; i < impacts.length; i++) {
       const impact = impacts[i];
       this.tmpTarget.set(
-        impact.targetX, impact.targetY - 0.5 + SHOT_IMPACT_LIFT, impact.targetZ
+        impact.targetX, this.heightAt(impact.targetX, impact.targetZ) + SHOT_IMPACT_LIFT, impact.targetZ
       );
       this.effects.impact(impact.turretId, this.tmpTarget);
     }
@@ -135,11 +133,9 @@ export class FalconetRenderer {
     const root = new THREE.Group();
     const size = building.def.size;
     // Terrain cells are centred on integer grid coordinates.
-    root.position.set(
-      building.x + (size - 1) * 0.5,
-      building.y - 0.5,
-      building.z + (size - 1) * 0.5
-    );
+    const cx = building.x + (size - 1) * 0.5;
+    const cz = building.z + (size - 1) * 0.5;
+    root.position.set(cx, this.heightAt(cx, cz) + 0.025, cz);
     root.rotation.y = buildingYaw(building.rotation);
     const model = createFalconetTowerModel(building.def.inputBufferMax);
     root.add(model.root);
@@ -195,16 +191,14 @@ export class FalconetRenderer {
   private findNearestEnemy(
     building: Building, enemies: readonly EnemySquad[]
   ): EnemySquad | null {
-    const range = SIEGE_CONFIG.falconet.rangeCells;
+    const range = COMBAT_CONFIG.falconet.rangeCells;
     const rangeSq = range * range + 1e-9;
     let best: EnemySquad | null = null;
     let bestDistance = Infinity;
     for (let i = 0; i < enemies.length; i++) {
       const enemy = enemies[i];
       if (!enemy.isAlive) continue;
-      const distance = distanceSq(
-        building.x, building.y, building.z, enemy.x, enemy.y, enemy.z
-      );
+      const distance = distanceSq(building.x, building.z, enemy.x, enemy.z);
       if (distance > rangeSq || distance >= bestDistance) continue;
       bestDistance = distance;
       best = enemy;

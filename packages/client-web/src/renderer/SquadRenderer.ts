@@ -141,7 +141,8 @@ export class SquadRenderer {
     selectedId: number | null,
     tick: number,
     progress: number,
-    aim: SquadAimPreview | null
+    aim: SquadAimPreview | null,
+    heightAt: (wx: number, wz: number) => number
   ): void {
     this.prune(squads);
     const tickChanged = tick !== this.lastTick;
@@ -153,12 +154,12 @@ export class SquadRenderer {
       let frame = this.frames.get(squad.id);
       if (frame === undefined) {
         frame = { from: new THREE.Vector3(), to: new THREE.Vector3() };
-        readWalkerPosition(squad, 0, 0, frame.from);
+        readWalkerPosition(squad, heightAt, frame.from);
         frame.to.copy(frame.from);
         this.frames.set(squad.id, frame);
       } else if (tickChanged) {
         frame.from.copy(frame.to);
-        readWalkerPosition(squad, 0, 0, frame.to);
+        readWalkerPosition(squad, heightAt, frame.to);
         if (frame.from.distanceToSquared(frame.to) > SNAP_DISTANCE_SQ) frame.from.copy(frame.to);
       }
 

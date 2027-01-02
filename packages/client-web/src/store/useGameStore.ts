@@ -1,12 +1,8 @@
 import {
-  BlockType,
   BuildingRotation,
   BuildingType,
+  PlaceRejectReason,
   RESOURCE_COUNT,
-  getBuildingDef,
-  SIEGE_CONFIG,
-  SiegeOutcome,
-  SiegePhase,
   SquadFacing,
   SquadType,
   TradeOffer
@@ -49,24 +45,14 @@ export interface TradingPierHud {
   readonly canChangeOffer: boolean;
 }
 
-/** Siege status mirrored into the HUD at 4 Hz. */
-export interface SiegeHud {
-  readonly phase: SiegePhase;
-  readonly outcome: SiegeOutcome;
-  readonly waveNumber: number;
-  readonly waveCount: number;
-  readonly townHallHp: number;
-  readonly townHallMaxHp: number;
-  readonly enemyCount: number;
-}
-
 interface GameState {
-  selectedBlock: BlockType;
-  /** The building the next left click puts up; null while a block tool is in hand. */
+  /** The building the next left click puts up; null when no placement tool is active. */
   selectedBuilding: BuildingType | null;
   /** Quarter turns applied to the building ghost until it is placed. */
   placementRotation: BuildingRotation;
-  /** The squad taking move orders; null while in build mode. */
+  /** Core placement verdict under the pointer, mirrored for the hint text. */
+  placementReason: PlaceRejectReason | null;
+  /** The squad taking move orders; null while not commanding a squad. */
   selectedSquadId: number | null;
   /** Player squads working the island. */
   squads: SquadHud[];
@@ -86,13 +72,11 @@ interface GameState {
   buildings: BuildingHud[];
   /** Trading piers on the island with their active offers and buffer fills. */
   tradingPiers: TradingPierHud[];
-  /** Siege phase, wave, town hall and enemy status. */
-  siege: SiegeHud;
-  /** Road tool in hand: LMB drags a vector road, RMB removes the nearest public edge. */
+  /** Road tool in hand: LMB drags a road, RMB removes a road cell. */
   roadTool: boolean;
-  setSelectedBlock: (b: BlockType) => void;
   setSelectedBuilding: (b: BuildingType | null) => void;
   rotatePlacement: (delta: number) => void;
+  setPlacementReason: (reason: PlaceRejectReason | null) => void;
   selectSquad: (id: number | null) => void;
   setRoadTool: (on: boolean) => void;
   syncSquads: (squads: SquadHud[]) => void;
@@ -101,32 +85,23 @@ interface GameState {
     hasTavern: boolean, tavernHires: number, buildings: BuildingHud[]
   ) => void;
   syncTradingPiers: (piers: TradingPierHud[]) => void;
-  syncSiege: (siege: SiegeHud) => void;
-  /** Back to a fresh island after a restart. */
   resetGame: () => void;
 }
-
-const TOWN_HALL_MAX_HP = getBuildingDef(BuildingType.TownHall).maxHp;
 
 function emptyStock(): number[] {
   return new Array<number>(RESOURCE_COUNT).fill(0);
 }
 
-const INITIAL_SIEGE: SiegeHud = {
-  phase: SiegePhase.Build,
-  outcome: SiegeOutcome.Ongoing,
-  waveNumber: 1,
-  waveCount: SIEGE_CONFIG.waves.length,
-  townHallHp: 0,
-  townHallMaxHp: TOWN_HALL_MAX_HP,
-  enemyCount: 0
-};
-
-export const useGameStore = create<GameState>((set) => ({
-  selectedBlock: BlockType.DrySand,
+const BUILDING_COUNT_DEFAULTS = {
   selectedBuilding: null,
   placementRotation: BuildingRotation.None,
+  placementReason: null,
   selectedSquadId: null,
+  roadTool: false
+} as const;
+
+export const useGameStore = create<GameState>((set) => ({
+  ...BUILDING_COUNT_DEFAULTS,
   squads: [],
   stock: emptyStock(),
   carriers: 0,
@@ -136,35 +111,35 @@ export const useGameStore = create<GameState>((set) => ({
   tavernHires: 0,
   buildings: [],
   tradingPiers: [],
-  siege: INITIAL_SIEGE,
-  roadTool: false,
-  setSelectedBlock: (selectedBlock) =>
-    set({
-      selectedBlock, selectedBuilding: null, placementRotation: BuildingRotation.None,
-      selectedSquadId: null, roadTool: false
-    }),
   setSelectedBuilding: (selectedBuilding) =>
     set((s) => ({
       selectedBuilding,
       placementRotation: BuildingRotation.None,
+      placementReason: null,
       roadTool: false,
       selectedSquadId: selectedBuilding !== null ? null : s.selectedSquadId
     })),
   rotatePlacement: (delta) =>
     set((s) => s.selectedBuilding === null
       ? {}
-      : { placementRotation: stepBuildingRotation(s.placementRotation, delta) }),
+      : {
+        placementRotation: stepBuildingRotation(s.placementRotation, delta),
+        placementReason: null
+      }),
+  setPlacementReason: (placementReason) => set({ placementReason }),
   selectSquad: (selectedSquadId) =>
     set((s) => ({
       selectedSquadId,
       roadTool: selectedSquadId !== null ? false : s.roadTool,
       selectedBuilding: selectedSquadId !== null ? null : s.selectedBuilding,
+      placementReason: selectedSquadId !== null ? null : s.placementReason,
       placementRotation: selectedSquadId !== null ? BuildingRotation.None : s.placementRotation
     })),
   setRoadTool: (roadTool) =>
     set((s) => ({
       roadTool,
       selectedBuilding: roadTool ? null : s.selectedBuilding,
+      placementReason: roadTool ? null : s.placementReason,
       placementRotation: roadTool ? BuildingRotation.None : s.placementRotation,
       selectedSquadId: roadTool ? null : s.selectedSquadId
     })),
@@ -179,13 +154,10 @@ export const useGameStore = create<GameState>((set) => ({
   setEconomy: (stock, carriers, hasWarehouse, hasTownHall, hasTavern, tavernHires, buildings) =>
     set({ stock, carriers, hasWarehouse, hasTownHall, hasTavern, tavernHires, buildings }),
   syncTradingPiers: (tradingPiers) => set({ tradingPiers }),
-  syncSiege: (siege) => set({ siege }),
   resetGame: () =>
     set({
-      selectedBlock: BlockType.DrySand,
+      ...BUILDING_COUNT_DEFAULTS,
       selectedBuilding: null,
-      placementRotation: BuildingRotation.None,
-      selectedSquadId: null,
       squads: [],
       stock: emptyStock(),
       carriers: 0,
@@ -194,8 +166,6 @@ export const useGameStore = create<GameState>((set) => ({
       hasTavern: false,
       tavernHires: 0,
       buildings: [],
-      tradingPiers: [],
-      siege: INITIAL_SIEGE,
-      roadTool: false
+      tradingPiers: []
     })
 }));

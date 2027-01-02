@@ -13,16 +13,16 @@ import {
   createCarrierRig
 } from "./units/PirateCarrierAnimator";
 
-/** World position of a cell-walking unit inside its current step. */
+/** World position of a heightmap walker inside its current step. */
 export function readWalkerPosition(
-  walker: Walker, radius: number, bodyHeight: number, target: THREE.Vector3
+  walker: Walker, heightAt: (wx: number, wz: number) => number, target: THREE.Vector3
 ): void {
   const t = walker.stepProgress;
-  target.set(
-    walker.x + (walker.nextX - walker.x) * t,
-    walker.y + (walker.nextY - walker.y) * t - 0.5 + radius + bodyHeight * 0.5,
-    walker.z + (walker.nextZ - walker.z) * t
-  );
+  const x = walker.x + (walker.nextX - walker.x) * t;
+  const z = walker.z + (walker.nextZ - walker.z) * t;
+  const sampled = heightAt(x, z);
+  const y = Number.isFinite(sampled) ? sampled : walker.elevation;
+  target.set(x, y, z);
 }
 
 interface RigBatches {

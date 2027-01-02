@@ -1,10 +1,10 @@
-import { SIEGE_CONFIG, SeededRandom } from "@sandtide/core-sim";
+import { COMBAT_CONFIG, SeededRandom } from "@sandtide/core-sim";
 import * as THREE from "three";
 
 const COMBAT_TICK_SECONDS = 0.05;
 /** Flight time of a falconet shot, matching the 20 Hz combat telegraph. */
 export const SHOT_FLIGHT_SECONDS =
-  SIEGE_CONFIG.falconet.telegraphTicks * COMBAT_TICK_SECONDS;
+  COMBAT_CONFIG.falconet.telegraphTicks * COMBAT_TICK_SECONDS;
 /** World-space height of the impact point above the target cell's floor. */
 export const SHOT_IMPACT_LIFT = 0.12;
 

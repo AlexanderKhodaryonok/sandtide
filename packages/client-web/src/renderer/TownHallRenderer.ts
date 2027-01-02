@@ -542,7 +542,7 @@ export class TownHallRenderer {
   }
 
   /** Returns true when the visible hall appeared/moved, or the pop-in finished. */
-  public sync(townHall: TownHall | null, nowMs = performance.now()): boolean {
+  public sync(townHall: TownHall | null, baseY = 0, nowMs = performance.now()): boolean {
     if (townHall === null) {
       const changed = this.group.visible;
       if (changed) {
@@ -554,7 +554,7 @@ export class TownHallRenderer {
 
     const size = townHall.def.size;
     const x = townHall.x + (size - 1) * 0.5;
-    const y = townHall.y - 0.5;
+    const y = baseY;
     const z = townHall.z + (size - 1) * 0.5;
     const yaw = buildingYaw(townHall.rotation);
     const placementChanged = !this.group.visible ||

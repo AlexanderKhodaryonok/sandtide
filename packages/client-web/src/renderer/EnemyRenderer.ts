@@ -3,8 +3,7 @@ import {
   EnemySquadType,
   getEnemySquadDef,
   getSquadFacingX,
-  getSquadFacingZ,
-  SIEGE_CONFIG
+  getSquadFacingZ
 } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { BlobShadowBatch } from "./BlobShadows";
@@ -24,9 +23,7 @@ const ROW_FRONT = 0.15;
 const COLUMN_STEP = 0.24;
 const SNAP_DISTANCE_SQ = 1;
 
-const MAX_ENEMY_SQUADS: number = SIEGE_CONFIG.waves.reduce(
-  (max, wave) => Math.max(max, wave.groups.length), 0
-);
+const MAX_ENEMY_SQUADS = 8;
 const ENEMY_TYPES: readonly EnemySquadType[] = [
   EnemySquadType.Musketeers,
   EnemySquadType.Bombers
@@ -79,7 +76,10 @@ export class EnemyRenderer {
     for (let slot = 0; slot < MAX_BODY_COUNT; slot++) this.hideSlot(slot);
   }
 
-  public sync(squads: readonly EnemySquad[], tick: number, progress: number): void {
+  public sync(
+    squads: readonly EnemySquad[], tick: number, progress: number,
+    heightAt: (wx: number, wz: number) => number
+  ): void {
     this.prune(squads);
     const tickChanged = tick !== this.lastTick;
     this.lastTick = tick;
@@ -90,12 +90,12 @@ export class EnemyRenderer {
       let frame = this.frames.get(squad.id);
       if (frame === undefined) {
         frame = { from: new THREE.Vector3(), to: new THREE.Vector3() };
-        readWalkerPosition(squad, 0, 0, frame.from);
+        readWalkerPosition(squad, heightAt, frame.from);
         frame.to.copy(frame.from);
         this.frames.set(squad.id, frame);
       } else if (tickChanged) {
         frame.from.copy(frame.to);
-        readWalkerPosition(squad, 0, 0, frame.to);
+        readWalkerPosition(squad, heightAt, frame.to);
         if (frame.from.distanceToSquared(frame.to) > SNAP_DISTANCE_SQ) frame.from.copy(frame.to);
       }
 

@@ -2,18 +2,15 @@ import { PendingShot } from "@sandtide/core-sim";
 import * as THREE from "three";
 
 const MAX_WARNINGS = 32;
-const GROUND_LIFT = 0.035;
+const GROUND_LIFT = 0.055;
 
-/**
- * Red ground circles under every Falconet target cell while its 0.8 s telegraph
- * runs; the circle lies flat on top of the block the target cell stands on.
- */
+/** Red ground circles under every Falconet target cell while its telegraph runs. */
 export class CannonWarningRenderer {
   private readonly fill: THREE.InstancedMesh;
   private readonly ring: THREE.InstancedMesh;
   private readonly dummy = new THREE.Object3D();
 
-  constructor(scene: THREE.Scene) {
+  public constructor(scene: THREE.Scene) {
     const fillGeo = new THREE.CircleGeometry(0.5, 32);
     fillGeo.rotateX(-Math.PI / 2);
     const fillMat = new THREE.MeshBasicMaterial({
@@ -43,11 +40,11 @@ export class CannonWarningRenderer {
     this.ring.count = 0;
   }
 
-  public sync(shots: readonly PendingShot[]): void {
+  public sync(shots: readonly PendingShot[], heightAt: (x: number, z: number) => number): void {
     const count = Math.min(shots.length, MAX_WARNINGS);
     for (let i = 0; i < count; i++) {
       const shot = shots[i];
-      const y = shot.targetY - 0.5 + GROUND_LIFT;
+      const y = heightAt(shot.targetX, shot.targetZ) + GROUND_LIFT;
       this.dummy.position.set(shot.targetX, y, shot.targetZ);
       this.dummy.rotation.set(0, 0, 0);
       this.dummy.scale.set(1, 1, 1);

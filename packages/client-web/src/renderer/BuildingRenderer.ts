@@ -1,10 +1,10 @@
 import {
-  Building, BuildingAccessLayout, BuildingRotation, BuildingType, computeBuildingAccess,
-  getBuildingDef
+  Building, BuildingRotation, BuildingType, getBuildingDef
 } from "@sandtide/core-sim";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { buildingYaw } from "../utils/buildingRotation";
+import { WorldSampler } from "./world/WorldSampler";
 import { PopIn } from "./buildings/BuildingParts";
 import { BuildingModel, isBuildingWorking, isDoorAnimatedModel } from "./buildings/BuildingModel";
 import { createBakeryModel } from "./buildings/BakeryModel";
@@ -52,23 +52,30 @@ const MODEL_FACTORIES: Partial<Record<BuildingType, () => BuildingModel>> = {
   [BuildingType.TradingPier]: createTradingPierModel
 };
 
-/** Bounding-box heights of the buildings drawn by their own renderers, for their ghost only. */
 const GHOST_BOX_HEIGHTS: Partial<Record<BuildingType, number>> = {
   [BuildingType.TownHall]: 1.5,
   [BuildingType.FalconetTurret]: 3.2
 };
 
 const GHOST_OPACITY = 0.55;
-const GHOST_RENDER_ORDER = 10; // after the water, which is transparent as well
+const GHOST_RENDER_ORDER = 10;
 const GHOST_OK = 0x22c55e;
 const GHOST_BLOCKED = 0xff2f2f;
-const GHOST_ACCESS_CLEAR = 0x22d3ee;
-const ARROW_WIDTH = 0.14;
-const ARROW_HEAD_WIDTH = 0.46;
-const ARROW_HEAD_LENGTH = 0.34;
-const ARROW_TIP_EXTENSION = 0.18;
-const DECI_PER_CELL = 10;
 const BODY_INSET = 0.06;
+const FOUNDATION_MATERIAL = new THREE.MeshStandardMaterial({ color: 0x74695c, roughness: 0.95 });
+
+/** Visual base height of a whole building on the rendered heightmap. */
+export function buildingBaseY(
+  type: BuildingType, x: number, z: number, rotation: BuildingRotation,
+  sampler: WorldSampler, seaLevel: number
+): number {
+  const def = getBuildingDef(type);
+  void rotation;
+  if (def.waterFootprint) {
+    return seaLevel + (type === BuildingType.TradingPier ? 0.14 : 0);
+  }
+  return sampler.maxGroundInCells(x, z, def.size, def.size) + 0.025;
+}
 
 interface ModelView {
   readonly model: BuildingModel;
@@ -76,10 +83,8 @@ interface ModelView {
 }
 
 /**
- * Draws the island's workshops and warehouse with their own procedural models
- * (sawmill, distillery, quarry, warehouse) and shows the placement ghost: the
- * building's silhouette tinted green where it can go, red where it cannot.
- * The Town Hall and the Falconet have their own renderers.
+ * Draws the placed building models on the heightmap with a foundation skirt, and
+ * shows the placement silhouette colored by the core placement verdict.
  */
 export class BuildingRenderer {
   private readonly group = new THREE.Group();
@@ -88,62 +93,48 @@ export class BuildingRenderer {
   private readonly ghostMaterial: THREE.MeshBasicMaterial;
   private readonly ghostTemplates = new Map<string, THREE.Group>();
   private ghostKey: string | null = null;
-  private readonly ghostAccess = new THREE.Group();
-  private readonly ghostAccessMaterial: THREE.MeshBasicMaterial;
-  private readonly accessShaft: THREE.Mesh;
-  private readonly accessHead: THREE.Mesh;
+  private readonly foundationGeometryCache = new Map<string, THREE.BufferGeometry>();
 
   public constructor(scene: THREE.Scene) {
     scene.add(this.group);
-    // Unlit, so green and red stay green and red; drawn over whatever hides its spot
-    // (water, a building), so the player always sees the verdict.
     this.ghostMaterial = new THREE.MeshBasicMaterial({
       transparent: true, opacity: GHOST_OPACITY, depthWrite: false, depthTest: false
     });
     this.ghostRoot.visible = false;
     scene.add(this.ghostRoot);
-
-    // Ground arrow from door to lantern, coloured by walkability independently of the ghost.
-    this.ghostAccessMaterial = new THREE.MeshBasicMaterial({
-      transparent: true, opacity: 0.9, depthWrite: false, depthTest: false,
-      side: THREE.DoubleSide, toneMapped: false
-    });
-    const shaftGeometry = new THREE.BoxGeometry(ARROW_WIDTH, 0.02, 1);
-    shaftGeometry.translate(0, 0, 0.5);
-    this.accessShaft = new THREE.Mesh(shaftGeometry, this.ghostAccessMaterial);
-    const headShape = new THREE.Shape();
-    headShape.moveTo(-ARROW_HEAD_WIDTH * 0.5, 0);
-    headShape.lineTo(ARROW_HEAD_WIDTH * 0.5, 0);
-    headShape.lineTo(0, ARROW_HEAD_LENGTH);
-    headShape.closePath();
-    const headGeometry = new THREE.ShapeGeometry(headShape);
-    headGeometry.rotateX(Math.PI / 2);
-    this.accessHead = new THREE.Mesh(headGeometry, this.ghostAccessMaterial);
-    this.accessShaft.renderOrder = GHOST_RENDER_ORDER + 1;
-    this.accessHead.renderOrder = GHOST_RENDER_ORDER + 1;
-    this.ghostAccess.add(this.accessShaft, this.accessHead);
-    this.ghostAccess.visible = false;
-    scene.add(this.ghostAccess);
   }
 
-  /**
-   * Puts a model on every new building, updates its stock indicators and runs animations.
-   * Returns true when a model was added, finished popping in, or otherwise changed the
-   * static shadow map.
-   */
   public sync(
-    buildings: readonly Building[], timeTicks: number, nowMs = performance.now()
+    buildings: readonly Building[], sampler: WorldSampler, seaLevel: number,
+    timeTicks: number, nowMs = performance.now()
   ): boolean {
     let structureChanged = false;
-    for (const building of buildings) {
+    const active = new Set<number>();
+    for (let i = 0; i < buildings.length; i++) {
+      const building = buildings[i];
+      active.add(building.id);
       const factory = MODEL_FACTORIES[building.type];
-      if (factory === undefined) continue; // drawn by TownHallRenderer / FalconetRenderer
+      if (factory === undefined) continue;
       let view = this.models.get(building.id);
       if (view === undefined) {
         const model = factory();
-        this.placeModel(model.root, building);
-        const popIn = new PopIn(model.root);
-        this.group.add(model.root);
+        const root = model.root;
+        const baseY = buildingBaseY(
+          building.type, building.x, building.z, building.rotation, sampler, seaLevel
+        );
+        const offset = (building.def.size - 1) * 0.5;
+        root.position.set(building.x + offset, baseY, building.z + offset);
+        root.rotation.y = buildingYaw(building.rotation);
+        if (!building.def.waterFootprint) {
+          const minY = sampler.minGroundInCells(
+            building.x, building.z, building.def.size, building.def.size
+          );
+          root.add(this.createFoundation(
+            building.def.size, Math.max(0.35, baseY - minY + 0.55)
+          ));
+        }
+        const popIn = new PopIn(root);
+        this.group.add(root);
         view = { model, popIn };
         this.models.set(building.id, view);
         popIn.start(nowMs);
@@ -153,10 +144,30 @@ export class BuildingRenderer {
       view.model.animate(timeTicks, isBuildingWorking(building));
       if (view.popIn.update(nowMs)) structureChanged = true;
     }
+    for (const [id, view] of this.models) {
+      if (active.has(id)) continue;
+      this.group.remove(view.model.root);
+      this.models.delete(id);
+      structureChanged = true;
+    }
     return structureChanged;
   }
 
-  /** Drives a worker hut's door so it opens before the worker exits and closes behind him. */
+  private createFoundation(size: number, depth: number): THREE.Mesh {
+    const width = Math.max(0.4, size - 0.16);
+    const key = `${width.toFixed(2)}:${depth.toFixed(2)}`;
+    let geometry = this.foundationGeometryCache.get(key);
+    if (geometry === undefined) {
+      geometry = new RoundedBoxGeometry(width, depth, width, 2, 0.06);
+      geometry.translate(0, -depth * 0.5, 0);
+      this.foundationGeometryCache.set(key, geometry);
+    }
+    const mesh = new THREE.Mesh(geometry, FOUNDATION_MATERIAL);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
   public setDoorOpen(buildingId: number, open: boolean): void {
     const view = this.models.get(buildingId);
     if (view !== undefined && isDoorAnimatedModel(view.model)) {
@@ -164,15 +175,9 @@ export class BuildingRenderer {
     }
   }
 
-
-  /**
-   * Shows where the building would go: green when it can be built there, red when it cannot.
-   * The entrance arrow turns with the footprint and turns red when its access is blocked.
-   */
   public showGhost(
-    type: BuildingType, x: number, y: number, z: number, rotation: BuildingRotation,
-    ok: boolean, accessClear: boolean, accessLayout?: BuildingAccessLayout,
-    boardwalkCells = 0
+    type: BuildingType, x: number, z: number, rotation: BuildingRotation,
+    baseY: number, ok: boolean, boardwalkCells = 0
   ): void {
     const def = getBuildingDef(type);
     const variant = type === BuildingType.TradingPier ? boardwalkCells : 0;
@@ -184,38 +189,27 @@ export class BuildingRenderer {
       this.ghostKey = key;
     }
     const offset = (def.size - 1) * 0.5;
-    this.ghostRoot.position.set(x + offset, y - 0.5, z + offset);
+    this.ghostRoot.position.set(x + offset, baseY, z + offset);
     this.ghostRoot.rotation.y = buildingYaw(rotation);
     this.ghostMaterial.color.setHex(ok ? GHOST_OK : GHOST_BLOCKED);
     this.ghostRoot.visible = true;
-
-    const layout = accessLayout ?? computeBuildingAccess(def, x, z, rotation);
-    const doorX = layout.door.x / DECI_PER_CELL;
-    const doorZ = layout.door.z / DECI_PER_CELL;
-    const dx = layout.lantern.x / DECI_PER_CELL - doorX;
-    const dz = layout.lantern.z / DECI_PER_CELL - doorZ;
-    const length = Math.hypot(dx, dz) + ARROW_TIP_EXTENSION;
-    const shaftLength = Math.max(0.05, length - ARROW_HEAD_LENGTH + 0.02);
-    this.ghostAccess.position.set(doorX, y - 0.5 + 0.035, doorZ);
-    this.ghostAccess.rotation.y = Math.atan2(dx, dz);
-    this.accessShaft.scale.z = shaftLength;
-    this.accessHead.position.z = length - ARROW_HEAD_LENGTH;
-    this.ghostAccessMaterial.color.setHex(accessClear ? GHOST_ACCESS_CLEAR : GHOST_BLOCKED);
-    this.ghostAccess.visible = true;
   }
 
   public hideGhost(): void {
     this.ghostRoot.visible = false;
-    this.ghostAccess.visible = false;
   }
 
-  private placeModel(root: THREE.Group, building: Building): void {
-    const offset = (building.def.size - 1) * 0.5;
-    root.position.set(building.x + offset, building.y - 0.5, building.z + offset);
-    root.rotation.y = buildingYaw(building.rotation);
+  public dispose(): void {
+    for (const view of this.models.values()) this.group.remove(view.model.root);
+    this.models.clear();
+    this.group.removeFromParent();
+    this.ghostRoot.removeFromParent();
+    for (const geometry of this.foundationGeometryCache.values()) geometry.dispose();
+    this.foundationGeometryCache.clear();
+    this.ghostMaterial.dispose();
+    FOUNDATION_MATERIAL.dispose();
   }
 
-  /** A silhouette of the type in the unlit ghost material; built once per type/variant and cached. */
   private ghostTemplate(type: BuildingType, boardwalkCells: number): THREE.Group {
     const key = `${type}:${boardwalkCells}`;
     let template = this.ghostTemplates.get(key);
