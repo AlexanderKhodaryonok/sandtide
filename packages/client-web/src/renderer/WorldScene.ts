@@ -18,6 +18,7 @@ import { TownHallRenderer } from "./TownHallRenderer";
 import { FieldFarmRenderer } from "./world/FieldFarmRenderer";
 import { NaturalObjectRenderer } from "./world/NaturalObjectRenderer";
 import { RoadRenderer } from "./world/RoadRenderer";
+import { RockTerrain } from "./world/RockTerrain";
 import { TerrainMesh } from "./world/TerrainMesh";
 import { WorldSampler } from "./world/WorldSampler";
 
@@ -62,6 +63,7 @@ export class WorldScene {
   private readonly controls: OrbitControls;
   private readonly sampler: WorldSampler;
   private readonly terrain: TerrainMesh;
+  private readonly rockTerrain: RockTerrain;
   private readonly sea: THREE.Mesh;
   private readonly pickTargets: THREE.Object3D[] = [];
   private readonly buildingRenderer: BuildingRenderer;
@@ -137,8 +139,9 @@ export class WorldScene {
     this.setupLights();
 
     this.terrain = new TerrainMesh(this.sampler, grid);
-    this.scene.add(this.terrain.group);
-    this.pickTargets.push(...this.terrain.pickTargets);
+    this.rockTerrain = new RockTerrain(grid, this.sampler);
+    this.scene.add(this.terrain.group, this.rockTerrain.group);
+    this.pickTargets.push(...this.terrain.pickTargets, ...this.rockTerrain.pickTargets);
 
     const seaGeo = new THREE.PlaneGeometry(span * 12, span * 12);
     seaGeo.rotateX(-Math.PI / 2);
@@ -593,6 +596,7 @@ export class WorldScene {
     canvas.removeEventListener("contextmenu", this.onContextMenu);
     this.controls.dispose();
     this.terrain.dispose();
+    this.rockTerrain.dispose();
     this.buildingRenderer.dispose();
     this.naturalRenderer.dispose();
     this.fieldRenderer.dispose();

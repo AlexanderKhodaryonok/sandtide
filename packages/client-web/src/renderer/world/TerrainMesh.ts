@@ -1,39 +1,38 @@
-import { integerHash2, SurfaceType } from "@sandtide/core-sim";
+import { HeightmapGrid, integerHash2, SurfaceType } from "@sandtide/core-sim";
 import * as THREE from "three";
+import { chunkColumns, chunkRows, CHUNK_SIZE } from "../ChunkGrid";
 import { WorldSampler } from "./WorldSampler";
-
-const CHUNK_SIZE = 32;
-const SNOW_LINE = 9.5;
 
 const COLORS: Record<number, THREE.Color> = {
   [SurfaceType.Seabed]: new THREE.Color(0x5f665b),
   [SurfaceType.WetSand]: new THREE.Color(0xb8a170),
   [SurfaceType.DrySand]: new THREE.Color(0xd8c18a),
-  [SurfaceType.Grass]: new THREE.Color(0x6f9848),
-  [SurfaceType.Rock]: new THREE.Color(0x8a8379)
+  [SurfaceType.Grass]: new THREE.Color(0x6f9848)
 };
-const CLIFF_COLOR = new THREE.Color(0x716d68);
-const SNOW_COLOR = new THREE.Color(0xf0f5f7);
-const DARK_ROCK = new THREE.Color(0x59544f);
 
-/** Builds the static chunked heightmap surface. Terrain never changes after generation. */
+/**
+ * Builds the static chunked base heightmap surface (sand, seabed, grass).
+ * Rock cells are excluded and rendered by RockTerrain; terrain never changes.
+ */
 export class TerrainMesh {
   public readonly group = new THREE.Group();
-  private readonly geometry = new THREE.BufferGeometry();
   private readonly material: THREE.MeshStandardMaterial;
   private readonly meshes: THREE.Mesh[] = [];
   private readonly color = new THREE.Color();
   private readonly tmp = new THREE.Color();
 
-  public constructor(private readonly sampler: WorldSampler, private readonly grid: { width: number; depth: number; surface: Uint8Array; elevation: Uint8Array }) {
+  public constructor(
+    private readonly sampler: WorldSampler,
+    private readonly grid: HeightmapGrid
+  ) {
     this.group.name = "heightmap-terrain";
     this.material = new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.96,
       metalness: 0.0
     });
-    const cols = Math.ceil(grid.width / CHUNK_SIZE);
-    const rows = Math.ceil(grid.depth / CHUNK_SIZE);
+    const cols = chunkColumns(grid.width);
+    const rows = chunkRows(grid.depth);
     for (let cz = 0; cz < rows; cz++) {
       for (let cx = 0; cx < cols; cx++) {
         const x0 = cx * CHUNK_SIZE;
@@ -46,6 +45,7 @@ export class TerrainMesh {
   }
 
   private buildChunk(x0: number, z0: number, x1: number, z1: number): THREE.Mesh {
+    const W = this.grid.width;
     const cols = x1 - x0 + 2;
     const rows = z1 - z0 + 2;
     const positions = new Float32Array(cols * rows * 3);
@@ -55,17 +55,14 @@ export class TerrainMesh {
       for (let i = 0; i < cols; i++) {
         const cx = x0 + i;
         const cz = z0 + j;
-        const x = cx - 0.5;
-        const z = cz - 0.5;
-        const h = this.sampler.cornerHeight(cx, cz);
         const at = (i + j * cols) * 3;
-        positions[at] = x;
-        positions[at + 1] = h;
-        positions[at + 2] = z;
-        const hl = this.sampler.cornerHeight(cx - 1, cz);
-        const hr = this.sampler.cornerHeight(cx + 1, cz);
-        const hd = this.sampler.cornerHeight(cx, cz - 1);
-        const hu = this.sampler.cornerHeight(cx, cz + 1);
+        positions[at] = cx - 0.5;
+        positions[at + 1] = this.sampler.baseCornerHeight(cx, cz);
+        positions[at + 2] = cz - 0.5;
+        const hl = this.sampler.baseCornerHeight(cx - 1, cz);
+        const hr = this.sampler.baseCornerHeight(cx + 1, cz);
+        const hd = this.sampler.baseCornerHeight(cx, cz - 1);
+        const hu = this.sampler.baseCornerHeight(cx, cz + 1);
         const nx = hl - hr;
         const nz = hd - hu;
         const ny = 2;
@@ -73,8 +70,7 @@ export class TerrainMesh {
         normals[at] = nx / len;
         normals[at + 1] = ny / len;
         normals[at + 2] = nz / len;
-        const slope = Math.max(Math.abs(hr - hl), Math.abs(hu - hd)) * 0.5;
-        this.vertexColor(cx, cz, h, slope, this.color);
+        this.vertexColor(cx, cz, this.color);
         colors[at] = this.color.r;
         colors[at + 1] = this.color.g;
         colors[at + 2] = this.color.b;
@@ -83,6 +79,9 @@ export class TerrainMesh {
     const indices: number[] = [];
     for (let j = 0; j + 1 < rows; j++) {
       for (let i = 0; i + 1 < cols; i++) {
+        const cellX = x0 + i;
+        const cellZ = z0 + j;
+        if (this.grid.surface[cellX + cellZ * W] === SurfaceType.Rock) continue;
         const a = i + j * cols;
         const b = a + 1;
         const c = a + cols;
@@ -105,30 +104,30 @@ export class TerrainMesh {
     return mesh;
   }
 
-  private vertexColor(cx: number, cz: number, h: number, slope: number, out: THREE.Color): void {
-    const x = Math.max(0, Math.min(this.grid.width - 1, cx));
-    const z = Math.max(0, Math.min(this.grid.depth - 1, cz));
-    const flat = x + z * this.grid.width;
-    const surface = this.grid.surface[flat] as SurfaceType;
-    const base = COLORS[surface] ?? COLORS[SurfaceType.Rock];
-    out.copy(base);
-    const variation = 0.92 + 0.16 * integerHash2(cx, cz, 7);
-    out.multiplyScalar(variation);
-    if (slope > 1.15) {
-      const cliff = Math.min(1, (slope - 1.15) / 1.6);
-      this.tmp.copy(CLIFF_COLOR).multiplyScalar(0.85 + 0.24 * integerHash2(cx, cz, 19));
-      out.lerp(this.tmp, cliff * 0.9);
-      if (h > SNOW_LINE * 0.72) {
-        out.lerp(DARK_ROCK, cliff * 0.18);
+  private vertexColor(cx: number, cz: number, out: THREE.Color): void {
+    const W = this.grid.width;
+    const D = this.grid.depth;
+    out.setRGB(0, 0, 0);
+    let count = 0;
+    for (let dz = -1; dz <= 0; dz++) {
+      const z = cz + dz;
+      if (z < 0 || z >= D) continue;
+      for (let dx = -1; dx <= 0; dx++) {
+        const x = cx + dx;
+        if (x < 0 || x >= W) continue;
+        const surface = this.grid.surface[x + z * W] as SurfaceType;
+        if (surface === SurfaceType.Rock) continue;
+        const base = COLORS[surface];
+        if (base === undefined) continue;
+        const variation = 0.92 + 0.16 * integerHash2(x, z, 7);
+        this.tmp.copy(base).multiplyScalar(variation);
+        out.r += this.tmp.r;
+        out.g += this.tmp.g;
+        out.b += this.tmp.b;
+        count++;
       }
     }
-    if (h > SNOW_LINE) {
-      const snow = Math.min(1, (h - SNOW_LINE) / 2.5);
-      this.tmp.copy(SNOW_COLOR).multiplyScalar(0.94 + 0.08 * integerHash2(cx, cz, 31));
-      out.lerp(this.tmp, snow * 0.88);
-    } else if (h > SNOW_LINE - 2.5 && surface === SurfaceType.Rock) {
-      out.lerp(SNOW_COLOR, 0.14);
-    }
+    if (count > 0) out.multiplyScalar(1 / count);
   }
 
   public get pickTargets(): THREE.Object3D[] {

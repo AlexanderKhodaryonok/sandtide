@@ -1,4 +1,4 @@
-import { HeightmapGrid } from "@sandtide/core-sim";
+import { HeightmapGrid, SurfaceType } from "@sandtide/core-sim";
 
 /**
  * Client-side vertical mapping of the heightmap. Cell centres sit on integer x/z
@@ -8,6 +8,8 @@ import { HeightmapGrid } from "@sandtide/core-sim";
 export class WorldSampler {
   private readonly stride: number;
   private readonly corners: Float32Array;
+  /** Corner heights of non-rock cells only; rock is rendered by its own layer. */
+  private readonly baseCorners: Float32Array;
   private readonly sea: number;
   public readonly width: number;
   public readonly depth: number;
@@ -18,6 +20,7 @@ export class WorldSampler {
     this.stride = grid.width + 1;
     this.sea = grid.seaLevel;
     this.corners = new Float32Array(this.stride * (grid.depth + 1));
+    this.baseCorners = new Float32Array(this.stride * (grid.depth + 1));
     for (let cz = 0; cz <= grid.depth; cz++) {
       for (let cx = 0; cx <= grid.width; cx++) {
         let sum = 0;
@@ -34,6 +37,65 @@ export class WorldSampler {
         this.corners[cx + cz * this.stride] = count > 0 ? sum / count : 0;
       }
     }
+    this.buildBaseCorners();
+  }
+
+  private buildBaseCorners(): void {
+    const grid = this.grid;
+    const W = grid.width;
+    const D = grid.depth;
+    const total = this.stride * (D + 1);
+    const valid = new Uint8Array(total);
+    for (let cz = 0; cz <= D; cz++) {
+      for (let cx = 0; cx <= W; cx++) {
+        let sum = 0;
+        let count = 0;
+        for (let dz = -1; dz <= 0; dz++) {
+          for (let dx = -1; dx <= 0; dx++) {
+            const x = cx + dx;
+            const z = cz + dz;
+            if (x < 0 || z < 0 || x >= W || z >= D) continue;
+            const flat = x + z * W;
+            if (grid.surface[flat] === SurfaceType.Rock) continue;
+            sum += grid.elevation[flat];
+            count++;
+          }
+        }
+        const i = cx + cz * this.stride;
+        if (count > 0) {
+          this.baseCorners[i] = sum / count;
+          valid[i] = 1;
+        }
+      }
+    }
+    // Deep inside a rock core no base corner exists; spread the nearest base
+    // height inward so base-mesh normals at rock borders stay level.
+    const queue = new Int32Array(total);
+    let head = 0;
+    let tail = 0;
+    for (let i = 0; i < total; i++) {
+      if (valid[i] !== 0) queue[tail++] = i;
+    }
+    while (head < tail) {
+      const i = queue[head++];
+      const cx = i % this.stride;
+      const cz = (i / this.stride) | 0;
+      const h = this.baseCorners[i];
+      for (let dz = -1; dz <= 1; dz++) {
+        const nz = cz + dz;
+        if (nz < 0 || nz > D) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dz === 0) continue;
+          const nx = cx + dx;
+          if (nx < 0 || nx > W) continue;
+          const ni = nx + nz * this.stride;
+          if (valid[ni] !== 0) continue;
+          valid[ni] = 1;
+          this.baseCorners[ni] = h;
+          queue[tail++] = ni;
+        }
+      }
+    }
   }
 
   public get seaLevel(): number { return this.sea; }
@@ -43,6 +105,13 @@ export class WorldSampler {
     const x = Math.max(0, Math.min(this.grid.width, cx));
     const z = Math.max(0, Math.min(this.grid.depth, cz));
     return this.corners[x + z * this.stride];
+  }
+
+  /** Height of the base terrain surface, ignoring Rock cells owned by the rock layer. */
+  public baseCornerHeight(cx: number, cz: number): number {
+    const x = Math.max(0, Math.min(this.grid.width, cx));
+    const z = Math.max(0, Math.min(this.grid.depth, cz));
+    return this.baseCorners[x + z * this.stride];
   }
 
   public groundAt(wx: number, wz: number): number {

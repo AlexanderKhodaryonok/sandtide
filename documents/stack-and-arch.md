@@ -49,7 +49,8 @@ packages/
     └── src/
         ├── renderer/ # WorldScene, BuildingRenderer, TownHallRenderer, FalconetRenderer,
         │             # модели зданий, юнитов и эффектов; world/ — TerrainMesh,
-        │             # WorldSampler, NaturalObjectRenderer, FieldFarmRenderer, RoadRenderer
+        │             # RockTerrain/RockMaterial, WorldSampler, NaturalObjectRenderer,
+        │             # FieldFarmRenderer, RoadRenderer
         ├── store/    # useGameStore (Zustand)
         ├── utils/    # HUD, повороты зданий, общая математика
         ├── App.tsx   # HUD и игровой цикл
@@ -95,8 +96,9 @@ packages/
 
 ### 3.5. Рендер и связь с миром
 
-- `WorldScene` (`client-web/src/renderer/WorldScene.ts`) создаёт `WorldSampler` по `HeightmapGrid`, статический `TerrainMesh`, плоскость моря на `grid.seaLevel`, рендереры зданий/объектов/полей/дорог/юнитов и обрабатывает ввод.
-- `TerrainMesh` строит один раз статические чанки `32×32` по всему `608×608`: высоты вершин — `WorldSampler.cornerHeight` (усреднение 2×2 соседних клеток), поэтому перепад в один ярус выглядит склоном, а большой перепад — скальным обрывом; цвета вершин берутся из `SurfaceType` с вариацией, затемнением на склонах и снежными шапками выше снежной линии. Материал один (`MeshStandardMaterial` с vertex colors); рельеф в рантайме не перестраивается.
+- `WorldScene` (`client-web/src/renderer/WorldScene.ts`) создаёт `WorldSampler` по `HeightmapGrid`, статические `TerrainMesh` и `RockTerrain`, плоскость моря на `grid.seaLevel`, рендереры зданий/объектов/полей/дорог/юнитов и обрабатывает ввод.
+- `TerrainMesh` строит один раз статические чанки `32×32` по всему `608×608` для `Seabed`, `WetSand`, `DrySand` и `Grass`: высоты вершин — `WorldSampler.baseCornerHeight` (усреднение соседних не-скальных клеток), цвета — из `SurfaceType` с вариацией. Клетки `Rock` из базового меша исключены.
+- `RockTerrain` строит отдельные статические чанки `32×32` по клеткам `SurfaceType.Rock` и перепадам высот: ровные предгорья и дворы остаются на точной логической высоте, высокие недоступные ядра получают слоистую скульптуру с гребнями и стенами. `RockMaterial` даёт процедурные tiling-текстуры albedo/normal (`512×512`, трещины, зерно, слоистость) и вершинную окраску со слоями, мхом у подножия, зелёным переходом к траве и снежными шапками выше линии снега. Рельеф в рантайме не перестраивается.
 - `WorldSampler` — единое соответствие `x/z`-клеток, высот и уровня моря для террейна, зданий, юнитов, дорог и превью: центры клеток лежат в целых `x/z`, `groundAt` билинейно интерполирует углы.
 - `NaturalObjectRenderer` рисует целые природные объекты инстансами по типам (ствол/крона, валун, руда, гранит); рост деревьев масштабирует модель, HP — оттенок/размер. `FieldFarmRenderer` рисует круглые поля и посевы по `FieldFarm.fields`/`getCropGrowth` и маскам `WorldState`. `RoadRenderer` строит единый меш клеток дорог и access-спуров по событиям/`roadMask`/`accessOwner`. `BuildingRenderer` создаёт модели по `BuildingType`, ставит их на `buildingBaseY` с визуальным цоколем; `TownHallRenderer` и `FalconetRenderer` ведут свои модели. Юниты, носильщики и враги интерполируются между тиками (`stepProgress`/`combatTickProgress`) и стоят на `groundAt`.
 
