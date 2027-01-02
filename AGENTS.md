@@ -16,9 +16,10 @@ Write all `packages/core-sim` code for 1:1 translation to C#:
 - **Required:** Strict `class`/`interface`, numeric `enum`, `TypedArrays` (`Uint8Array`, `Int16Array`, `Float32Array`), `Map<number, T>`, `Set<number>`.
 - **Determinism:** `SeededRandom` only. State advances only through `SimulationEngine`: `step()` runs exactly one economy tick (10 Hz) including its two combat ticks (20 Hz); `update(deltaMs)` accumulates real time and drives the same ticks at the rates from `grid.json`.
 - **Voxel Grid:** Flat 1D TypedArrays (`index = x + z * width + y * width * depth`). Dimensions come from `shared-data/grid.json` (currently `608 × 608 × 20`).
+- **Heightmap World (`core-sim/src/world/`):** separate 2D layer over `HeightmapGrid`: `WorldState` owns flat `width * depth` occupancy masks, `NaturalObjectManager` holds whole natural objects, `HeightmapPathfinder`/`HeightmapRoadPlanner`/`HeightmapRoadGraph` handle cell A* and roads, `BuildingPlacement`/`BoardwalkPlacement`/`FarmFields` handle placement and reservations. It is exported from `index.ts` and tested, but not called by the legacy voxel runtime yet.
 - **I/O:** typed commands in through `executeCommand(SimCommand)` (`PLACE_BLOCK`, `BUILD_ROAD`, `REMOVE_ROAD`, `BUILD`, `MOVE_TEST_UNIT`, `RECRUIT_SQUAD`, `HIRE_CARRIER`, `SET_TRADE_OFFER`, `MOVE_SQUAD`; `START_ASSAULT` is legacy and to be removed with raid waves); state readable from the engine's systems, typed events out through `drainEvents()` (`SimEvent`: `BlockCollapsedEvent`, `DeliveryEvent`, combat events).
 - **Data-Driven:** no magic numbers in logic; all stats, costs, recipes, buffer sizes, timings and `nutrition` load from `packages/shared-data/*.json`.
-- **Modularity:** files under 250 lines inside `grid/`, `economy/`, `combat/`.
+- **Modularity:** files under 250 lines inside `grid/`, `economy/`, `combat/`, `world/`.
 
 ## 3. Domain Mechanics
 - **Biomes (coast → interior):**

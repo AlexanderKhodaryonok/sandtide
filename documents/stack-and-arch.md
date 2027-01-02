@@ -17,7 +17,7 @@
 | --- | --- | --- |
 | **Язык и сборка** | `TypeScript 5.x` (strict), `Vite`, `npm workspaces` | Корневой `package.json` объединяет `packages/*`; lock-файл — `package-lock.json`. |
 | **Ядро симуляции (`core-sim`)** | Чистый TypeScript без DOM/Web/Three/React | Тесты запускаются через `Vitest` (`npm test`). |
-| **Поиск пути** | Собственный A* поверх `VoxelGrid` | Сетка и её размеры берутся из `packages/shared-data/grid.json`; сейчас это `608 × 608 × 20`. |
+| **Поиск пути** | Собственный A* поверх `VoxelGrid` | Сетка и её размеры берутся из `packages/shared-data/grid.json`; сейчас это `608 × 608 × 20`. Отдельный A* и дорожный граф по клеткам heightmap подготовлены в `core-sim/src/world/` и пока не подключены к рантайму. |
 | **Симуляция и рендер** | Один поток браузера | `SimulationEngine` создаётся в `client-web/src/App.tsx`, `VoxelScene` читает его состояние напрямую. Вынос симуляции в `Web Worker` пока не реализован и остаётся плановой оптимизацией. |
 | **3D-рендеринг** | Чистый `Three.js` (без `@react-three/fiber`) + `InstancedMesh` | Террейн, статическое море, пропсы, здания, юниты и эффекты — процедурные модели и батчи. |
 | **HUD** | `React 19` + `Zustand` + inline-стили | HUD синхронизируется с симуляцией раз в `250 мс` (`HUD_SYNC_MS`). Tailwind в текущем прототипе не подключён. |
@@ -36,6 +36,8 @@ packages/
 │   ├── src/economy/ # BuildingManager, Workshop, FieldFarm/FarmField, CaneFarm, WheatFarm, логистика
 │   ├── src/combat/  # Отряды, враги, артиллерия (legacy-волны до перехода на «Запах золота»)
 │   ├── src/terrain/ # HeightmapGrid, TerrainQuery, TerrainGenerator, TerrainSpecs
+│   ├── src/world/   # WorldState, NaturalObjectManager, HeightmapPathfinder/RoadGraph,
+│   │                # BuildingPlacement, BoardwalkPlacement, FarmFields
 │   ├── src/math/    # SeededRandom
 │   ├── src/utils/   # IntegerHash, CoastDistance, TerrainMath, TerrainNoise
 │   ├── src/units/   # Walker, TestUnit
@@ -63,7 +65,7 @@ packages/
 
 * В `core-sim/src/terrain/` находятся `HeightmapGrid` (`width`, `depth`, `seaMask`, фиксированный `seaLevel`, `elevation: Uint8Array`, `surface: Uint8Array` с `SurfaceType` `Seabed`/`WetSand`/`DrySand`/`Grass`/`Rock`), `TerrainQuery` (границы, высота, поверхность, суша/море, максимальный перепад и ровность footprint) и `TerrainGenerator.generate(seed)`.
 * Генератор строит остров детерминированно по `terrain.json`, `grid.json` и `units.json` (высоты и пороги — в `terrain.json → heightmap`, размеры footprint — в `props.<Name>.footprintWidth/footprintDepth`) и возвращает `TerrainGenerationResult`: неизменяемый `heightmap`, спецификации природных объектов (`NaturalObjectType`, якорь, footprint, высота, `maxHp`, `growth`), горные дворы и стартовые площадки.
-* Модули экспортируются из `core-sim/src/index.ts`, но не подключены к `SimulationEngine`, `VoxelGrid`, `BuildingManager` или `client-web`: исполняемый мир остаётся воксельным до стадии переноса ядра. Покрытие — `packages/core-sim/tests/TerrainHeightmap.test.ts`.
+* В `core-sim/src/world/` поверх heightmap построен отдельный слой: `WorldState` с плоскими 2D-масками занятости, `NaturalObjectManager`, A* и дорожный граф по клеткам x/z, правила размещения зданий (`BuildingPlacement`, `BoardwalkPlacement`) и API ферм/полей (`FarmFields`). Модули экспортируются из `core-sim/src/index.ts`, но не вызываются из `SimulationEngine`, `VoxelGrid`, `BuildingManager` или `client-web`: исполняемый мир остаётся воксельным до стадии переноса ядра. Покрытие — `packages/core-sim/tests/TerrainHeightmap.test.ts` и `NaturalObjects.test.ts`, `HeightmapNavigation.test.ts`, `HeightmapRoads.test.ts`, `HeightmapPlacement.test.ts`.
 
 ---
 
