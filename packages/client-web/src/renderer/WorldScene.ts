@@ -7,8 +7,9 @@ import {
   SimulationEngine
 } from "@sandtide/core-sim";
 import * as THREE from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { isTrustedMousePointer, isTypingTarget, POINTER_CLICK_SLOP_PX } from "../utils/pointerInput";
 import { buildingBaseY, BuildingRenderer } from "./BuildingRenderer";
+import { CameraController } from "./CameraController";
 import { CannonWarningRenderer } from "./CannonWarningRenderer";
 import { CarrierRenderer } from "./CarrierRenderer";
 import { EnemyRenderer } from "./EnemyRenderer";
@@ -41,26 +42,22 @@ interface ClickPress {
 }
 
 interface RoadStroke {
+  readonly pointerId: number;
   readonly startX: number;
   readonly startZ: number;
   endX: number;
   endZ: number;
 }
 
-const CLICK_SLOP = 4;
 const TACTICAL_TIME_SCALE = 0.2;
-const CAMERA_PAN_KEYS = new Set([
-  "KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"
-]);
-const CAMERA_ROTATE_KEYS = new Set(["KeyQ", "KeyE"]);
-const CAMERA_TARGET_Y = 4;
 
 /** Main Three.js scene for the heightmap world: terrain, sea, buildings, objects and interaction. */
 export class WorldScene {
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly renderer: THREE.WebGLRenderer;
-  private readonly controls: OrbitControls;
+  private readonly cameraController: CameraController;
+  private readonly resizeObserver: ResizeObserver;
   private readonly sampler: WorldSampler;
   private readonly terrain: TerrainMesh;
   private readonly rockTerrain: RockTerrain;
@@ -82,9 +79,7 @@ export class WorldScene {
   private readonly pointer = new THREE.Vector2();
   private readonly centerX: number;
   private readonly centerZ: number;
-  private readonly cameraHomeDirection = new THREE.Vector3(0, 0.82, 0.88).normalize();
-  private readonly heldKeys = new Set<string>();
-  private readonly activePointers = new Set<number>();
+  private readonly gameCapturedPointers = new Set<number>();
 
   private clickPress: ClickPress | null = null;
   private roadStroke: RoadStroke | null = null;
@@ -92,8 +87,8 @@ export class WorldScene {
   private lastReason: PlaceRejectReason | null = null;
   private spaceHeld = false;
   private lastFrameTime = performance.now();
-  private lastRoadMode = false;
-  private pointerInside = false;
+  private viewportWidth: number;
+  private viewportHeight: number;
 
   public constructor(
     private readonly container: HTMLElement,
@@ -111,11 +106,8 @@ export class WorldScene {
 
     const width = Math.max(1, container.clientWidth || window.innerWidth);
     const height = Math.max(1, container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 3000);
-    const target = new THREE.Vector3(this.centerX, CAMERA_TARGET_Y, this.centerZ);
-    this.camera.position.copy(target).addScaledVector(
-      this.cameraHomeDirection, this.fitDistance(width / height, span)
-    );
+    this.viewportWidth = width;
+    this.viewportHeight = height;
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -126,15 +118,24 @@ export class WorldScene {
     this.renderer.toneMappingExposure = 1.08;
     container.appendChild(this.renderer.domElement);
 
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.target.copy(target);
-    this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.08;
-    this.controls.minDistance = 5;
-    this.controls.maxDistance = span * 3;
-    this.controls.minPolarAngle = Math.PI * 0.12;
-    this.controls.maxPolarAngle = Math.PI * 0.46;
-    this.controls.update();
+    this.cameraController = new CameraController(
+      container,
+      this.renderer.domElement,
+      grid,
+      this.sampler,
+      {
+        buildingAtCell: (x, z) => {
+          if (!sim.world.inBounds(x, z)) return null;
+          return sim.buildings.tryGet(sim.world.buildingId[sim.world.flatIndex(x, z)]);
+        },
+        objectAtCell: (x, z) => sim.objects.objectAt(x, z)
+      },
+      {
+        isRoadTool: () => this.callbacks.getRoadTool(),
+        onCameraDragStart: this.onCameraDragStart
+      }
+    );
+    this.camera = this.cameraController.camera;
 
     this.setupLights();
 
@@ -179,6 +180,7 @@ export class WorldScene {
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
     window.addEventListener("blur", this.onWindowBlur);
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
     const canvas = this.renderer.domElement;
     canvas.addEventListener("pointerdown", this.onPointerDown);
     canvas.addEventListener("pointerup", this.onPointerUp);
@@ -186,15 +188,8 @@ export class WorldScene {
     canvas.addEventListener("pointermove", this.onPointerMove);
     canvas.addEventListener("pointerleave", this.onPointerLeave);
     canvas.addEventListener("contextmenu", this.onContextMenu);
-  }
-
-  private fitDistance(aspect: number, span: number): number {
-    const halfX = span * 0.5;
-    const halfZ = span * 0.5;
-    const vertical = Math.tan(THREE.MathUtils.degToRad(21));
-    const byWidth = halfX / (vertical * Math.max(0.6, aspect));
-    const byDepth = (halfZ * 0.82) / vertical;
-    return Math.max(170, Math.max(byWidth, byDepth) * 1.12);
+    this.resizeObserver = new ResizeObserver(this.onResize);
+    this.resizeObserver.observe(this.container);
   }
 
   private setupLights(): void {
@@ -285,44 +280,94 @@ export class WorldScene {
     this.footprint.visible = true;
   }
 
-  private syncControlMode(): void {
-    const road = this.callbacks.getRoadTool();
-    if (road === this.lastRoadMode) return;
-    this.lastRoadMode = road;
-    const buttons = this.controls.mouseButtons as { LEFT: THREE.MOUSE | null };
-    buttons.LEFT = road ? null : THREE.MOUSE.ROTATE;
+  private captureGamePointer(pointerId: number): void {
+    try {
+      this.renderer.domElement.setPointerCapture(pointerId);
+      this.gameCapturedPointers.add(pointerId);
+    } catch {
+      // Pointer capture is a convenience; the canvas listeners still handle in-page releases.
+    }
   }
 
+  private releaseGamePointer(pointerId: number): void {
+    if (!this.gameCapturedPointers.delete(pointerId)) return;
+    const canvas = this.renderer.domElement;
+    try {
+      if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+    } catch {
+      // The pointer may already be gone; nothing left to release.
+    }
+  }
+
+  private releaseAllGamePointers(): void {
+    for (const pointerId of this.gameCapturedPointers) {
+      try {
+        if (this.renderer.domElement.hasPointerCapture(pointerId)) {
+          this.renderer.domElement.releasePointerCapture(pointerId);
+        }
+      } catch {
+        // The pointer may already be gone; nothing left to release.
+      }
+    }
+    this.gameCapturedPointers.clear();
+  }
+
+  private onCameraDragStart = (pointerId: number, button: number): void => {
+    // The camera controller owns this capture from here; never release it as a game press.
+    this.gameCapturedPointers.delete(pointerId);
+    const press = this.clickPress;
+    if (press !== null && press.pointerId === pointerId && press.button === button) {
+      this.clickPress = null;
+    }
+    const stroke = this.roadStroke;
+    if (stroke !== null && stroke.pointerId === pointerId) {
+      this.roadStroke = null;
+      this.roadRenderer.setPreview(null, this.sim.world.width, this.sampler);
+    }
+  };
+
   private onPointerDown = (e: PointerEvent): void => {
-    if (e.pointerType === "touch") return;
-    this.pointerInside = true;
-    this.activePointers.add(e.pointerId);
+    if (!isTrustedMousePointer(e)) return;
+    if (this.clickPress !== null || this.roadStroke !== null) return;
     this.ghostAt = { x: e.clientX, y: e.clientY };
     if (this.callbacks.getRoadTool()) {
-      if (e.button !== 0 && e.button !== 2) return;
-      const cell = this.pickCell(e.clientX, e.clientY);
-      if (cell === null) return;
       if (e.button === 2) {
-        const roadId = this.roadRenderer.roadIdAtCell(this.sim.world.flatIndex(cell.x, cell.z));
-        if (roadId !== null) this.sim.executeCommand({ type: "REMOVE_ROAD", roadId });
+        this.clickPress = {
+          pointerId: e.pointerId, button: e.button, x: e.clientX, y: e.clientY
+        };
+        this.captureGamePointer(e.pointerId);
+        e.preventDefault();
         return;
       }
+      if (e.button !== 0) return;
+      const cell = this.pickCell(e.clientX, e.clientY);
+      if (cell === null) return;
       e.preventDefault();
-      this.roadStroke = { startX: cell.x, startZ: cell.z, endX: cell.x, endZ: cell.z };
+      this.captureGamePointer(e.pointerId);
+      this.roadStroke = {
+        pointerId: e.pointerId, startX: cell.x, startZ: cell.z, endX: cell.x, endZ: cell.z
+      };
       this.roadRenderer.setPreview(null, this.sim.world.width, this.sampler);
       return;
     }
-    if (e.button === 0 || e.button === 2) {
+    if (e.button === 0 || e.button === 1 || e.button === 2) {
       this.clickPress = { pointerId: e.pointerId, button: e.button, x: e.clientX, y: e.clientY };
+      this.captureGamePointer(e.pointerId);
     }
   };
 
   private onPointerMove = (e: PointerEvent): void => {
-    if (e.pointerType === "touch") return;
-    this.pointerInside = true;
+    if (!isTrustedMousePointer(e)) return;
     this.ghostAt = { x: e.clientX, y: e.clientY };
+    const press = this.clickPress;
+    if (
+      press !== null && press.pointerId === e.pointerId &&
+      Math.hypot(e.clientX - press.x, e.clientY - press.y) > POINTER_CLICK_SLOP_PX
+    ) {
+      this.clickPress = null;
+    }
     const stroke = this.roadStroke;
-    if (stroke === null) return;
+    if (stroke === null || stroke.pointerId !== e.pointerId) return;
     const cell = this.pickCell(e.clientX, e.clientY);
     if (cell === null || (cell.x === stroke.endX && cell.z === stroke.endZ)) return;
     stroke.endX = cell.x;
@@ -332,9 +377,10 @@ export class WorldScene {
   };
 
   private onPointerUp = (e: PointerEvent): void => {
-    if (e.pointerType === "touch") return;
-    this.activePointers.delete(e.pointerId);
+    if (!isTrustedMousePointer(e)) return;
+    this.releaseGamePointer(e.pointerId);
     if (this.roadStroke !== null) {
+      if (this.roadStroke.pointerId !== e.pointerId) return;
       const stroke = this.roadStroke;
       this.roadStroke = null;
       this.roadRenderer.setPreview(null, this.sim.world.width, this.sampler);
@@ -351,22 +397,32 @@ export class WorldScene {
     this.clickPress = null;
     if (
       press === null || press.pointerId !== e.pointerId || press.button !== e.button ||
-      Math.hypot(e.clientX - press.x, e.clientY - press.y) > CLICK_SLOP
+      Math.hypot(e.clientX - press.x, e.clientY - press.y) > POINTER_CLICK_SLOP_PX
     ) return;
+    if (this.callbacks.getRoadTool()) {
+      if (press.button !== 2) return;
+      const cell = this.pickCell(e.clientX, e.clientY);
+      if (cell === null) return;
+      const roadId = this.roadRenderer.roadIdAtCell(this.sim.world.flatIndex(cell.x, cell.z));
+      if (roadId !== null) this.sim.executeCommand({ type: "REMOVE_ROAD", roadId });
+      return;
+    }
     this.handleClick(e);
   };
 
   private onPointerCancel = (e: PointerEvent): void => {
-    this.activePointers.delete(e.pointerId);
-    this.clickPress = null;
-    if (this.roadStroke !== null) {
+    if (!e.isTrusted) return;
+    this.releaseGamePointer(e.pointerId);
+    if (this.clickPress !== null && this.clickPress.pointerId === e.pointerId) {
+      this.clickPress = null;
+    }
+    if (this.roadStroke !== null && this.roadStroke.pointerId === e.pointerId) {
       this.roadStroke = null;
       this.roadRenderer.setPreview(null, this.sim.world.width, this.sampler);
     }
   };
 
   private onPointerLeave = (): void => {
-    this.pointerInside = false;
     this.ghostAt = null;
   };
 
@@ -424,13 +480,7 @@ export class WorldScene {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    const target = e.target as HTMLElement | null;
-    if (target !== null && (target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA")) return;
-    if (CAMERA_PAN_KEYS.has(e.code) || CAMERA_ROTATE_KEYS.has(e.code)) {
-      this.heldKeys.add(e.code);
-      if (e.code.startsWith("Arrow")) e.preventDefault();
-      return;
-    }
+    if (isTypingTarget(e.target)) return;
     if (e.code === "Space") {
       if (this.sim.squadManager.count > 0) e.preventDefault();
       this.spaceHeld = true;
@@ -440,11 +490,6 @@ export class WorldScene {
     if (e.code === "KeyR" && this.callbacks.getSelectedBuilding() !== null) {
       e.preventDefault();
       this.callbacks.rotatePlacement(e.shiftKey ? -1 : 1);
-      return;
-    }
-    if (e.code === "Backspace") {
-      e.preventDefault();
-      this.resetCameraRotation();
       return;
     }
     if (e.code === "Escape") {
@@ -459,68 +504,25 @@ export class WorldScene {
   };
 
   private onKeyUp = (e: KeyboardEvent): void => {
-    if (CAMERA_PAN_KEYS.has(e.code) || CAMERA_ROTATE_KEYS.has(e.code)) this.heldKeys.delete(e.code);
     if (e.code === "Space") this.spaceHeld = false;
   };
 
   private onWindowBlur = (): void => {
     this.spaceHeld = false;
-    this.heldKeys.clear();
     this.clickPress = null;
     this.roadStroke = null;
+    this.releaseAllGamePointers();
     this.roadRenderer.setPreview(null, this.sim.world.width, this.sampler);
   };
 
-  private resetCameraRotation(): void {
-    const offset = this.camera.position.clone().sub(this.controls.target);
-    const distance = offset.length();
-    this.camera.position.copy(this.controls.target).addScaledVector(this.cameraHomeDirection, distance);
-    this.camera.lookAt(this.controls.target);
-    this.controls.update();
-  }
-
-  private updateCamera(dt: number): void {
-    if (this.heldKeys.size > 0) {
-      const forward = this.camera.getWorldDirection(new THREE.Vector3());
-      forward.y = 0;
-      if (forward.lengthSq() < 1e-6) forward.set(0, 0, -1);
-      forward.normalize();
-      const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
-      const pan = new THREE.Vector3();
-      if (this.heldKeys.has("KeyW") || this.heldKeys.has("ArrowUp")) pan.add(forward);
-      if (this.heldKeys.has("KeyS") || this.heldKeys.has("ArrowDown")) pan.sub(forward);
-      if (this.heldKeys.has("KeyD") || this.heldKeys.has("ArrowRight")) pan.add(right);
-      if (this.heldKeys.has("KeyA") || this.heldKeys.has("ArrowLeft")) pan.sub(right);
-      if (pan.lengthSq() > 0) {
-        const speed = this.camera.position.distanceTo(this.controls.target) * 0.7 * Math.min(dt, 0.1);
-        pan.normalize().multiplyScalar(speed);
-        this.camera.position.add(pan);
-        this.controls.target.add(pan);
-      }
-      let turn = 0;
-      if (this.heldKeys.has("KeyQ")) turn += 1;
-      if (this.heldKeys.has("KeyE")) turn -= 1;
-      if (turn !== 0) {
-        const offset = this.camera.position.clone().sub(this.controls.target);
-        offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), turn * Math.PI * 0.45 * Math.min(dt, 0.1));
-        this.camera.position.copy(this.controls.target).add(offset);
-      }
-    }
-    this.controls.target.x = Math.max(-20, Math.min(this.sim.world.width + 20, this.controls.target.x));
-    this.controls.target.z = Math.max(-20, Math.min(this.sim.world.depth + 20, this.controls.target.z));
-    this.controls.update();
-  }
-
-  private updateControlMode(): void {
-    this.syncControlMode();
-    if (this.roadStroke !== null) return;
-  }
+  private onVisibilityChange = (): void => {
+    if (document.visibilityState === "hidden") this.onWindowBlur();
+  };
 
   public syncAndRender(): void {
     const now = performance.now();
     const dt = Math.min(0.1, Math.max(0, (now - this.lastFrameTime) / 1000));
     this.lastFrameTime = now;
-    this.updateControlMode();
 
     const events = this.sim.drainEvents();
     this.roadRenderer.handleEvents(events, this.sim.roads, this.sim);
@@ -546,6 +548,7 @@ export class WorldScene {
     );
     this.naturalRenderer.sync(this.sim.objects, this.sampler);
     this.fieldRenderer.sync(buildings, this.sampler, this.sim.world);
+    this.cameraController.update(dt);
     this.updateGhost();
     this.carrierRenderer.sync(
       this.sim.logistics.carriers, this.sim.tickProgress, timeTicks,
@@ -566,7 +569,6 @@ export class WorldScene {
     if (structureChanged) {
       // Static shadow casters (buildings, foundations) changed.
     }
-    this.updateCamera(dt);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -577,9 +579,16 @@ export class WorldScene {
   private onResize = (): void => {
     const w = Math.max(1, this.container.clientWidth || window.innerWidth);
     const h = Math.max(1, this.container.clientHeight || window.innerHeight);
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    if (w === this.viewportWidth && h === this.viewportHeight) return;
+    this.viewportWidth = w;
+    this.viewportHeight = h;
+    this.spaceHeld = false;
+    this.clickPress = null;
+    this.roadStroke = null;
+    this.releaseAllGamePointers();
+    this.roadRenderer.setPreview(null, this.sim.world.width, this.sampler);
     this.renderer.setSize(w, h);
+    this.cameraController.setViewport(w / h);
   };
 
   public dispose(): void {
@@ -587,6 +596,9 @@ export class WorldScene {
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
     window.removeEventListener("blur", this.onWindowBlur);
+    document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    this.resizeObserver.disconnect();
+    this.releaseAllGamePointers();
     const canvas = this.renderer.domElement;
     canvas.removeEventListener("pointerdown", this.onPointerDown);
     canvas.removeEventListener("pointerup", this.onPointerUp);
@@ -594,7 +606,7 @@ export class WorldScene {
     canvas.removeEventListener("pointermove", this.onPointerMove);
     canvas.removeEventListener("pointerleave", this.onPointerLeave);
     canvas.removeEventListener("contextmenu", this.onContextMenu);
-    this.controls.dispose();
+    this.cameraController.dispose();
     this.terrain.dispose();
     this.rockTerrain.dispose();
     this.buildingRenderer.dispose();
