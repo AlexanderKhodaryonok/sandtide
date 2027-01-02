@@ -1,6 +1,7 @@
-import { Pathfinder } from "../grid/Pathfinder";
-import { VoxelGrid } from "../grid/VoxelGrid";
 import { MoveStatus } from "../units/Walker";
+import { HeightmapPathfinder } from "../world/HeightmapPathfinder";
+import { NaturalObjectManager } from "../world/NaturalObjectManager";
+import { WorldState } from "../world/WorldState";
 import { Squad } from "./Squad";
 import { getPlayerSquadDef, PlayerSquadDef, SquadFacing, SquadType } from "./SquadTypes";
 
@@ -15,14 +16,15 @@ export class PlayerSquad extends Squad {
   public constructor(
     id: number,
     public readonly type: SquadType,
-    grid: VoxelGrid,
-    pathfinder: Pathfinder,
-    spawn: { x: number; y: number; z: number },
+    world: WorldState,
+    objects: NaturalObjectManager,
+    pathfinder: HeightmapPathfinder,
+    spawn: { x: number; z: number },
     facing: SquadFacing = SquadFacing.South
   ) {
     const def = getPlayerSquadDef(type);
     // Balance gives one speed per squad; climbing uses the same pace.
-    super(id, def, grid, pathfinder, spawn, facing);
+    super(id, def, world, objects, pathfinder, spawn, facing);
     this.def = def;
   }
 
@@ -30,8 +32,8 @@ export class PlayerSquad extends Squad {
    * Sends the squad to a cell and optionally turns it. A refused order changes
    * neither the route nor the facing.
    */
-  public orderMove(x: number, y: number, z: number, facing?: SquadFacing): MoveStatus {
-    const status = this.moveTo(x, y, z);
+  public orderMove(x: number, z: number, facing?: SquadFacing): MoveStatus {
+    const status = this.moveTo(x, z);
     if (status !== MoveStatus.Rejected && facing !== undefined) {
       this.facing = facing;
     }

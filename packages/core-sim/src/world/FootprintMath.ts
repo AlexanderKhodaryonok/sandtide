@@ -57,3 +57,17 @@ export function footprintCells(
   }
   return cells;
 }
+
+/** Unique flat indices of a cell list, dropping out-of-bounds duplicates. */
+export function cellsToFlatIndices(
+  world: { inBounds(x: number, z: number): boolean; flatIndex(x: number, z: number): number },
+  cells: readonly { x: number; z: number }[]
+): number[] {
+  const flats: number[] = [];
+  for (let i = 0; i < cells.length; i++) {
+    if (!world.inBounds(cells[i].x, cells[i].z)) continue;
+    const flat = world.flatIndex(cells[i].x, cells[i].z);
+    if (flats.indexOf(flat) < 0) flats.push(flat);
+  }
+  return flats;
+}

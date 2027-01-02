@@ -14,7 +14,7 @@ import { NaturalObjectSpec, TerrainGenerationResult } from "./TerrainSpecs";
 
 /**
  * Deterministic heightmap island generator. Produces the immutable relief and
- * natural-object specs; the legacy voxel simulation does not consume it yet.
+ * natural-object specs consumed by WorldState, buildings, units and combat.
  */
 export class TerrainGenerator {
   public static generate(seed: number): TerrainGenerationResult {

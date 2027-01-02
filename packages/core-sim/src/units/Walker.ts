@@ -126,7 +126,7 @@ export class Walker {
     return MoveStatus.Started;
   }
 
-  /** Puts the unit on a cell at once, cancelling any route (knockback, wave, tests). */
+  /** Puts the unit on a cell at once, cancelling any route (knockback, teleport, tests). */
   public displaceTo(x: number, z: number): void {
     this.x = x;
     this.z = z;

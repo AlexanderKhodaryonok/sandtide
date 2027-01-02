@@ -5,7 +5,7 @@ import { readDef } from "./BuildingDefReader";
 import { BuildingDef, BuildingType } from "./BuildingTypes";
 
 export {
-  BoostInputDef, BuildRejectReason, BuildingAccessSide, BuildingDef, BuildingRotation, BuildingType
+  BoostInputDef, BuildingAccessSide, BuildingDef, BuildingRotation, BuildingType
 } from "./BuildingTypes";
 
 const rows: BuildingsJson = economyConfig.buildings;

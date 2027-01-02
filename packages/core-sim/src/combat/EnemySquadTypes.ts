@@ -77,11 +77,11 @@ export function getEnemySquadDef(type: EnemySquadType): EnemySquadDef {
 
 export function enemySquadTypeOf(name: string): EnemySquadType {
   if (!Object.prototype.hasOwnProperty.call(EnemySquadType, name)) {
-    throw new Error(`Unknown enemy squad "${name}" in shared-data/siege.json`);
+    throw new Error(`Unknown enemy squad "${name}" in shared-data/units.json`);
   }
   const value = EnemySquadType[name as keyof typeof EnemySquadType];
   if (typeof value !== "number") {
-    throw new Error(`Unknown enemy squad "${name}" in shared-data/siege.json`);
+    throw new Error(`Unknown enemy squad "${name}" in shared-data/units.json`);
   }
   return value;
 }

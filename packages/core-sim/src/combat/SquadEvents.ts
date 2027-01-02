@@ -21,7 +21,6 @@ export interface SquadRecruitedEvent {
   readonly squadId: number;
   readonly squadType: SquadType;
   readonly x: number;
-  readonly y: number;
   readonly z: number;
   readonly facing: SquadFacing;
 }
@@ -36,7 +35,6 @@ export interface SquadMoveStartedEvent {
   readonly type: "SQUAD_MOVE_STARTED";
   readonly squadId: number;
   readonly x: number;
-  readonly y: number;
   readonly z: number;
 }
 
@@ -44,7 +42,6 @@ export interface SquadArrivedEvent {
   readonly type: "SQUAD_ARRIVED";
   readonly squadId: number;
   readonly x: number;
-  readonly y: number;
   readonly z: number;
 }
 
@@ -52,7 +49,6 @@ export interface SquadPathFailedEvent {
   readonly type: "SQUAD_PATH_FAILED";
   readonly squadId: number;
   readonly x: number;
-  readonly y: number;
   readonly z: number;
   readonly reason: SquadMoveRejectReason;
 }

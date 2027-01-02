@@ -1,30 +1,30 @@
-import { Pathfinder } from "../grid/Pathfinder";
-import { VoxelGrid } from "../grid/VoxelGrid";
+import { EventLog } from "../utils/EventLog";
+import { HeightmapPathfinder } from "../world/HeightmapPathfinder";
+import { NaturalObjectManager } from "../world/NaturalObjectManager";
+import { WorldState } from "../world/WorldState";
+import { SpawnSide } from "./CombatConfig";
 import { CombatEvent, DamageCause, EnemyDestroyedEvent, EnemySpawnedEvent } from "./CombatEvents";
 import { EnemySquad } from "./EnemySquad";
 import { EnemySquadType } from "./EnemySquadTypes";
-import { SiegeConfig, SpawnSide } from "./SiegeConfig";
-import { SquadFacing, squadFacingFromVector } from "./SquadTypes";
+import { SquadFacing } from "./SquadTypes";
 
 interface LandingCell {
   readonly x: number;
   readonly z: number;
 }
 
-/**
- * Owns the hostile squads of the current wave and places new ones on dry coastal
- * cells of the requested side. Spawn order is data-driven and deterministic.
- */
+/** Owns the hostile squads and spawns them on walkable heightmap cells on request. */
 export class EnemyManager {
   private readonly squads: EnemySquad[] = [];
   private readonly byId: Map<number, EnemySquad> = new Map();
+  private readonly changes = new EventLog<EnemySpawnedEvent>();
   private nextId = 0;
 
   constructor(
-    private readonly grid: VoxelGrid,
-    private readonly pathfinder: Pathfinder,
-    private readonly config: SiegeConfig,
-    private readonly isCellOccupied?: (x: number, y: number, z: number) => boolean
+    private readonly world: WorldState,
+    private readonly objects: NaturalObjectManager,
+    private readonly pathfinder: HeightmapPathfinder,
+    private readonly isCellOccupied?: (x: number, z: number) => boolean
   ) {}
 
   public get count(): number {
@@ -39,11 +39,24 @@ export class EnemyManager {
     return this.byId.get(id) ?? null;
   }
 
-  /** Spawns one squad directly (used by wave placement and by tests). */
-  public spawn(type: EnemySquadType, x: number, y: number, z: number, facing: SquadFacing): EnemySquad {
-    const squad = new EnemySquad(this.nextId++, type, this.grid, this.pathfinder, { x, y, z }, facing);
+  public drainEvents(): CombatEvent[] {
+    return this.changes.drain();
+  }
+
+  /** Spawns one squad on a cell (the future expedition system and tests use this). */
+  public spawn(type: EnemySquadType, x: number, z: number, facing: SquadFacing): EnemySquad {
+    const squad = new EnemySquad(
+      this.nextId++, type, this.world, this.objects, this.pathfinder, { x, z }, facing
+    );
     this.squads.push(squad);
     this.byId.set(squad.id, squad);
+    this.changes.push({
+      type: "ENEMY_SPAWNED",
+      enemyId: squad.id,
+      enemyType: squad.type,
+      x: squad.x,
+      z: squad.z
+    });
     return squad;
   }
 
@@ -59,65 +72,32 @@ export class EnemyManager {
       enemyId: squad.id,
       enemyType: squad.type,
       x: squad.x,
-      y: squad.y,
       z: squad.z,
       cause
     };
   }
 
-  /** Spawns every group of a wave on its configured coast and reports the new enemies. */
-  public spawnWave(waveIndex: number): { events: CombatEvent[]; enemies: EnemySquad[] } {
-    const wave = this.config.waves[waveIndex];
-    const events: CombatEvent[] = [];
-    const enemies: EnemySquad[] = [];
-    if (wave === undefined) return { events, enemies };
-
-    const used = new Set<number>();
-    for (const group of wave.groups) {
-      const cell = this.pickLandingCell(group.side, used);
-      if (cell === null) continue;
-      used.add(this.grid.getFlatIndex(cell.x, cell.z));
-      const facing = squadFacingFromVector(
-        this.grid.width * 0.5 - 0.5 - cell.x,
-        this.grid.depth * 0.5 - 0.5 - cell.z
-      ) ?? SquadFacing.South;
-      const enemy = this.spawn(group.type, cell.x, 1, cell.z, facing);
-      enemies.push(enemy);
-      const spawned: EnemySpawnedEvent = {
-        type: "ENEMY_SPAWNED",
-        enemyId: enemy.id,
-        enemyType: enemy.type,
-        x: enemy.x,
-        y: enemy.y,
-        z: enemy.z
-      };
-      events.push(spawned);
-    }
-    return { events, enemies };
-  }
-
-  /** Dry standable coastal cells of one side, furthest towards that shore first. */
+  /** Walkable coastal cells of one side, furthest towards that shore first. */
   public findLandingCells(side: SpawnSide): LandingCell[] {
     const cells: { x: number; z: number; primary: number; secondary: number }[] = [];
-    const grid = this.grid;
-    for (let z = 1; z < grid.depth - 1; z++) {
-      for (let x = 1; x < grid.width - 1; x++) {
-        if (!grid.isStandable(x, 1, z)) continue;
-        if (grid.waterLevel[grid.getIndex(x, 1, z)] > 0) continue;
+    const world = this.world;
+    for (let z = 1; z < world.depth - 1; z++) {
+      for (let x = 1; x < world.width - 1; x++) {
+        if (!this.pathfinder.isWalkable(x, z)) continue;
         if (!this.touchesSea(x, z)) continue;
         let primary = 0;
         if (side === SpawnSide.East) primary = x;
         else if (side === SpawnSide.West) primary = -x;
         else if (side === SpawnSide.North) primary = -z;
         else primary = z;
-        cells.push({ x, z, primary, secondary: z * grid.width + x });
+        cells.push({ x, z, primary, secondary: z * world.width + x });
       }
     }
     cells.sort((a, b) => (b.primary - a.primary) || (a.secondary - b.secondary));
     return cells;
   }
 
-  private pickLandingCell(side: SpawnSide, used: Set<number>): LandingCell | null {
+  public pickLandingCell(side: SpawnSide, used: Set<number>): LandingCell | null {
     const sides: readonly SpawnSide[] = [
       side, SpawnSide.East, SpawnSide.North, SpawnSide.South, SpawnSide.West
     ];
@@ -125,10 +105,10 @@ export class EnemyManager {
       const cells = this.findLandingCells(sides[s]);
       for (let i = 0; i < cells.length; i++) {
         const cell = cells[i];
-        const key = this.grid.getFlatIndex(cell.x, cell.z);
+        const key = this.world.flatIndex(cell.x, cell.z);
         if (used.has(key)) continue;
-        if (this.isCellOccupied !== undefined && this.isCellOccupied(cell.x, 1, cell.z)) continue;
-        if (this.squads.some((squad) => squad.x === cell.x && squad.y === 1 && squad.z === cell.z)) continue;
+        if (this.isCellOccupied !== undefined && this.isCellOccupied(cell.x, cell.z)) continue;
+        if (this.squads.some((squad) => squad.x === cell.x && squad.z === cell.z)) continue;
         return cell;
       }
     }
@@ -136,14 +116,14 @@ export class EnemyManager {
   }
 
   private touchesSea(x: number, z: number): boolean {
-    const grid = this.grid;
-    const flat = grid.getFlatIndex(x, z);
-    if (grid.seaMask[flat] === 1) return true;
+    const world = this.world;
+    const flat = world.flatIndex(x, z);
+    if (world.isSeaFlat(flat)) return true;
     return (
-      (x > 0 && grid.seaMask[grid.getFlatIndex(x - 1, z)] === 1) ||
-      (x + 1 < grid.width && grid.seaMask[grid.getFlatIndex(x + 1, z)] === 1) ||
-      (z > 0 && grid.seaMask[grid.getFlatIndex(x, z - 1)] === 1) ||
-      (z + 1 < grid.depth && grid.seaMask[grid.getFlatIndex(x, z + 1)] === 1)
+      (x > 0 && world.isSeaFlat(world.flatIndex(x - 1, z))) ||
+      (x + 1 < world.width && world.isSeaFlat(world.flatIndex(x + 1, z))) ||
+      (z > 0 && world.isSeaFlat(world.flatIndex(x, z - 1))) ||
+      (z + 1 < world.depth && world.isSeaFlat(world.flatIndex(x, z + 1)))
     );
   }
 }

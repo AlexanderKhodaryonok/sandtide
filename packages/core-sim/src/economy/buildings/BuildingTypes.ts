@@ -6,7 +6,7 @@ import { BuildingAccessSide, BuildingType } from "./BuildingEnums";
 import { TerrainType } from "./Terrain";
 
 export {
-  BuildRejectReason, BuildingAccessSide, BuildingRotation, BuildingType
+  BuildingAccessSide, BuildingRotation, BuildingType
 } from "./BuildingEnums";
 
 /** Optional accelerated recipe input, e.g. Rum instead of a Food-category resource in a mine. */

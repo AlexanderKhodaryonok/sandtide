@@ -1,52 +1,13 @@
+import { DamageCause } from "../world/DamageCause";
 import { EnemySquadType } from "./EnemySquadTypes";
-import { SiegeOutcome, SiegePhase } from "./SiegeTypes";
 
-export enum DamageCause {
-  Melee = 0,
-  Musket = 1,
-  Cannon = 2,
-  Bomb = 6
-}
-
-export interface PhaseChangedEvent {
-  readonly type: "PHASE_CHANGED";
-  readonly phase: SiegePhase;
-  readonly waveNumber: number;
-  readonly waveCount: number;
-}
-
-export interface WaveStartedEvent {
-  readonly type: "WAVE_STARTED";
-  readonly waveNumber: number;
-  readonly waveCount: number;
-  readonly enemyIds: readonly number[];
-}
-
-export interface WaveClearedEvent {
-  readonly type: "WAVE_CLEARED";
-  readonly waveNumber: number;
-  readonly waveCount: number;
-}
-
-export interface SiegeEndedEvent {
-  readonly type: "SIEGE_ENDED";
-  readonly outcome: SiegeOutcome;
-  readonly waveNumber: number;
-}
-
-export interface WaveRewardGrantedEvent {
-  readonly type: "WAVE_REWARD_GRANTED";
-  readonly waveNumber: number;
-  readonly planks: number;
-  readonly rum: number;
-}
+export { DamageCause } from "../world/DamageCause";
 
 export interface EnemySpawnedEvent {
   readonly type: "ENEMY_SPAWNED";
   readonly enemyId: number;
   readonly enemyType: EnemySquadType;
   readonly x: number;
-  readonly y: number;
   readonly z: number;
 }
 
@@ -55,7 +16,6 @@ export interface EnemyDestroyedEvent {
   readonly enemyId: number;
   readonly enemyType: EnemySquadType;
   readonly x: number;
-  readonly y: number;
   readonly z: number;
   readonly cause: DamageCause;
 }
@@ -64,35 +24,16 @@ export interface PlayerSquadDestroyedEvent {
   readonly type: "SQUAD_DESTROYED";
   readonly squadId: number;
   readonly x: number;
-  readonly y: number;
   readonly z: number;
   readonly cause: DamageCause;
-}
-
-export interface TownHallDamagedEvent {
-  readonly type: "TOWN_HALL_DAMAGED";
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-  readonly hp: number;
-  readonly maxHp: number;
-}
-
-export interface TownHallDestroyedEvent {
-  readonly type: "TOWN_HALL_DESTROYED";
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
 }
 
 export interface FalconetFiredEvent {
   readonly type: "FALCONET_FIRED";
   readonly turretId: number;
   readonly x: number;
-  readonly y: number;
   readonly z: number;
   readonly targetX: number;
-  readonly targetY: number;
   readonly targetZ: number;
 }
 
@@ -100,7 +41,6 @@ export interface CannonImpactEvent {
   readonly type: "CANNON_IMPACT";
   readonly turretId: number;
   readonly targetX: number;
-  readonly targetY: number;
   readonly targetZ: number;
   readonly hitEnemyIds: readonly number[];
 }
@@ -109,23 +49,17 @@ export interface BombExplodedEvent {
   readonly type: "BOMB_EXPLODED";
   readonly enemyId: number;
   readonly x: number;
-  readonly y: number;
   readonly z: number;
   readonly radius: number;
-  readonly hitTownHall: boolean;
+  readonly hitBuildingIds: readonly number[];
+  readonly hitObjectIds: readonly number[];
+  readonly hitSquadIds: readonly number[];
 }
 
 export type CombatEvent =
-  | PhaseChangedEvent
-  | WaveStartedEvent
-  | WaveClearedEvent
-  | SiegeEndedEvent
-  | WaveRewardGrantedEvent
   | EnemySpawnedEvent
   | EnemyDestroyedEvent
   | PlayerSquadDestroyedEvent
-  | TownHallDamagedEvent
-  | TownHallDestroyedEvent
   | FalconetFiredEvent
   | CannonImpactEvent
   | BombExplodedEvent;

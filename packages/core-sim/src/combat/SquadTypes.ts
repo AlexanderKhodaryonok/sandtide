@@ -21,7 +21,7 @@ const FACING_X: readonly number[] = [0, Math.SQRT1_2, 1, Math.SQRT1_2, 0, -Math.
 const FACING_Z: readonly number[] = [-1, -Math.SQRT1_2, 0, Math.SQRT1_2, 1, Math.SQRT1_2, 0, -Math.SQRT1_2];
 
 /** Dry ground near the warehouse where newly hired squads muster. */
-export const SQUAD_RALLY: Readonly<{ x: number; y: number; z: number }> = unitsConfig.squadRally;
+export const SQUAD_RALLY: Readonly<{ x: number; z: number }> = unitsConfig.squadRally;
 
 interface SquadJson {
   readonly unitCount: number;
@@ -29,7 +29,6 @@ interface SquadJson {
   readonly damagePerSec: number;
   readonly speedCellsPerSec: number;
   readonly frontDamageBlock?: number;
-  readonly digMs?: number;
 }
 
 /** The balance stats of one player squad type, read from shared-data/units.json. */
@@ -43,9 +42,7 @@ export class PlayerSquadDef {
     public readonly damagePerSec: number,
     public readonly speedCellsPerSec: number,
     /** Share of frontal damage blocked, 0..1; 0 for a type without shields. */
-    public readonly frontDamageBlock: number,
-    /** Time to dig one sand block in ms; 0 for a type that does not dig. */
-    public readonly digMs: number
+    public readonly frontDamageBlock: number
   ) {}
 }
 
@@ -92,8 +89,7 @@ function readDef(name: string, row: SquadJson): PlayerSquadDef {
     readPositiveInt(row.unitHp, `unitHp of ${name}`),
     readPositiveNumber(row.damagePerSec, `damagePerSec of ${name}`),
     readPositiveNumber(row.speedCellsPerSec, `speedCellsPerSec of ${name}`),
-    frontBlock,
-    readNonNegative(row.digMs ?? 0, `digMs of ${name}`)
+    frontBlock
   );
   const recruitCost = getSquadRecruitDef(def.type).cost;
   for (let r = 0; r < RESOURCE_COUNT; r++) def.recruitCost[r] = recruitCost[r];

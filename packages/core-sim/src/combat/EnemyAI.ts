@@ -1,36 +1,34 @@
 import { BuildingManager } from "../economy/buildings/BuildingManager";
-import { BlockDamageCause, BlockEditor } from "../grid/BlockEditor";
-import { Pathfinder } from "../grid/Pathfinder";
-import { VoxelGrid } from "../grid/VoxelGrid";
+import { HeightmapPathfinder } from "../world/HeightmapPathfinder";
+import { NaturalObjectManager } from "../world/NaturalObjectManager";
 import { MoveStatus } from "../units/Walker";
-import { CombatEvent, DamageCause } from "./CombatEvents";
-import { distanceSq } from "./CombatTargets";
+import { WorldState } from "../world/WorldState";
+import { distanceSqToRect } from "../world/FootprintMath";
+import { CombatConfig } from "./CombatConfig";
+import { CombatEvent } from "./CombatEvents";
 import { EnemyGoalKind, EnemySquad } from "./EnemySquad";
 import { EnemyGoals } from "./EnemyGoals";
 import { EnemyManager } from "./EnemyManager";
 import { EnemySquadType } from "./EnemySquadTypes";
-import { SiegeConfig } from "./SiegeConfig";
 import { SquadCombat } from "./SquadCombat";
 import { SquadFacing, squadFacingFromVector } from "./SquadTypes";
-import { SquadManager } from "./SquadManager";
 
 const RETRY_TICKS = 20;
 
-/** Moves hostile squads: musketeers towards the town hall, bombers towards walls. Goals are picked by EnemyGoals. */
+/** Moves hostile squads to reachable building or natural-object goals. */
 export class EnemyAI {
   private readonly goals: EnemyGoals;
 
   constructor(
-    private readonly grid: VoxelGrid,
-    pathfinder: Pathfinder,
+    world: WorldState,
+    objects: NaturalObjectManager,
+    pathfinder: HeightmapPathfinder,
     private readonly enemyManager: EnemyManager,
-    private readonly squadManager: SquadManager,
-    private readonly buildings: BuildingManager,
-    private readonly config: SiegeConfig,
-    private readonly blockEditor: BlockEditor,
+    buildings: BuildingManager,
+    private readonly config: CombatConfig,
     private readonly combat: SquadCombat
   ) {
-    this.goals = new EnemyGoals(grid, pathfinder, buildings);
+    this.goals = new EnemyGoals(world, objects, pathfinder, buildings);
   }
 
   public step(tickMs: number, tick: number): CombatEvent[] {
@@ -51,29 +49,22 @@ export class EnemyAI {
       enemy.step(tickMs);
       return;
     }
-    if (this.hasTownHallGoal(enemy) && this.isAtGoal(enemy)) return;
-    if (!this.hasTownHallGoal(enemy)) {
+    if (enemy.aiGoalKind === EnemyGoalKind.TownHall && this.isAtGoal(enemy)) return;
+    if (enemy.aiGoalKind !== EnemyGoalKind.TownHall || !this.goals.isTargetValid(enemy)) {
       if (tick < enemy.aiNextThinkTick) return;
       if (!this.goals.chooseTownHallGoal(enemy)) {
         enemy.aiNextThinkTick = tick + RETRY_TICKS;
         return;
       }
     }
-    const goal = this.standCell(enemy);
-    if (goal === null) return;
-    const status = enemy.orderMove(goal.x, goal.y, goal.z, this.facingTo(enemy, goal.x, goal.z));
-    if (status === MoveStatus.Rejected) {
-      enemy.aiGoalKind = EnemyGoalKind.None;
-      enemy.aiNextThinkTick = tick + RETRY_TICKS;
-      return;
-    }
-    if (status !== MoveStatus.Arrived) enemy.step(tickMs);
+    this.moveToStandCell(enemy, tickMs, tick);
   }
 
   private stepBomber(enemy: EnemySquad, tickMs: number, tick: number, events: CombatEvent[]): void {
-    if (!this.bomberTargetValid(enemy)) {
+    if (enemy.aiGoalKind !== EnemyGoalKind.None && !this.goals.isTargetValid(enemy)) {
       enemy.aiGoalKind = EnemyGoalKind.None;
-      if (enemy.isMoving) enemy.displaceTo(enemy.x, enemy.y, enemy.z);
+      enemy.aiTargetId = -1;
+      if (enemy.isMoving) enemy.displaceTo(enemy.x, enemy.z);
     }
     if (enemy.aiGoalKind === EnemyGoalKind.None) {
       if (tick < enemy.aiNextThinkTick) return;
@@ -83,85 +74,60 @@ export class EnemyAI {
       }
     }
     if (this.inBlastRange(enemy)) {
-      this.detonate(enemy, events);
+      this.pushEvents(events, this.combat.explodeBomber(
+        enemy, this.config.bomber.blastRadiusCells, this.config.bomber.damage
+      ));
       return;
     }
     if (enemy.isMoving) {
       enemy.step(tickMs);
       return;
     }
-    const goal = this.standCell(enemy);
-    if (goal === null) {
+    this.moveToStandCell(enemy, tickMs, tick);
+  }
+
+  private moveToStandCell(enemy: EnemySquad, tickMs: number, tick: number): void {
+    const goalX = enemy.aiStandX;
+    const goalZ = enemy.aiStandZ;
+    if (goalX < 0 || goalZ < 0) {
       enemy.aiGoalKind = EnemyGoalKind.None;
       return;
     }
-    if (enemy.x === goal.x && enemy.y === goal.y && enemy.z === goal.z) {
-      enemy.aiGoalKind = EnemyGoalKind.None;
+    if (enemy.x === goalX && enemy.z === goalZ) {
+      if (enemy.type === EnemySquadType.Bombers) enemy.aiGoalKind = EnemyGoalKind.None;
       return;
     }
-    const status = enemy.orderMove(goal.x, goal.y, goal.z, this.facingTo(enemy, goal.x, goal.z));
+    const status = enemy.orderMove(goalX, goalZ, this.facingTo(enemy, goalX, goalZ));
     if (status === MoveStatus.Rejected) {
       enemy.aiGoalKind = EnemyGoalKind.None;
+      enemy.aiTargetId = -1;
       enemy.aiNextThinkTick = tick + RETRY_TICKS;
       return;
     }
     if (status !== MoveStatus.Arrived) enemy.step(tickMs);
   }
 
-  private bomberTargetValid(enemy: EnemySquad): boolean {
-    if (enemy.aiGoalKind === EnemyGoalKind.Wall) {
-      if (enemy.aiTargetY < 1) return false;
-      const idx = this.grid.getIndex(enemy.aiTargetX, enemy.aiTargetY, enemy.aiTargetZ);
-      return this.goals.isBomberBlock(idx);
-    }
-    if (enemy.aiGoalKind === EnemyGoalKind.TownHall) {
-      const townHall = this.buildings.townHall;
-      return townHall !== null && townHall.isAlive;
-    }
-    return false;
-  }
-
   private inBlastRange(enemy: EnemySquad): boolean {
     if (enemy.aiGoalKind === EnemyGoalKind.None) return false;
     if (enemy.aiGoalKind === EnemyGoalKind.TownHall && this.combat.enemyAtTownHall(enemy)) return true;
+    const target = this.goals.targetFootprint(enemy);
+    if (target === null) return false;
     const radius = this.config.bomber.blastRadiusCells;
-    return distanceSq(enemy.x, enemy.y, enemy.z, enemy.aiTargetX, enemy.aiTargetY, enemy.aiTargetZ)
-      <= radius * radius + 1e-9;
-  }
-
-  private detonate(enemy: EnemySquad, events: CombatEvent[]): void {
-    const fallbackTownHall = enemy.aiGoalKind === EnemyGoalKind.TownHall;
-    this.blockEditor.applyExplosion(
-      enemy.x, enemy.y, enemy.z,
-      this.config.bomber.blastRadiusCells, this.config.bomber.blockDamage, BlockDamageCause.Explosion
+    const distance = distanceSqToRect(
+      enemy.x, enemy.z, target.x, target.z, target.width, target.depth
     );
-    events.push({
-      type: "BOMB_EXPLODED",
-      enemyId: enemy.id,
-      x: enemy.x, y: enemy.y, z: enemy.z,
-      radius: this.config.bomber.blastRadiusCells,
-      hitTownHall: fallbackTownHall
-    });
-    if (fallbackTownHall) events.push(...this.combat.damageTownHall(this.config.bomber.blockDamage));
-    enemy.killAll();
-    const destroyed = this.enemyManager.destroy(enemy.id, DamageCause.Bomb);
-    if (destroyed !== null) events.push(destroyed);
-  }
-
-  private hasTownHallGoal(enemy: EnemySquad): boolean {
-    return enemy.aiGoalKind === EnemyGoalKind.TownHall && enemy.aiStandX >= 0;
+    return distance <= radius * radius + 1e-9;
   }
 
   private isAtGoal(enemy: EnemySquad): boolean {
-    return enemy.x === enemy.aiStandX && enemy.y === enemy.aiStandY && enemy.z === enemy.aiStandZ;
-  }
-
-  private standCell(enemy: EnemySquad): { x: number; y: number; z: number } | null {
-    if (enemy.aiStandX < 0) return null;
-    return { x: enemy.aiStandX, y: enemy.aiStandY, z: enemy.aiStandZ };
+    return enemy.x === enemy.aiStandX && enemy.z === enemy.aiStandZ;
   }
 
   private facingTo(enemy: EnemySquad, x: number, z: number): SquadFacing {
     return squadFacingFromVector(x - enemy.x, z - enemy.z) ?? enemy.facing;
+  }
+
+  private pushEvents(target: CombatEvent[], added: readonly CombatEvent[]): void {
+    for (let i = 0; i < added.length; i++) target.push(added[i]);
   }
 }

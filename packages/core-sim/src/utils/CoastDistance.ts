@@ -1,6 +1,6 @@
 /**
  * Manhattan distance in cells from every cell to the nearest sea cell (0 on sea).
- * Works directly on flat 2D arrays for both the legacy voxel grid and the heightmap.
+ * Works directly on flat 2D heightmap arrays.
  */
 export function computeCoastDistance(
   width: number, depth: number, seaMask: Uint8Array

@@ -1,6 +1,7 @@
-import { GridPos, Pathfinder } from "../grid/Pathfinder";
-import { VoxelGrid } from "../grid/VoxelGrid";
-import { MoveStatus, Walker } from "../units/Walker";
+import { Walker, WalkerPos } from "../units/Walker";
+import { HeightmapPathfinder } from "../world/HeightmapPathfinder";
+import { NaturalObjectManager } from "../world/NaturalObjectManager";
+import { WorldState } from "../world/WorldState";
 import { SquadFacing } from "./SquadTypes";
 
 const MS_PER_SECOND = 1000;
@@ -26,13 +27,14 @@ export abstract class Squad extends Walker {
   protected constructor(
     public readonly id: number,
     public readonly stats: SquadStats,
-    grid: VoxelGrid,
-    pathfinder: Pathfinder,
-    spawn: GridPos,
+    world: WorldState,
+    objects: NaturalObjectManager,
+    pathfinder: HeightmapPathfinder,
+    spawn: WalkerPos,
     facing: SquadFacing
   ) {
     const stepMs = Math.round(MS_PER_SECOND / stats.speedCellsPerSec);
-    super(grid, pathfinder, spawn, { walkMsPerCell: stepMs, climbMsPerCell: stepMs });
+    super(world, objects, pathfinder, spawn, { walkMsPerCell: stepMs, climbMsPerCell: stepMs });
     this.facing = facing;
     this.unitHp = new Uint16Array(stats.unitCount);
     this.unitHp.fill(stats.unitHp);
@@ -77,7 +79,7 @@ export abstract class Squad extends Walker {
     return removed;
   }
 
-  /** Applies the same damage to every still-living mini-unit (waves, falls). */
+  /** Applies the same damage to every still-living mini-unit (area attacks). */
   public takeDamageToAll(amount: number): number {
     const hit = Math.max(0, Math.floor(amount));
     let removed = 0;

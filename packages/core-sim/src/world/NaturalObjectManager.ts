@@ -2,32 +2,15 @@ import terrainConfig from "../../../shared-data/terrain.json";
 import { NaturalObjectSpec, NaturalObjectType } from "../terrain/TerrainSpecs";
 import { distanceSqBetweenFootprints, footprintCells } from "./FootprintMath";
 import { blocksMovementType, isTreeNaturalType } from "./WorldRules";
+import { EventLog } from "../utils/EventLog";
+import { NaturalObject } from "./NaturalObject";
+export { NaturalObject } from "./NaturalObject";
+import { DamageCause } from "./DamageCause";
+import { NaturalObjectEvent } from "./WorldEvents";
 import { NO_ENTITY, WorldState } from "./WorldState";
 
 const MATURE_GROWTH = terrainConfig.forestry.matureGrowth;
 const DEFAULT_GROW_SEC = terrainConfig.forestry.defaultTreeGrowSec;
-
-export class NaturalObject {
-  public readonly growthStart: number;
-  public growthElapsed = 0;
-  public alive = true;
-
-  constructor(
-    public readonly id: number,
-    public readonly type: NaturalObjectType,
-    public readonly anchorX: number,
-    public readonly anchorZ: number,
-    public readonly footprintWidth: number,
-    public readonly footprintDepth: number,
-    public readonly height: number,
-    public readonly maxHp: number,
-    public hp: number,
-    public growth: number,
-    public readonly growSec: number
-  ) {
-    this.growthStart = growth;
-  }
-}
 
 export interface NaturalObjectAccept {
   (object: NaturalObject): boolean;
@@ -39,6 +22,7 @@ export interface NaturalObjectAccept {
  */
 export class NaturalObjectManager {
   private readonly items: Map<number, NaturalObject> = new Map<number, NaturalObject>();
+  private readonly changes = new EventLog<NaturalObjectEvent>();
   private nextId = 1;
 
   constructor(
@@ -90,6 +74,10 @@ export class NaturalObjectManager {
       spec.footprint.width, spec.footprint.depth, spec.height,
       spec.maxHp, spec.maxHp, growth, duration
     ));
+    this.changes.push({
+      type: "OBJECT_ADDED", objectId: id, objectType: spec.type,
+      x: spec.anchorX, z: spec.anchorZ, hp: spec.maxHp, maxHp: spec.maxHp
+    });
     return id;
   }
 
@@ -171,31 +159,51 @@ export class NaturalObjectManager {
     return best;
   }
 
-  public damage(id: number, amount: number): boolean {
-    const object = this.items.get(id);
-    if (object === undefined || amount <= 0) return false;
-    object.hp = Math.max(0, object.hp - amount);
-    if (object.hp > 0) return false;
-    return this.remove(id);
+  public drainEvents(): NaturalObjectEvent[] {
+    return this.changes.drain();
   }
 
-  public chop(id: number): boolean {
+  public clearEvents(): void {
+    this.changes.clear();
+  }
+
+  public damage(id: number, amount: number, cause = DamageCause.Work): boolean {
+    const object = this.items.get(id);
+    if (object === undefined || amount <= 0 || object.hp <= 0) return false;
+    object.hp = Math.max(0, object.hp - amount);
+    this.changes.push({
+      type: "OBJECT_DAMAGED", objectId: id, objectType: object.type,
+      x: object.anchorX, z: object.anchorZ, hp: object.hp, maxHp: object.maxHp, cause
+    });
+    if (object.hp > 0) return false;
+    return this.removeInternal(object, cause);
+  }
+
+  public chop(id: number, cause = DamageCause.Work): boolean {
     const object = this.items.get(id);
     if (object === undefined || !isTreeNaturalType(object.type)) return false;
-    return this.remove(id);
+    return this.removeInternal(object, cause);
   }
 
-  public remove(id: number): boolean {
+  public remove(id: number, cause = DamageCause.Work): boolean {
     const object = this.items.get(id);
     if (object === undefined) return false;
+    return this.removeInternal(object, cause);
+  }
+
+  private removeInternal(object: NaturalObject, cause: DamageCause): boolean {
     const cells = footprintCells(
       this.world.width, this.world.depth,
       object.anchorX, object.anchorZ, object.footprintWidth, object.footprintDepth
     );
-    this.world.releaseObjectCells(id, cells);
+    this.world.releaseObjectCells(object.id, cells);
     object.alive = false;
     object.hp = 0;
-    this.items.delete(id);
+    this.items.delete(object.id);
+    this.changes.push({
+      type: "OBJECT_REMOVED", objectId: object.id, objectType: object.type,
+      x: object.anchorX, z: object.anchorZ, cause
+    });
     return true;
   }
 

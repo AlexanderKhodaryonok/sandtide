@@ -34,7 +34,6 @@
     "palmAttemptsPerProp": 40
   },
   "grove": {
-    "grassTopY": 1,
     "forestCountPerRadius": 9.0,
     "minForestTrees": 60,
     "maxForestTrees": 2200,
@@ -271,9 +270,7 @@
     "cliffMinTopY": 8,
     "bayWidthCells": 7,
     "bayDepthCells": 5,
-    "bayPadTopY": 1,
     "treeBufferCells": 2,
-    "snowMinSurfaceY": 15.0,
     "apronFringeCells": 4,
     "apronFringeNoiseScale": 0.09,
     "minCoastCells": 8

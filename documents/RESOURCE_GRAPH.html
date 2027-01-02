@@ -3194,7 +3194,7 @@ body.has-fullscreen {
         <article class="note-card">
           <span class="note-tag">Источник истины</span>
           <h3>JSON и код, а не старые описания</h3>
-          <p>Схема собрана из <code>economy.json</code>, <code>siege.json</code>, <code>terrain.json</code> и кода <code>core-sim</code>. Таверна, Пиастры (<code>Doubloons</code>), Золото (<code>Gold</code>), Зерно (<code>Grain</code>), Мука (<code>Flour</code>), Морские галеты (<code>Hardtack</code>), Пшеничная ферма (<code>WheatFarm</code>), Ветряная мельница (<code>Windmill</code>; 1 зерно → 1 мука за 6 с, пират-мельник), Пекарня (<code>Bakery</code>; 1 мука → 2 галеты за 8 с, пират-пекарь), Свиноферма (<code>PigFarm</code>; 2 зерна → 1 свинья за 7 с, пират-свинопас) с ресурсом Свинья (<code>Pig</code>), Коптильня (<code>Smokehouse</code>; 1 свинья → 2 солонины за 8 с, пират-коптильщик) с ресурсом Солонина (<code>SaltPork</code>), Монетный двор и Торговый пирс (<code>TradingPier</code>) реализованы. <code>Infamy</code>, откуп Флота Короны, срочные контракты, территория с дозорными постами, мягкое население и Сокровищница показаны как план. Механика «Запаха золота» — целевой дизайн; в коде пока остаются legacy-волны и <code>START_ASSAULT</code>, запланированные к удалению. <code>AGENTS.md</code> говорит о крабовой ферме, которой тоже нет.</p>
+          <p>Схема собрана из <code>economy.json</code>, <code>combat.json</code>, <code>terrain.json</code> и кода <code>core-sim</code>. Таверна, Пиастры (<code>Doubloons</code>), Золото (<code>Gold</code>), Зерно (<code>Grain</code>), Мука (<code>Flour</code>), Морские галеты (<code>Hardtack</code>), Пшеничная ферма (<code>WheatFarm</code>), Ветряная мельница (<code>Windmill</code>; 1 зерно → 1 мука за 6 с, пират-мельник), Пекарня (<code>Bakery</code>; 1 мука → 2 галеты за 8 с, пират-пекарь), Свиноферма (<code>PigFarm</code>; 2 зерна → 1 свинья за 7 с, пират-свинопас) с ресурсом Свинья (<code>Pig</code>), Коптильня (<code>Smokehouse</code>; 1 свинья → 2 солонины за 8 с, пират-коптильщик) с ресурсом Солонина (<code>SaltPork</code>), Монетный двор и Торговый пирс (<code>TradingPier</code>) реализованы. <code>Infamy</code>, откуп Флота Короны, срочные контракты, территория с дозорными постами, мягкое население и Сокровищница показаны как план. Механика «Запаха золота» — целевой дизайн; враги в бою появляются через явный <code>EnemyManager.spawn</code>. <code>AGENTS.md</code> говорит о крабовой ферме, которой тоже нет.</p>
         </article>
         <article class="note-card note-card--gold">
           <span class="note-tag">Отладочный режим</span>
@@ -3233,8 +3233,8 @@ body.has-fullscreen {
           economy.json
           <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9 9 3M4 3h5v5"/></svg>
         </a>
-        <a class="footer-link" href="../packages/shared-data/siege.json">
-          siege.json
+        <a class="footer-link" href="../packages/shared-data/combat.json">
+          combat.json
           <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9 9 3M4 3h5v5"/></svg>
         </a>
         <a class="footer-link" href="../packages/shared-data/terrain.json">

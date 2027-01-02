@@ -1,12 +1,4 @@
 {
   "deciPerCell": 10,
-  "subcellStepDeci": 5,
-  "snapDistanceDeci": 6,
-  "buildingBufferDeci": 4,
-  "obstacleClearanceDeci": 2.5,
-  "cornerRadiusDeci": 6,
-  "curveSamples": 4,
-  "detourMarginCells": 12,
-  "detourAttempts": 3,
   "validationStepDeci": 2
 }

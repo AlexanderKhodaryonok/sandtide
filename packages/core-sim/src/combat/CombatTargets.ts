@@ -1,6 +1,9 @@
+import { BuildingManager } from "../economy/buildings/BuildingManager";
 import { TownHall } from "../economy/buildings/TownHall";
-import { BlockType, isSolidBlock } from "../grid/BlockType";
-import { NO_BUILDING, VoxelGrid } from "../grid/VoxelGrid";
+import { blocksMovementType, MAX_WALKABLE_STEP } from "../world/WorldRules";
+import { distanceSqToRect } from "../world/FootprintMath";
+import { NaturalObjectManager } from "../world/NaturalObjectManager";
+import { NO_ENTITY, WorldState } from "../world/WorldState";
 import { EnemySquad } from "./EnemySquad";
 import { PlayerSquad } from "./PlayerSquad";
 import { Squad } from "./Squad";
@@ -8,42 +11,74 @@ import { getSquadFacingX, getSquadFacingZ } from "./SquadTypes";
 
 export interface CellPos {
   readonly x: number;
-  readonly y: number;
   readonly z: number;
 }
 
-export function distanceSq(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number {
+export function distanceSq(ax: number, az: number, bx: number, bz: number): number {
   const dx = ax - bx;
-  const dy = ay - by;
   const dz = az - bz;
-  return dx * dx + dy * dy + dz * dz;
+  return dx * dx + dz * dz;
 }
 
-/** Melee and building contact: the eight neighbouring cells on the same or an adjacent level. */
-export function isContact(a: CellPos, b: CellPos): boolean {
-  return Math.abs(a.x - b.x) <= 1 && Math.abs(a.z - b.z) <= 1 && Math.abs(a.y - b.y) <= 1;
+function elevationDiff(world: WorldState, a: CellPos, b: CellPos): number {
+  return Math.abs(
+    world.elevationFlat(world.flatIndex(a.x, a.z)) -
+    world.elevationFlat(world.flatIndex(b.x, b.z))
+  );
+}
+
+/** A cell touches another one, including diagonally, on a walkable height difference. */
+export function isCellContact(world: WorldState, a: CellPos, b: CellPos): boolean {
+  return Math.abs(a.x - b.x) <= 1 && Math.abs(a.z - b.z) <= 1 &&
+    elevationDiff(world, a, b) <= MAX_WALKABLE_STEP;
+}
+
+export function isContact(world: WorldState, a: CellPos, b: CellPos): boolean {
+  return isCellContact(world, a, b);
+}
+
+/** True when a cell touches a building or natural-object footprint. */
+export function touchesFootprint(
+  world: WorldState, cell: CellPos, bx: number, bz: number, width: number, depth: number,
+  elevation: number
+): boolean {
+  if (distanceSqToRect(cell.x, cell.z, bx, bz, width, depth) > 1 + 1e-9) return false;
+  const cellElevation = world.elevationFlat(world.flatIndex(cell.x, cell.z));
+  return Math.abs(cellElevation - elevation) <= MAX_WALKABLE_STEP;
 }
 
 /**
- * Straight 3D line of sight between two cell centres; solid blocks and buildings
- * between them block a musket shot.
+ * Two-dimensional line of sight over the heightmap: terrain, living buildings and
+ * blocking natural objects between the cells stop a shot. Height is interpolated
+ * between the two ground cells.
  */
-export function hasLineOfSight(grid: VoxelGrid, from: CellPos, to: CellPos): boolean {
+export function hasLineOfSight(
+  world: WorldState, objects: NaturalObjectManager, buildings: BuildingManager,
+  from: CellPos, to: CellPos
+): boolean {
   const dx = to.x - from.x;
-  const dy = to.y - from.y;
   const dz = to.z - from.z;
-  const steps = Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz)) * 4;
+  const steps = Math.max(Math.abs(dx), Math.abs(dz)) * 4;
   if (steps <= 1) return true;
+  const fromElevation = world.elevationFlat(world.flatIndex(from.x, from.z));
+  const toElevation = world.elevationFlat(world.flatIndex(to.x, to.z));
   for (let i = 1; i < steps; i++) {
     const t = i / steps;
     const x = Math.round(from.x + dx * t);
-    const y = Math.round(from.y + dy * t);
     const z = Math.round(from.z + dz * t);
-    if ((x === from.x && y === from.y && z === from.z) || (x === to.x && y === to.y && z === to.z)) continue;
-    if (!grid.isInBounds(x, y, z)) return false;
-    const idx = grid.getIndex(x, y, z);
-    if (grid.buildingId[idx] !== NO_BUILDING) return false;
-    if (isSolidBlock(grid.blockType[idx] as BlockType)) return false;
+    if (x === from.x && z === from.z) continue;
+    if (x === to.x && z === to.z) continue;
+    if (!world.inBounds(x, z)) return false;
+    const flat = world.flatIndex(x, z);
+    const lineElevation = fromElevation + (toElevation - fromElevation) * t;
+    if (world.elevationFlat(flat) > lineElevation + 1e-9) return false;
+    const buildingId = world.buildingId[flat];
+    if (buildingId !== NO_ENTITY) {
+      const building = buildings.tryGet(buildingId);
+      if (building !== null && building.isAlive) return false;
+    }
+    const object = objects.objectAtFlat(flat);
+    if (object !== null && blocksMovementType(object.type)) return false;
   }
   return true;
 }
@@ -54,7 +89,8 @@ export function isFrontalAttack(target: Squad, attacker: CellPos): boolean {
   const dz = attacker.z - target.z;
   const length = Math.sqrt(dx * dx + dz * dz);
   if (length < 1e-6) return true;
-  const dot = (dx / length) * getSquadFacingX(target.facing) + (dz / length) * getSquadFacingZ(target.facing);
+  const dot = (dx / length) * getSquadFacingX(target.facing) +
+    (dz / length) * getSquadFacingZ(target.facing);
   return dot >= Math.SQRT1_2 - 1e-9;
 }
 
@@ -67,7 +103,8 @@ export function incomingPassPermille(target: Squad, attacker: CellPos): number {
 
 /** Nearest living player squad in musket range and sight, or in contact, or null. */
 export function findRangedTarget(
-  enemy: EnemySquad, players: readonly PlayerSquad[], grid: VoxelGrid
+  enemy: EnemySquad, players: readonly PlayerSquad[], world: WorldState,
+  objects: NaturalObjectManager, buildings: BuildingManager
 ): PlayerSquad | null {
   const range = enemy.def.attackRangeCells;
   if (range <= 0) return null;
@@ -77,9 +114,10 @@ export function findRangedTarget(
   for (let i = 0; i < players.length; i++) {
     const player = players[i];
     if (!player.isAlive) continue;
-    const distance = distanceSq(enemy.x, enemy.y, enemy.z, player.x, player.y, player.z);
+    const distance = distanceSq(enemy.x, enemy.z, player.x, player.z);
     if (distance > rangeSq || distance >= bestDistance) continue;
-    if (!isContact(enemy, player) && !hasLineOfSight(grid, enemy, player)) continue;
+    if (!isContact(world, enemy, player) &&
+      !hasLineOfSight(world, objects, buildings, enemy, player)) continue;
     bestDistance = distance;
     best = player;
   }
@@ -87,13 +125,15 @@ export function findRangedTarget(
 }
 
 /** Nearest living enemy in contact with a player squad, or null. */
-export function findMeleeEnemy(player: PlayerSquad, enemies: readonly EnemySquad[]): EnemySquad | null {
+export function findMeleeEnemy(
+  player: PlayerSquad, enemies: readonly EnemySquad[], world: WorldState
+): EnemySquad | null {
   let best: EnemySquad | null = null;
   let bestDistance = Infinity;
   for (let i = 0; i < enemies.length; i++) {
     const enemy = enemies[i];
-    if (!enemy.isAlive || !isContact(player, enemy)) continue;
-    const distance = distanceSq(player.x, player.y, player.z, enemy.x, enemy.y, enemy.z);
+    if (!enemy.isAlive || !isContact(world, player, enemy)) continue;
+    const distance = distanceSq(player.x, player.z, enemy.x, enemy.z);
     if (distance < bestDistance || (distance === bestDistance && (best === null || enemy.id < best.id))) {
       bestDistance = distance;
       best = enemy;
@@ -102,18 +142,16 @@ export function findMeleeEnemy(player: PlayerSquad, enemies: readonly EnemySquad
   return best;
 }
 
-/** Whether a squad touches the town hall footprint on the hall's level or one above or below. */
-export function isAtTownHall(squad: CellPos, townHall: TownHall): boolean {
-  const size = townHall.def.size;
-  for (let dz = 0; dz < size; dz++) {
-    for (let dx = 0; dx < size; dx++) {
-      if (isContact(squad, { x: townHall.x + dx, y: townHall.y, z: townHall.z + dz })) return true;
-    }
-  }
-  return false;
+/** Whether a squad touches the town hall footprint on a walkable height difference. */
+export function isAtTownHall(squad: CellPos, townHall: TownHall, world: WorldState): boolean {
+  return touchesFootprint(
+    world, squad, townHall.x, townHall.z, townHall.def.size, townHall.def.size, townHall.elevation
+  );
 }
 
 /** True when a player squad is in contact with a living enemy while the fight is unresolved. */
-export function playerInMelee(player: PlayerSquad, enemies: readonly EnemySquad[]): boolean {
-  return findMeleeEnemy(player, enemies) !== null;
+export function playerInMelee(
+  player: PlayerSquad, enemies: readonly EnemySquad[], world: WorldState
+): boolean {
+  return findMeleeEnemy(player, enemies, world) !== null;
 }

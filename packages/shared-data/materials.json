@@ -1,9 +1,0 @@
-{
-  "0": { "name": "Air", "solid": false, "maxHp": 0 },
-  "1": { "name": "DrySand", "solid": true, "maxHp": 30 },
-  "2": { "name": "WetSand", "solid": true, "maxHp": 100 },
-  "3": { "name": "DriftwoodPlank", "solid": true, "maxHp": 60 },
-  "5": { "name": "SlopeRock", "solid": true, "maxHp": 255, "indestructible": true },
-  "6": { "name": "GrassSoil", "solid": true, "maxHp": 120 },
-  "7": { "name": "CliffRock", "solid": true, "maxHp": 255, "indestructible": true }
-}

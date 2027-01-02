@@ -1,5 +1,8 @@
 import roadsConfig from "../../../shared-data/roads.json";
+import { EventLog } from "../utils/EventLog";
+import { cellsToFlatIndices } from "./FootprintMath";
 import { RoadPoint } from "./RoadPoint";
+import { RoadEvent } from "./WorldEvents";
 import { GridPathSearch } from "./GridPathSearch";
 import { NaturalObjectManager } from "./NaturalObjectManager";
 import {
@@ -19,7 +22,6 @@ export interface BuildingRoadAccess {
   readonly doorFlat: number;
   readonly lanternFlat: number;
 }
-
 /** Cell-level road network: routes are flat cell paths across road and access cells. */
 export class HeightmapRoadGraph {
   private readonly roads: Map<number, HeightmapRoad> = new Map<number, HeightmapRoad>();
@@ -28,6 +30,7 @@ export class HeightmapRoadGraph {
   private readonly accessCells: Map<number, Set<number>> = new Map<number, Set<number>>();
   private readonly search: GridPathSearch;
   private nextRoadId = 1;
+  private readonly changes = new EventLog<RoadEvent>();
 
   constructor(
     private readonly world: WorldState,
@@ -38,9 +41,7 @@ export class HeightmapRoadGraph {
 
   public get roadCount(): number { return this.roads.size; }
   public getRoad(id: number): HeightmapRoad | null { return this.roads.get(id) ?? null; }
-  public getAccess(buildingId: number): BuildingRoadAccess | null {
-    return this.accesses.get(buildingId) ?? null;
-  }
+  public getAccess(buildingId: number): BuildingRoadAccess | null { return this.accesses.get(buildingId) ?? null; }
 
   public cellCenterDeci(flat: number): RoadPoint {
     const deci = roadsConfig.deciPerCell;
@@ -51,13 +52,7 @@ export class HeightmapRoadGraph {
   public attachBuilding(
     buildingId: number, cells: readonly { x: number; z: number }[]
   ): BuildingRoadAccess | null {
-    const flats: number[] = [];
-    for (let i = 0; i < cells.length; i++) {
-      const { x, z } = cells[i];
-      if (!this.world.inBounds(x, z)) continue;
-      const flat = this.world.flatIndex(x, z);
-      if (flats.indexOf(flat) < 0) flats.push(flat);
-    }
+    const flats = cellsToFlatIndices(this.world, cells);
     if (flats.length === 0) return null;
     return this.attachBuildingCells(buildingId, flats);
   }
@@ -111,7 +106,6 @@ export class HeightmapRoadGraph {
     this.accesses.delete(buildingId);
     return true;
   }
-
   public addRoad(cells: readonly number[]): number {
     if (cells.length === 0 || !this.validPath(cells)) return -1;
     const path = Int32Array.from(cells);
@@ -128,6 +122,7 @@ export class HeightmapRoadGraph {
       }
       owners.add(road.id);
     }
+    this.changes.push({ type: "ROAD_ADDED", roadId: road.id, cells: Array.from(path) });
     return road.id;
   }
 
@@ -159,8 +154,12 @@ export class HeightmapRoadGraph {
     }
     if (released.length > 0) this.world.releaseRoadCells(released);
     this.roads.delete(id);
+    this.changes.push({ type: "ROAD_REMOVED", roadId: id });
     return true;
   }
+
+  public drainEvents(): RoadEvent[] { return this.changes.drain(); }
+  public clearEvents(): void { this.changes.clear(); }
 
   /** Re-checks every road against masks and terrain; returns the number of broken roads. */
   public revalidate(): number {
@@ -181,8 +180,12 @@ export class HeightmapRoadGraph {
           break;
         }
       }
+      const wasBroken = road.broken;
       road.broken = !valid;
       if (!valid) broken++;
+      if (wasBroken !== road.broken) {
+        this.changes.push({ type: "ROAD_STATE_CHANGED", roadId: road.id, broken: road.broken });
+      }
     }
     return broken;
   }

@@ -1,5 +1,5 @@
 import { NaturalObjectType } from "../../terrain/TerrainSpecs";
-import { NaturalObject } from "../../world/NaturalObjectManager";
+import { NaturalObject } from "../../world/NaturalObject";
 import { BuildingRotation, BuildingType } from "./BuildingDef";
 import { BuildingWorld } from "./BuildingWorld";
 import { Workshop } from "./Workshop";

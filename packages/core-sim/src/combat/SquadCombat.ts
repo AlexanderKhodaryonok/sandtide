@@ -1,11 +1,13 @@
 import { BuildingManager } from "../economy/buildings/BuildingManager";
-import { VoxelGrid } from "../grid/VoxelGrid";
+import { DamageCause } from "../world/DamageCause";
+import { distanceSqToRect } from "../world/FootprintMath";
+import { NaturalObjectManager } from "../world/NaturalObjectManager";
+import { WorldState } from "../world/WorldState";
 import {
-  CombatEvent, DamageCause, PlayerSquadDestroyedEvent,
-  TownHallDamagedEvent, TownHallDestroyedEvent
+  BombExplodedEvent, CombatEvent, EnemyDestroyedEvent, PlayerSquadDestroyedEvent
 } from "./CombatEvents";
 import {
-  findMeleeEnemy, findRangedTarget, incomingPassPermille, isAtTownHall
+  distanceSq, findMeleeEnemy, findRangedTarget, incomingPassPermille, isAtTownHall
 } from "./CombatTargets";
 import { EnemyManager } from "./EnemyManager";
 import { EnemySquad } from "./EnemySquad";
@@ -13,32 +15,30 @@ import { PlayerSquad } from "./PlayerSquad";
 import { Squad } from "./Squad";
 import { SquadFacing, squadFacingFromVector } from "./SquadTypes";
 import { SquadManager } from "./SquadManager";
-import { SquadSide } from "./SiegeTypes";
 
-/**
- * Resolves automatic melee, musket fire and town hall attacks.
- * Damage is charged in whole hit points from continuous DPS; dead squads leave
- * their managers immediately so later attackers in the same tick cannot hit them.
- */
+/** Resolves automatic melee, musket fire, building attacks and area explosions. */
 export class SquadCombat {
   constructor(
-    private readonly grid: VoxelGrid,
+    private readonly world: WorldState,
+    private readonly objects: NaturalObjectManager,
     private readonly squadManager: SquadManager,
     private readonly enemyManager: EnemyManager,
     private readonly buildings: BuildingManager
   ) {}
 
   public playerIsEngaged(player: PlayerSquad): boolean {
-    return findMeleeEnemy(player, this.enemyManager.getAll()) !== null;
+    return findMeleeEnemy(player, this.enemyManager.getAll(), this.world) !== null;
   }
 
   public rangedTargetFor(enemy: EnemySquad): PlayerSquad | null {
-    return findRangedTarget(enemy, this.squadManager.getAll(), this.grid);
+    return findRangedTarget(
+      enemy, this.squadManager.getAll(), this.world, this.objects, this.buildings
+    );
   }
 
   public enemyAtTownHall(enemy: EnemySquad): boolean {
     const townHall = this.buildings.townHall;
-    return townHall !== null && townHall.isAlive && isAtTownHall(enemy, townHall);
+    return townHall !== null && townHall.isAlive && isAtTownHall(enemy, townHall, this.world);
   }
 
   /** One 20 Hz combat tick of auto-attacks. */
@@ -50,10 +50,10 @@ export class SquadCombat {
       const player = players[i];
       if (this.squadManager.get(player.id) === null) continue;
       if (!player.isAlive) {
-        this.removeDead(player, SquadSide.Player, DamageCause.Melee, events);
+        this.removeDead(player, true, DamageCause.Melee, events);
         continue;
       }
-      const target = findMeleeEnemy(player, this.enemyManager.getAll());
+      const target = findMeleeEnemy(player, this.enemyManager.getAll(), this.world);
       if (target === null) continue;
       this.face(player, target.x, target.z);
       const damage = player.chargeAttack(player.stats.damagePerSec, tickMs);
@@ -65,7 +65,7 @@ export class SquadCombat {
       const enemy = enemies[i];
       if (this.enemyManager.get(enemy.id) === null) continue;
       if (!enemy.isAlive) {
-        this.removeDead(enemy, SquadSide.Enemy, DamageCause.Melee, events);
+        this.removeDead(enemy, false, DamageCause.Melee, events);
         continue;
       }
       const target = this.rangedTargetFor(enemy);
@@ -80,57 +80,102 @@ export class SquadCombat {
         const size = townHall.def.size;
         this.face(enemy, townHall.x + (size - 1) * 0.5, townHall.z + (size - 1) * 0.5);
         const damage = enemy.chargeAttack(enemy.stats.damagePerSec, tickMs);
-        events.push(...this.damageTownHall(damage));
+        this.buildings.damage(townHall.id, damage, DamageCause.Melee);
       }
     }
     return events;
   }
 
-  /** Damages the town hall and emits its health/destruction events. */
-  public damageTownHall(amount: number): CombatEvent[] {
+  /** Damages whole entities in a blast radius, once per entity, and removes the bomber. */
+  public explodeBomber(enemy: EnemySquad, radius: number, damage: number): CombatEvent[] {
     const events: CombatEvent[] = [];
-    const townHall = this.buildings.townHall;
-    if (townHall === null) return events;
-    const wasAlive = townHall.isAlive;
-    const dealt = townHall.takeDamage(amount);
-    if (dealt <= 0) return events;
-    const damaged: TownHallDamagedEvent = {
-      type: "TOWN_HALL_DAMAGED", x: townHall.x, y: townHall.y, z: townHall.z,
-      hp: townHall.hp, maxHp: townHall.maxHp
-    };
-    events.push(damaged);
-    if (wasAlive && !townHall.isAlive) {
-      const destroyed: TownHallDestroyedEvent = {
-        type: "TOWN_HALL_DESTROYED", x: townHall.x, y: townHall.y, z: townHall.z
-      };
-      events.push(destroyed);
+    const hitBuildingIds: number[] = [];
+    const hitObjectIds: number[] = [];
+    const hitSquadIds: number[] = [];
+    const radiusSq = radius * radius + 1e-9;
+
+    const allBuildings = this.buildings.getAll();
+    for (let i = 0; i < allBuildings.length; i++) {
+      const building = allBuildings[i];
+      if (!building.isAlive || building.maxHp <= 0) continue;
+      const distance = distanceSqToRect(
+        enemy.x, enemy.z, building.x, building.z, building.def.size, building.def.size
+      );
+      if (distance > radiusSq) continue;
+      if (this.buildings.damage(building.id, damage, DamageCause.Bomb) > 0) {
+        hitBuildingIds.push(building.id);
+      }
     }
+
+    const allObjects = this.objects.all();
+    for (let i = 0; i < allObjects.length; i++) {
+      const object = allObjects[i];
+      if (!object.alive || object.hp <= 0) continue;
+      const distance = distanceSqToRect(
+        enemy.x, enemy.z, object.anchorX, object.anchorZ,
+        object.footprintWidth, object.footprintDepth
+      );
+      if (distance > radiusSq) continue;
+      hitObjectIds.push(object.id);
+      this.objects.damage(object.id, damage, DamageCause.Bomb);
+    }
+
+    const players = this.squadManager.getAll().slice();
+    for (let i = 0; i < players.length; i++) {
+      const player = players[i];
+      if (!player.isAlive) continue;
+      if (distanceSq(enemy.x, enemy.z, player.x, player.z) > radiusSq) continue;
+      hitSquadIds.push(player.id);
+      this.damagePlayer(player, damage, DamageCause.Bomb, events);
+    }
+
+    const exploded: BombExplodedEvent = {
+      type: "BOMB_EXPLODED",
+      enemyId: enemy.id,
+      x: enemy.x,
+      z: enemy.z,
+      radius,
+      hitBuildingIds,
+      hitObjectIds,
+      hitSquadIds
+    };
+    events.push(exploded);
+    enemy.killAll();
+    const destroyed = this.enemyManager.destroy(enemy.id, DamageCause.Bomb);
+    if (destroyed !== null) events.push(destroyed);
     return events;
   }
 
-  private damageEnemy(enemy: EnemySquad, amount: number, cause: DamageCause, events: CombatEvent[]): void {
+  private damageEnemy(
+    enemy: EnemySquad, amount: number, cause: DamageCause, events: CombatEvent[]
+  ): void {
     if (amount <= 0) return;
     enemy.takeDamage(amount);
-    if (!enemy.isAlive) this.removeDead(enemy, SquadSide.Enemy, cause, events);
+    if (!enemy.isAlive) this.removeDead(enemy, false, cause, events);
   }
 
-  private damagePlayer(player: PlayerSquad, amount: number, cause: DamageCause, events: CombatEvent[]): void {
+  private damagePlayer(
+    player: PlayerSquad, amount: number, cause: DamageCause, events: CombatEvent[]
+  ): void {
     if (amount <= 0) return;
     player.takeDamage(amount);
-    if (!player.isAlive) this.removeDead(player, SquadSide.Player, cause, events);
+    if (!player.isAlive) this.removeDead(player, true, cause, events);
   }
 
-  private removeDead(squad: Squad, side: SquadSide, cause: DamageCause, events: CombatEvent[]): void {
-    if (side === SquadSide.Player) {
+  private removeDead(
+    squad: Squad, playerSide: boolean, cause: DamageCause, events: CombatEvent[]
+  ): void {
+    if (playerSide) {
       const player = squad as PlayerSquad;
       if (!this.squadManager.remove(player.id)) return;
       const destroyed: PlayerSquadDestroyedEvent = {
         type: "SQUAD_DESTROYED", squadId: player.id,
-        x: player.x, y: player.y, z: player.z, cause
+        x: player.x, z: player.z, cause
       };
       events.push(destroyed);
     } else {
-      const dead = this.enemyManager.destroy((squad as EnemySquad).id, cause);
+      const dead: EnemyDestroyedEvent | null =
+        this.enemyManager.destroy((squad as EnemySquad).id, cause);
       if (dead !== null) events.push(dead);
     }
   }

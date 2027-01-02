@@ -1,18 +1,17 @@
 import { BuildingManager } from "../economy/buildings/BuildingManager";
 import { FalconetTurret } from "../economy/buildings/FalconetTurret";
 import { ResourceType } from "../economy/resources/Resources";
-import { VoxelGrid } from "../grid/VoxelGrid";
+import { distanceSqToRect } from "../world/FootprintMath";
+import { CombatConfig } from "./CombatConfig";
 import { CombatEvent, DamageCause } from "./CombatEvents";
 import { distanceSq } from "./CombatTargets";
 import { EnemyManager } from "./EnemyManager";
 import { EnemySquad } from "./EnemySquad";
-import { SiegeConfig } from "./SiegeConfig";
 
 /** A cannonball already on its way to the marked cell (drawn as a red ground circle). */
 export interface PendingShot {
   readonly turretId: number;
   readonly targetX: number;
-  readonly targetY: number;
   readonly targetZ: number;
   ticksLeft: number;
 }
@@ -23,18 +22,17 @@ interface TurretState {
 }
 
 /**
- * Falonets fire at the nearest hostile squad in range. A shot spends one cannonball
- * from the turret's buffer, locks the target's cell, telegraphs it for 0.8 s and
- * lands there; a squad that has left the marked cell is missed. Only enemies are hit.
+ * Falconets fire at the nearest hostile squad in range. A shot spends one cannonball
+ * from the turret's buffer, locks the target cell, telegraphs it and lands there;
+ * a squad that has left the marked cell is missed.
  */
 export class ArtillerySystem {
   private readonly states = new Map<number, TurretState>();
 
   constructor(
     private readonly buildings: BuildingManager,
-    private readonly grid: VoxelGrid,
     private readonly enemies: EnemyManager,
-    private readonly config: SiegeConfig
+    private readonly config: CombatConfig
   ) {}
 
   public getTelegraphTicks(): number {
@@ -49,8 +47,8 @@ export class ArtillerySystem {
     return shots;
   }
 
-  /** One 20 Hz combat tick. New shots are locked only while allowNewShots is true. */
-  public stepCombat(allowNewShots: boolean): CombatEvent[] {
+  /** One 20 Hz combat tick of aiming, telegraphing and resolving shots. */
+  public stepCombat(): CombatEvent[] {
     const events: CombatEvent[] = [];
     const turrets = this.getTurrets();
     for (let i = 0; i < turrets.length; i++) {
@@ -66,7 +64,6 @@ export class ArtillerySystem {
         }
       }
     }
-    if (!allowNewShots) return events;
 
     for (let i = 0; i < turrets.length; i++) {
       const turret = turrets[i];
@@ -79,7 +76,6 @@ export class ArtillerySystem {
       const shot: PendingShot = {
         turretId: turret.id,
         targetX: target.x,
-        targetY: target.y,
         targetZ: target.z,
         ticksLeft: this.config.falconet.telegraphTicks
       };
@@ -88,10 +84,8 @@ export class ArtillerySystem {
         type: "FALCONET_FIRED",
         turretId: turret.id,
         x: turret.x,
-        y: turret.y,
         z: turret.z,
         targetX: target.x,
-        targetY: target.y,
         targetZ: target.z
       });
     }
@@ -125,7 +119,9 @@ export class ArtillerySystem {
     for (let i = 0; i < enemies.length; i++) {
       const enemy = enemies[i];
       if (!enemy.isAlive) continue;
-      const distance = distanceSq(turret.x, turret.y, turret.z, enemy.x, enemy.y, enemy.z);
+      const distance = distanceSqToRect(
+        enemy.x, enemy.z, turret.x, turret.z, turret.def.size, turret.def.size
+      );
       if (distance > rangeSq || distance >= bestDistance) continue;
       bestDistance = distance;
       best = enemy;
@@ -141,14 +137,13 @@ export class ArtillerySystem {
     for (let i = 0; i < enemies.length; i++) {
       const enemy = enemies[i];
       if (!enemy.isAlive) continue;
-      const distance = distanceSq(enemy.x, enemy.y, enemy.z, shot.targetX, shot.targetY, shot.targetZ);
+      const distance = distanceSq(enemy.x, enemy.z, shot.targetX, shot.targetZ);
       if (distance <= radiusSq) hitIds.push(enemy.id);
     }
     events.push({
       type: "CANNON_IMPACT",
       turretId,
       targetX: shot.targetX,
-      targetY: shot.targetY,
       targetZ: shot.targetZ,
       hitEnemyIds: hitIds
     });

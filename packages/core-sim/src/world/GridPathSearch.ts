@@ -1,4 +1,4 @@
-import { OpenList } from "../grid/OpenList";
+import { OpenList } from "./OpenList";
 
 export interface CellPredicate {
   (flat: number): boolean;

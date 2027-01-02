@@ -23,39 +23,6 @@ export enum BuildingType {
   Smokehouse = 21
 }
 
-/** Why a building cannot be put where the player asked for it. None when it can. */
-export enum BuildRejectReason {
-  None = 0,
-  /** The footprint would leave the grid. */
-  OutOfBounds = 1,
-  /** A cell of the footprint has no solid block underneath. */
-  NoGround = 2,
-  /** A cell of the footprint, or the air above it, holds a block, water or another building. */
-  Obstructed = 3,
-  /** A unit stands in the footprint. */
-  UnitInWay = 4,
-  /** The warehouse holds less than the building costs. */
-  NotEnoughResources = 5,
-  /** This building type is part of the island and cannot be put up by the player. */
-  NotBuildable = 6,
-  /** A unique building of this type already stands on the island. */
-  AlreadyBuilt = 7,
-  /** The fixed entrance, its spur or lantern has no clear walkable ground. */
-  AccessBlocked = 8,
-  /** The ground under the footprint is not one of the allowedTerrains. */
-  TerrainNotAllowed = 9,
-  /** A fishing hut needs open water near its footprint. */
-  NotNearShore = 10,
-  /** A quarry or iron mine needs a live deposit within its work radius. */
-  NoDeposit = 11,
-  /** A quarry or iron mine must stand next to a deposit, not on top of its cells. */
-  DepositInFootprint = 12,
-  /** A field farm cannot fit all of its circular fields around the footprint. */
-  NotEnoughFieldSpace = 13,
-  /** A water-footprint building needs its whole footprint over open sea. */
-  NotInWater = 14
-}
-
 export enum BuildingAccessSide {
   South = 0,
   East = 1,

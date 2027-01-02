@@ -1,0 +1,13 @@
+{
+  "falconet": {
+    "cooldownMs": 3000,
+    "damage": 25,
+    "rangeCells": 6,
+    "telegraphMs": 800,
+    "impactRadiusCells": 0.5
+  },
+  "bomber": {
+    "blastRadiusCells": 1.5,
+    "damage": 120
+  }
+}

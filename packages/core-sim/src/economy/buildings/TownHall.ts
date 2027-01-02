@@ -3,7 +3,7 @@ import { Building } from "./Building";
 import { BuildingRotation, BuildingType } from "./BuildingDef";
 
 /**
- * The island's main building and siege objective: a size×size hall whose roof
+ * The island's main hall: a size×size building whose roof
  * carries the pirate flag. It holds no goods; enemies damage the hall itself.
  */
 export class TownHall extends Building {

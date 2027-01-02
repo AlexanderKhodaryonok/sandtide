@@ -17,7 +17,7 @@
 | --- | --- | --- |
 | **Язык и сборка** | `TypeScript 5.x` (strict), `Vite`, `npm workspaces` | Корневой `package.json` объединяет `packages/*`; lock-файл — `package-lock.json`. |
 | **Ядро симуляции (`core-sim`)** | Чистый TypeScript без DOM/Web/Three/React | Тесты запускаются через `Vitest` (`npm test`). |
-| **Поиск пути** | Собственный A* по клеткам heightmap | Экономика, здания, фермы, логистика и юниты ходят по `HeightmapPathfinder`/`HeightmapRoadGraph` (`core-sim/src/world/`). Бой и `SimulationEngine` пока используют legacy `Pathfinder`/`RoadGraph` поверх `VoxelGrid` (`packages/shared-data/grid.json`, `608 × 608 × 20`). |
+| **Поиск пути** | Собственный A* по клеткам heightmap | Экономика, здания, фермы, логистика, юниты, бой и `SimulationEngine` ходят по `HeightmapPathfinder`/`HeightmapRoadGraph` (`core-sim/src/world/`) по клеткам `x/z` (`packages/shared-data/grid.json`, `608 × 608`). |
 | **Симуляция и рендер** | Один поток браузера | `SimulationEngine` создаётся в `client-web/src/App.tsx`, `VoxelScene` читает его состояние напрямую. Вынос симуляции в `Web Worker` пока не реализован и остаётся плановой оптимизацией. |
 | **3D-рендеринг** | Чистый `Three.js` (без `@react-three/fiber`) + `InstancedMesh` | Террейн, статическое море, пропсы, здания, юниты и эффекты — процедурные модели и батчи. |
 | **HUD** | `React 19` + `Zustand` + inline-стили | HUD синхронизируется с симуляцией раз в `250 мс` (`HUD_SYNC_MS`). Tailwind в текущем прототипе не подключён. |
@@ -28,19 +28,17 @@
 
 ```text
 packages/
-├── shared-data/   # Чистые JSON-конфиги: economy, terrain, grid, materials,
-│                  # pathfinding, roads, siege, units
+├── shared-data/   # Чистые JSON-конфиги: economy, terrain, grid, combat,
+│                  # pathfinding, roads, units
 ├── core-sim/      # Детерминированная симуляция без браузерных API
-│   ├── src/grid/    # Legacy VoxelGrid, Pathfinder, RoadGraph, PropType, PropGrowthSystem,
-│   │                # MountainGenerator/MountainField/MountainBays/MountainAccess/MountainLayout
 │   ├── src/economy/ # BuildingManager, Workshop, FieldFarm/FarmField, CaneFarm, WheatFarm,
 │   │                # логистика на HeightmapRoadGraph
-│   ├── src/combat/  # Отряды, враги, артиллерия (legacy-волны до перехода на «Запах золота»)
+│   ├── src/combat/  # Отряды, враги, мультиклеточный бой, артиллерия, цели и урон сущностям
 │   ├── src/terrain/ # HeightmapGrid, TerrainQuery, TerrainGenerator, TerrainSpecs
 │   ├── src/world/   # WorldState, NaturalObjectManager, HeightmapPathfinder/RoadGraph,
 │   │                # BuildingPlacement, BoardwalkPlacement, FarmFields, RoadPoint
 │   ├── src/math/    # SeededRandom
-│   ├── src/utils/   # IntegerHash, CoastDistance, TerrainMath, TerrainNoise
+│   ├── src/utils/   # IntegerHash, CoastDistance, TerrainMath, TerrainNoise, EventLog
 │   ├── src/units/   # Walker, TestUnit
 │   └── tests/       # Vitest-тесты критичных алгоритмов
 └── client-web/    # Vite + React + Zustand + Three.js
@@ -56,9 +54,9 @@ packages/
 
 ### 3.1. Генерация и рендер гор
 
-* `IslandGenerator.generate(grid, rng)` возвращает `MountainMassifLayout` (`kind`, `top`, `sites`) и вызывает `MountainGenerator.generate(ctx, seed)` после базовых биомов, до расстановки руды, гранита, леса и валунов.
-* `MountainField` строит ядро `CliffRock` из перекрывающихся куполов (`terrain.json → mountain.massifs[].lobes`) и плоское предгорье `SlopeRock` на высоте рощи (BFS-кайма с шумовым расширением); `MountainBays` вырезает дворы `7×5` и резервирует заезды (`MountainAccess`), `MountainGenerator` записывает блоки, гарантированные `OreVein`/`GraniteDeposit` и `mountainBuffer`.
-* Логические гарантии: все клетки предгорья имеют `top = 1` (без ступеней), до трёх дворов на массив с хотя бы одним допустимым размещением `CoalMine`/`IronMine`/`Quarry`, все заезды достижимы от центральной рощи; `CliffRock` и `SlopeRock` не повреждаются `BlockEditor`.
+* `TerrainGenerator.generate(seed)` создаёт heightmap и вызывает `MountainGenerator.generate(ctx, seed)` после базовых биомов, до расстановки руды, гранита, леса и валунов; результат содержит `HeightmapGrid`, спецификации природных объектов, горные дворы и стартовые площадки.
+* `MountainField` строит ядро скал и плоское предгорье по высотам `terrain.json → mountain.massifs[].lobes`; `MountainBays` вырезает дворы и резервирует заезды (`MountainAccess`), `MountainGenerator` записывает поверхность `SlopeRock`/`CliffRock`, гарантированные `OreVein`/`GraniteDeposit` и `mountainBuffer`.
+* Логические гарантии: все клетки предгорья плоские, до трёх дворов на массив с допустимым размещением `CoalMine`/`IronMine`/`Quarry`, все заезды достижимы от центральной рощи.
 * Клиентский `MountainTerrainBuilder` строит статичный скальный меш по сетке (чанки `32×32`, один раз при инициализации): вершины `SlopeRock` плоские на точной логической высоте, высота `CliffRock` зависит от глубины внутри ядра (низкий каменный край → крутой пояс → гребни) с 2×2 подразбиением вершин, материал — общий `MeshStandardMaterial` с двумя тайловыми текстурами `512×512` (`MountainRockMaterial`), без LOD и процедурного шума в шейдере.
 * `SandTerrainBuilder` включает низкие колонки `SlopeRock` в общий heightfield (чтобы трава у подножия не проседала и не открывала воду), а внешние клетки скального меша получают плавное окрашивание в цвет травы (`greenFade`); `VoxelScene` опрашивает `MountainTerrainBuilder.sampleSurface` раньше `SandTerrainBuilder`.
 
@@ -66,7 +64,7 @@ packages/
 
 * В `core-sim/src/terrain/` находятся `HeightmapGrid` (`width`, `depth`, `seaMask`, фиксированный `seaLevel`, `elevation: Uint8Array`, `surface: Uint8Array` с `SurfaceType` `Seabed`/`WetSand`/`DrySand`/`Grass`/`Rock`), `TerrainQuery` (границы, высота, поверхность, суша/море, максимальный перепад и ровность footprint) и `TerrainGenerator.generate(seed)`.
 * Генератор строит остров детерминированно по `terrain.json`, `grid.json` и `units.json` (высоты и пороги — в `terrain.json → heightmap`, размеры footprint — в `props.<Name>.footprintWidth/footprintDepth`) и возвращает `TerrainGenerationResult`: неизменяемый `heightmap`, спецификации природных объектов (`NaturalObjectType`, якорь, footprint, высота, `maxHp`, `growth`), горные дворы и стартовые площадки.
-* В `core-sim/src/world/` поверх heightmap построен исполняемый слой: `WorldState` с плоскими 2D-масками занятости (здания, поля, дороги, доступы, настилы, природные объекты), `NaturalObjectManager` с целыми природными объектами и id, A* и дорожный граф по клеткам x/z, правила размещения зданий (`BuildingPlacement`, `BoardwalkPlacement`) и API ферм/полей (`FarmFields`). На нём работают `BuildingManager` и классы зданий (позиция `x/z` + высота рельефа, прочность на сущности), фермы с внутренним состоянием культур, `LogisticsManager`/носильщики на `HeightmapRoadGraph`, `Walker`/`TestUnit` и `FarmWorker` на `HeightmapPathfinder` без вертикальной координаты в клетке. `SimulationEngine`, бой и `client-web` ещё используют legacy `VoxelGrid`; их перенос — следующие стадии. Покрытие — `TerrainHeightmap.test.ts`, `NaturalObjects.test.ts`, `HeightmapNavigation.test.ts`, `HeightmapRoads.test.ts`, `HeightmapPlacement.test.ts`, `Economy.test.ts`, `Logistics.test.ts`, `ResourceCycle.test.ts`, `RoadGraph.test.ts`, `Units.test.ts`, `Buildings.test.ts`.
+* В `core-sim/src/world/` поверх heightmap построен исполняемый слой: `WorldState` с плоскими 2D-масками занятости (здания, поля, дороги, доступы, настилы, природные объекты), `NaturalObjectManager` с целыми природными объектами и id, A* и дорожный граф по клеткам x/z, правила размещения зданий (`BuildingPlacement`, `BoardwalkPlacement`) и API ферм/полей (`FarmFields`). На нём работают `BuildingManager` и классы зданий (позиция `x/z` + высота рельефа, прочность на сущности), фермы с внутренним состоянием культур, `LogisticsManager`/носильщики на `HeightmapRoadGraph`, `Walker`/`TestUnit`, `FarmWorker`, отряды, враги и бой на `HeightmapPathfinder` без вертикальной координаты в клетке. `SimulationEngine` собирает мир из `TerrainGenerator`, `WorldState` и `NaturalObjectManager`; клиент переводится отдельной стадией. Покрытие — тесты terrain/world/economy/logistics и `Combat.test.ts`, `SimulationEngine.test.ts`.
 
 ---
 
@@ -79,20 +77,12 @@ packages/
 
 ### Правило 2: data-oriented сетка на плоских массивах
 
-Размеры задаются в `packages/shared-data/grid.json` (`width: 608`, `depth: 608`, `height: 20`). Клетки хранятся не как `Cell[][][]`, а в плоских типизированных массивах:
+Размеры задаются в `packages/shared-data/grid.json` (`width: 608`, `depth: 608`). Клетки heightmap хранятся в плоских типизированных массивах по индексу `x + z * width`:
 
-```ts
-index = x + z * width + y * width * depth;
-```
-
-Основные массивы `VoxelGrid`:
-
-- `blockType: Uint8Array` — `0=Air`, `1=DrySand`, `2=WetSand`, `3=DriftwoodPlank`, `5=SlopeRock`, `6=GrassSoil`, `7=CliffRock`.
-- `blockHp: Uint8Array`, `waterLevel: Uint8Array` (`0..4`; статическое море на `Y=0`, заполняется один раз в `IslandGenerator` и не симулируется).
-- `seaMask: Uint8Array` по колонкам `x/z`.
-- `buildingId: Int16Array` (`-1` — здания нет).
-- `propType: Uint8Array`, `propHp: Uint8Array`, `propGrowth: Uint8Array` (`0=None`, `1=PalmTree`, `2=ForestTree`, `3=Boulder`, `4=OreVein`, `5=SugarCaneCrop`, `6=GraniteDeposit`, `7=WheatCrop`).
-- `fieldMask: Uint8Array` — клетки, зарезервированные круглыми полями `CaneFarm` и `WheatFarm`; проходимы для рабочих, но закрыты для строительства, дорог и правки блоков.
+- `elevation: Uint8Array`, `surface: Uint8Array`, `seaMask: Uint8Array` в `HeightmapGrid`; высота клетки всегда производна от рельефа.
+- `buildingId`, `objectId`, `fieldOwner`, `accessOwner`, `boardwalkOwner` — `Int32Array` владельцев клеток (`-1` — владельца нет).
+- `fieldMask`, `roadMask` — `Uint8Array` занятости полями и дорогами.
+- Природные объекты (`NaturalObjectManager`) — целые сущности с id, footprint, `hp`, ростом и `growSec`, а не клеточные массивы пропсов.
 
 ### Правило 3: фиксированный шаг симуляции
 
@@ -106,13 +96,13 @@ index = x + z * width + y * width * depth;
 
 `core-sim` не знает, как рисуются объекты. Внешний мир работает через типизированные команды и события:
 
-- **Команды:** `SimCommand` в `SimulationEngine.ts` (`PLACE_BLOCK`, `BUILD_ROAD`, `REMOVE_ROAD`, `BUILD`, `START_ASSAULT` — legacy-команда волн, запланирована к удалению, `MOVE_TEST_UNIT`, `RECRUIT_SQUAD`, `HIRE_CARRIER`, `SET_TRADE_OFFER`, `MOVE_SQUAD`).
-- **События:** `SimEvent` (`BUILDING_PLACED`, `BUILD_REJECTED`, `DeliveryEvent`, боевые события и события изменения блоков), забираются через `drainEvents()`.
-- **Состояние:** `BuildingManager`, `LogisticsManager`, `SquadManager` и другие системы доступны рендереру для чтения; экономика и логистика хранят мир в `WorldState`/`NaturalObjectManager`, а бой и `SimulationEngine` пока читают legacy `VoxelGrid`.
+- **Команды:** `SimCommand` в `SimulationEngine.ts` (`BUILD_ROAD`, `REMOVE_ROAD`, `BUILD`, `MOVE_TEST_UNIT`, `RECRUIT_SQUAD`, `HIRE_CARRIER`, `SET_TRADE_OFFER`, `MOVE_SQUAD`) адресуют клетки `x/z` и id сущностей.
+- **События:** `SimEvent` (изменения зданий, природных объектов, дорог, доставки, найм, торговля и бой), забираются через `drainEvents()`.
+- **Состояние:** `BuildingManager`, `LogisticsManager`, `SquadManager`, `EnemyManager` и другие системы доступны рендереру для чтения; весь мир хранится в `WorldState`/`NaturalObjectManager`.
 
 ### Правило 5: баланс и конфиги только в JSON
 
-Все параметры лежат в `packages/shared-data/*.json` (`economy.json`, `terrain.json`, `grid.json`, `materials.json`, `pathfinding.json`, `roads.json`, `siege.json`, `units.json`). При переносе в Unity эти файлы копируются в `Assets/Resources/Data/` и парсятся через `System.Text.Json` или `Newtonsoft.Json`.
+Все параметры лежат в `packages/shared-data/*.json` (`economy.json`, `terrain.json`, `grid.json`, `combat.json`, `pathfinding.json`, `roads.json`, `units.json`). При переносе в Unity эти файлы копируются в `Assets/Resources/Data/` и парсятся через `System.Text.Json` или `Newtonsoft.Json`.
 
 Экономика собрана в `packages/shared-data/economy.json`:
 

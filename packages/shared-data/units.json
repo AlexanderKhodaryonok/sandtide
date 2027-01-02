@@ -1,6 +1,12 @@
 {
-  "testUnitSpawn": { "x": 303, "y": 2, "z": 440 },
-  "squadRally": { "x": 303, "y": 2, "z": 460 },
+  "testUnitSpawn": {
+    "x": 303,
+    "z": 440
+  },
+  "squadRally": {
+    "x": 303,
+    "z": 460
+  },
   "playerSquads": {
     "Shieldbearers": {
       "unitCount": 6,
@@ -13,8 +19,7 @@
       "unitCount": 4,
       "unitHp": 35,
       "damagePerSec": 18,
-      "speedCellsPerSec": 2.8,
-      "digMs": 2500
+      "speedCellsPerSec": 2.8
     }
   },
   "enemySquads": {
