@@ -290,7 +290,7 @@
 - `VoxelScene` и HUD читают снапшоты, а не живой `sim`; не передавать классы `core-sim` через `postMessage`.
 - В Worker тоже ограничивать `delta`; при рестарте делать `worker.terminate()` и убирать обработчики; проверить все игровые команды и рестарт.
 
-**Проверка:** в Chrome Performance в кадрах нет `WaterSystem.step`/`Pathfinder.findPath`; бой и волны не дают CPU-фризов; команды, ghost, дороги, HUD и рестарт работают как раньше.
+**Проверка:** в Chrome Performance в кадрах нет `WaterSystem.step`/`Pathfinder.findPath`; бой и экспедиции «Запах золота» не дают CPU-фризов; команды, ghost, дороги, HUD и рестарт работают как раньше.
 
 ---
 

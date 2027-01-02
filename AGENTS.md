@@ -16,7 +16,7 @@ Write all `packages/core-sim` code for 1:1 translation to C#:
 - **Required:** Strict `class`/`interface`, numeric `enum`, `TypedArrays` (`Uint8Array`, `Int16Array`, `Float32Array`), `Map<number, T>`, `Set<number>`.
 - **Determinism:** `SeededRandom` only. State advances only through `SimulationEngine`: `step()` runs exactly one economy tick (10 Hz) including its two combat ticks (20 Hz); `update(deltaMs)` accumulates real time and drives the same ticks at the rates from `grid.json` (water every `200ms`).
 - **Voxel Grid:** Flat 1D TypedArrays (`index = x + z * width + y * width * depth`). Dimensions come from `shared-data/grid.json` (currently `608 × 608 × 20`).
-- **I/O:** typed commands in through `executeCommand(SimCommand)` (`PLACE_BLOCK`, `BUILD_ROAD`, `REMOVE_ROAD`, `BUILD`, `TOGGLE_SLUICES`, `START_ASSAULT`, `MOVE_TEST_UNIT`, `RECRUIT_SQUAD`, `HIRE_CARRIER`, `SET_TRADE_OFFER`, `MOVE_SQUAD`, `LINK_DOUBLOON`); state readable from the engine's systems, typed events out through `drainEvents()` (`SimEvent`: `BlockCollapsedEvent`, `SluiceWaveStartedEvent`/`SluiceWaveFrontEvent`, `DeliveryEvent`, combat and trap events).
+- **I/O:** typed commands in through `executeCommand(SimCommand)` (`PLACE_BLOCK`, `BUILD_ROAD`, `REMOVE_ROAD`, `BUILD`, `TOGGLE_SLUICES`, `MOVE_TEST_UNIT`, `RECRUIT_SQUAD`, `HIRE_CARRIER`, `SET_TRADE_OFFER`, `MOVE_SQUAD`, `LINK_DOUBLOON`; `START_ASSAULT` is legacy and to be removed with raid waves); state readable from the engine's systems, typed events out through `drainEvents()` (`SimEvent`: `BlockCollapsedEvent`, `SluiceWaveStartedEvent`/`SluiceWaveFrontEvent`, `DeliveryEvent`, combat and trap events).
 - **Data-Driven:** no magic numbers in logic; all stats, costs, recipes, buffer sizes, timings and `nutrition` load from `packages/shared-data/*.json`.
 - **Modularity:** files under 250 lines inside `grid/`, `water/`, `economy/`, `combat/`.
 
@@ -32,7 +32,9 @@ Write all `packages/core-sim` code for 1:1 translation to C#:
 - **Gravity:** solid blocks at `Y > 0` require a solid block at `Y - 1`; unsupported columns collapse immediately.
 - **Hydraulics:** cell water `0..4`, ticks every `200ms`. Sluices opened at `Y >= 2` spawn a Wave (erodes dry sand, knocks squads back 2 tiles, deals fall/drowning damage).
 - **Logistics:** `LogisticsManager` polls buildings every economy tick and builds requests in three phases (producer → consumer, hub → consumer, producer → hub). Free carriers route over `RoadGraph` (Dijkstra) to move crates; walkers, squads and enemies use the 4-directional `Pathfinder` A* (one level up/down). Turrets hold up to `inputBufferMax` ammo (currently `5`) and need physical carrier resupply in combat.
-- **Combat:** waves start only via `START_ASSAULT` (no raid timer), `20%` slow-mo in `VoxelScene` while aiming squad orders or holding Space, `1×1` grid-snapped squads with facing direction.
+- **Combat:** waves start only via `START_ASSAULT` (no raid timer), `20%` slow-mo in `VoxelScene` while aiming squad orders or holding Space, `1×1` grid-snapped squads with facing direction. **Legacy code note:** waves, wave rewards and `START_ASSAULT` remain and are to be removed. Target design «Smell of Gold» — `documents/BALANCE.md` §5.
+- **Territory (planned):** settlement claim from TownHall and watch posts; construction restrictions, perimeter breaches and idle buildings — `documents/BALANCE.md` §6.
+- **Growth & soft population (planned):** contracts, lopsided recipes, soft population, `Infamy` and buyout — `documents/BALANCE.md` §7.
 - **Building visuals:** `documents/BUILDING_STYLE_GUIDE.md` is the single source for models, buffer-driven visuals and previews — other documents link to it instead of copying; do not duplicate visual specs here.
 
 ## 4. `client-web` Rules

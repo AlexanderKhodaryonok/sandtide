@@ -35,7 +35,7 @@ packages/
 │   │                # MountainGenerator/MountainField/MountainBays/MountainAccess/MountainLayout
 │   ├── src/water/   # WaterSystem, WaveSystem
 │   ├── src/economy/ # BuildingManager, Workshop, FieldFarm/FarmField, CaneFarm, WheatFarm, логистика
-│   ├── src/combat/  # Отряды, враги, осада, артиллерия
+│   ├── src/combat/  # Отряды, враги, артиллерия (legacy-волны до перехода на «Запах золота»)
 │   ├── src/math/    # SeededRandom
 │   ├── src/utils/   # IntegerHash: общий 0..1-хэш для генерации острова и рендера
 │   ├── src/units/   # Walker, TestUnit
@@ -97,7 +97,7 @@ index = x + z * width + y * width * depth;
 
 `core-sim` не знает, как рисуются объекты. Внешний мир работает через типизированные команды и события:
 
-- **Команды:** `SimCommand` в `SimulationEngine.ts` (`PLACE_BLOCK`, `BUILD_ROAD`, `REMOVE_ROAD`, `BUILD`, `TOGGLE_SLUICES`, `START_ASSAULT`, `MOVE_TEST_UNIT`, `RECRUIT_SQUAD`, `HIRE_CARRIER`, `SET_TRADE_OFFER`, `MOVE_SQUAD`, `LINK_DOUBLOON`).
+- **Команды:** `SimCommand` в `SimulationEngine.ts` (`PLACE_BLOCK`, `BUILD_ROAD`, `REMOVE_ROAD`, `BUILD`, `TOGGLE_SLUICES`, `START_ASSAULT` — legacy-команда волн, запланирована к удалению, `MOVE_TEST_UNIT`, `RECRUIT_SQUAD`, `HIRE_CARRIER`, `SET_TRADE_OFFER`, `MOVE_SQUAD`, `LINK_DOUBLOON`).
 - **События:** `SimEvent` (`BUILDING_PLACED`, `BUILD_REJECTED`, `DeliveryEvent`, боевые/ловушечные события и события изменения блоков), забираются через `drainEvents()`.
 - **Состояние:** `VoxelGrid`, `BuildingManager`, `LogisticsManager`, `SquadManager` и другие системы доступны рендереру для чтения; `VoxelScene` синхронизирует изменения по версиям сетки и списку зданий.
 
