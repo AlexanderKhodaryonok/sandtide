@@ -1,15 +1,4 @@
 {
-  "fall": {
-    "safeDrop": 1,
-    "damageDrop": 2,
-    "damagePerUnit": 25
-  },
-  "sluiceWave": {
-    "minSluiceY": 2,
-    "damagePerUnit": 15,
-    "knockbackCells": 2,
-    "waveSpeedCellsPerWaterTick": 1
-  },
   "falconet": {
     "cooldownMs": 3000,
     "damage": 25,
@@ -20,11 +9,6 @@
   "bomber": {
     "blastRadiusCells": 1.5,
     "blockDamage": 120
-  },
-  "doubloon": {
-    "costPlanks": 4,
-    "triggerDelayMs": 500,
-    "cooldownMs": 15000
   },
   "waveClearReward": {
     "Planks": 15,

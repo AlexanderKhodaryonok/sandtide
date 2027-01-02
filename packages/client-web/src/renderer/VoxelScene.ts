@@ -6,15 +6,12 @@ import {
   GridPos,
   INITIAL_CARRIER_CAPACITY,
   integerHash2,
-  SiegeOutcome,
-  SiegePhase,
   SimulationEngine,
   SquadFacing,
   computeBuildingAccessOnGrid,
   findBoardwalkPlan,
   getBuildingDef,
   isAccessClear,
-  isSolidBlock,
   squadFacingFromVector
 } from "@sandtide/core-sim";
 import type { SimEvent } from "@sandtide/core-sim";
@@ -30,9 +27,7 @@ import { BuildingRenderer } from "./BuildingRenderer";
 import { CannonWarningRenderer } from "./CannonWarningRenderer";
 import { CarrierRenderer, readWalkerPosition } from "./CarrierRenderer";
 import {
-  CHUNK_SIZE,
   markChunkForCell,
-  parseChunkKey,
   TERRAIN_CHUNK_MARGIN
 } from "./ChunkGrid";
 import { DualGridBuilder } from "./DualGridBuilder";
@@ -50,8 +45,6 @@ import type { SurfaceProbe } from "./SurfaceProbe";
 import { TownHallRenderer } from "./TownHallRenderer";
 import { LanternRenderer } from "./LanternRenderer";
 import { RoadRibbonMesher } from "./RoadRibbonMesher";
-import { DraftLink, TrapRenderer } from "./TrapRenderer";
-import { buildWaterGeometry } from "./WaterMesher";
 
 // The test carrier: a capsule ~0.4 cells wide standing on the floor of its cell.
 const UNIT_RADIUS = 0.2;
@@ -257,10 +250,6 @@ export class VoxelScene {
   private readonly terrainGroup = new THREE.Group();
   private readonly hitTargets: THREE.Object3D[] = [];
   private readonly gridBuilder = new DualGridBuilder();
-  private readonly waterMaterial: THREE.MeshStandardMaterial;
-  private readonly waterMesh: THREE.Mesh;
-  private waterBuildTick = -1;
-  private waterBuildTerrainVersion = -1;
   private readonly waterPlane: THREE.Mesh;
   private readonly waterNormal: THREE.CanvasTexture;
   private readonly sandBuilder: SandTerrainBuilder;
@@ -279,7 +268,6 @@ export class VoxelScene {
   private readonly enemyRenderer: EnemyRenderer;
   private readonly townHallRenderer: TownHallRenderer;
   private readonly cannonWarningRenderer: CannonWarningRenderer;
-  private readonly trapRenderer: TrapRenderer;
   private readonly roadMesher: RoadRibbonMesher;
   private readonly lanternRenderer: LanternRenderer;
   private lastRoadVersion = -1;
@@ -291,7 +279,6 @@ export class VoxelScene {
   private readonly unitFrom = new THREE.Vector3();
   private readonly unitTo = new THREE.Vector3();
   private readonly dragPoint = new THREE.Vector3();
-  private readonly draftPoint = new THREE.Vector3();
   private readonly heldCameraKeys = new Set<string>();
   private readonly activeCanvasPointers = new Set<number>();
   private zoomTargetDistance = 0;
@@ -332,9 +319,7 @@ export class VoxelScene {
   /** Effective backing-store pixel ratio: base DPR times adaptive quality scale. */
   private viewportPixelRatio = 0;
 
-  private readonly columnTopSolid: Int16Array;
   private readonly surfaceProbe: SurfaceProbe = { height: 0, normalY: 1, rock: false };
-  private readonly waterProbe: SurfaceProbe = { height: 0, normalY: 1, rock: false };
   private lastUnitTick = -1;
   private movePress: { button: number; x: number; y: number } | null = null;
   private clickPress: { pointerId: number; button: number; x: number; y: number } | null = null;
@@ -344,9 +329,6 @@ export class VoxelScene {
   private ghostAt: { x: number; y: number } | null = null;
   private orderAim: OrderAim | null = null;
   private spaceHeld = false;
-  /** The doubloon picked first in trigger-link mode; null until one is clicked. */
-  private linkAnchor: GridPos | null = null;
-  private audioCtx: AudioContext | null = null;
 
   constructor(
     private readonly container: HTMLElement,
@@ -358,15 +340,12 @@ export class VoxelScene {
     private readonly cancelBuilding: () => void,
     private readonly getSelectedSquadId: () => number | null,
     private readonly selectSquad: (id: number | null) => void,
-    private readonly getLinkMode: () => boolean,
-    private readonly setLinkMode: (on: boolean) => void,
     private readonly getRoadTool: () => boolean
   ) {
     const { width, depth } = sim.grid;
     const centerX = width * 0.5 - 0.5;
     const centerZ = depth * 0.5 - 0.5;
     const span = Math.max(width, depth);
-    this.columnTopSolid = new Int16Array(width * depth).fill(-1);
 
     this.scene.background = new THREE.Color(0x7dd3fc);
     this.scene.fog = new THREE.FogExp2(0x7dd3fc, 0.33 / span);
@@ -438,15 +417,6 @@ export class VoxelScene {
     this.waterPlane.position.set(centerX, WATER_SURFACE_Y, centerZ);
     this.waterPlane.receiveShadow = true;
 
-    this.waterMaterial = new THREE.MeshStandardMaterial({
-      color: 0x55cdd4,
-      roughness: 0.16,
-      polygonOffset: true,
-      polygonOffsetFactor: 1,
-      polygonOffsetUnits: 1
-    });
-    this.waterMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.waterMaterial);
-    this.waterMesh.visible = false;
     this.sandBuilder = new SandTerrainBuilder(this.sim.grid);
     this.changeTracker = new GridChangeTracker(this.sim.grid);
 
@@ -473,7 +443,7 @@ export class VoxelScene {
 
     this.scene.add(
       this.waterPlane, this.terrainGroup, this.sandBuilder.group, this.mountainBuilder.group,
-      this.waterMesh, this.unitMesh, this.goalMarker
+      this.unitMesh, this.goalMarker
     );
     this.buildingRenderer = new BuildingRenderer(this.scene);
     this.falconetRenderer = new FalconetRenderer(this.scene);
@@ -483,7 +453,6 @@ export class VoxelScene {
     this.enemyRenderer = new EnemyRenderer(this.scene);
     this.townHallRenderer = new TownHallRenderer(this.scene);
     this.cannonWarningRenderer = new CannonWarningRenderer(this.scene);
-    this.trapRenderer = new TrapRenderer(this.scene);
     this.roadMesher = new RoadRibbonMesher(this.scene);
     this.lanternRenderer = new LanternRenderer(this.scene);
     this.propRenderer = new PropRenderer(this.scene);
@@ -606,26 +575,6 @@ export class VoxelScene {
     return controls;
   }
 
-  /** Rebuilds the merged raised-water mesh when the simulation or terrain changed. */
-  private rebuildWaterMesh(): void {
-    const grid = this.sim.grid;
-    const geometry = buildWaterGeometry(grid, {
-      highestY: this.sim.water.highestWaterY,
-      minSurfaceY: WATER_SURFACE_Y,
-      isVisible: (x, y, z, topY) => {
-        if (y <= this.columnTopSolid[z * grid.width + x]) return false;
-        return !(
-          this.sampleRenderedSurface(x, z, this.waterProbe) &&
-          this.waterProbe.height + 0.02 >= topY
-        );
-      }
-    });
-    const previous = this.waterMesh.geometry;
-    this.waterMesh.geometry = geometry;
-    previous.dispose();
-    this.waterMesh.visible = geometry.getAttribute("position").count > 0;
-  }
-
   /** Marks the cached static shadow map for one redraw on the next render. */
   private invalidateShadows(): void {
     this.renderer.shadowMap.needsUpdate = true;
@@ -695,8 +644,7 @@ export class VoxelScene {
     // MMB is the move-test-unit order in every mode and rotate/pan in OrbitControls.
     if (e.button === 1) return true;
     if (e.button !== 2) return false;
-    // RMB is a click in link mode and outside squad/road modes; in those it is a pure camera drag.
-    if (this.getLinkMode()) return true;
+    // RMB is a click outside squad/road modes; in those it is a pure camera drag.
     if (this.getSelectedSquadId() !== null) return false;
     return !this.getRoadTool();
   }
@@ -795,13 +743,6 @@ export class VoxelScene {
       return;
     }
 
-    if (this.getLinkMode()) {
-      if (e.button === 0 || e.button === 2) {
-        this.clickPress = { pointerId: e.pointerId, button: e.button, x: e.clientX, y: e.clientY };
-      }
-      return;
-    }
-
     const selectedSquad = this.getSelectedSquadId();
     if (selectedSquad !== null) {
       if (e.button === 0) this.beginSquadOrder(e, selectedSquad);
@@ -826,11 +767,6 @@ export class VoxelScene {
   };
 
   private handleClick(e: PointerEvent): void {
-    if (this.getLinkMode()) {
-      this.onLinkPointerDown(e);
-      return;
-    }
-
     if (this.getSelectedSquadId() !== null) return;
 
     if (e.button === 0) {
@@ -867,13 +803,6 @@ export class VoxelScene {
     if (hit === null) return;
 
     const cell = this.terrainCell(hit);
-    // In the build phase a click on an existing plate starts trigger-link mode (UX_UI_SPEC 1.2).
-    if (e.button === 0 && this.canLink() && this.isDoubloonAt(cell)) {
-      this.setLinkMode(true);
-      this.linkAnchor = { x: cell.x, y: cell.y, z: cell.z };
-      this.ghostAt = { x: e.clientX, y: e.clientY };
-      return;
-    }
     if (e.button === 2) {
       this.sim.executeCommand({ type: "PLACE_BLOCK", ...cell, block: BlockType.Air });
       this.trackLocalTerrainChange(cell.x, cell.z);
@@ -1041,11 +970,6 @@ export class VoxelScene {
       return;
     }
 
-    if (e.code === "Escape" && this.getLinkMode()) {
-      this.cancelLinking();
-      return;
-    }
-
     if (e.code === "Digit1" || e.code === "Digit2") {
       const squads = this.sim.squadManager.getAll();
       const squad = squads[e.code === "Digit1" ? 0 : 1];
@@ -1072,7 +996,6 @@ export class VoxelScene {
     this.clickPress = null;
     if (this.roadStroke !== null) this.endRoadStroke(false);
     this.cancelAim();
-    if (this.getLinkMode()) this.cancelLinking();
     this.resetOrbitControls();
   };
 
@@ -1280,112 +1203,6 @@ export class VoxelScene {
     if (!(target instanceof HTMLElement)) return false;
     if (target.isContentEditable) return true;
     return target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT";
-  }
-
-  /** Trigger linking happens in the build phase while the siege is still undecided. */
-  private canLink(): boolean {
-    return (
-      this.sim.siege.phase === SiegePhase.Build && this.sim.siege.outcome === SiegeOutcome.Ongoing
-    );
-  }
-
-  private blockAt(cell: GridPos): BlockType {
-    const grid = this.sim.grid;
-    if (!grid.isInBounds(cell.x, cell.y, cell.z)) return BlockType.Air;
-    return grid.blockType[grid.getIndex(cell.x, cell.y, cell.z)] as BlockType;
-  }
-
-  private isDoubloonAt(cell: GridPos): boolean {
-    return this.blockAt(cell) === BlockType.Doubloon;
-  }
-
-  /**
-   * In link mode: LMB on a doubloon picks it (or re-picks the anchor), then LMB on a
-   * sluice sends LINK_DOUBLOON. RMB cancels the whole mode.
-   */
-  private onLinkPointerDown(e: PointerEvent): void {
-    if (e.button === 2) {
-      this.cancelLinking();
-      return;
-    }
-    if (e.button !== 0) return;
-    if (!this.canLink()) {
-      this.cancelLinking();
-      return;
-    }
-    const hit = this.pickTerrain(e.clientX, e.clientY);
-    if (hit === null) return;
-    const cell = this.terrainCell(hit);
-    const block = this.blockAt(cell);
-    this.ghostAt = { x: e.clientX, y: e.clientY };
-
-    if (this.linkAnchor === null) {
-      if (block === BlockType.Doubloon) this.linkAnchor = { x: cell.x, y: cell.y, z: cell.z };
-      return;
-    }
-    if (block === BlockType.Doubloon) {
-      this.linkAnchor = { x: cell.x, y: cell.y, z: cell.z };
-      return;
-    }
-    if (block === BlockType.SluiceClosed || block === BlockType.SluiceOpen) {
-      const anchor = this.linkAnchor;
-      this.sim.executeCommand({
-        type: "LINK_DOUBLOON",
-        x: anchor.x, y: anchor.y, z: anchor.z,
-        sluiceX: cell.x, sluiceY: cell.y, sluiceZ: cell.z
-      });
-      this.cancelLinking();
-    }
-  }
-
-  private cancelLinking(): void {
-    this.linkAnchor = null;
-    if (this.getLinkMode()) this.setLinkMode(false);
-  }
-
-  /** Keeps the anchor honest when the mode is toggled in the HUD or the plate disappears. */
-  private syncLinkState(): void {
-    if (!this.getLinkMode()) {
-      this.linkAnchor = null;
-      return;
-    }
-    const anchor = this.linkAnchor;
-    if (anchor !== null && !this.isDoubloonAt(anchor)) this.linkAnchor = null;
-  }
-
-  private getDraftLink(): DraftLink | null {
-    const anchor = this.linkAnchor;
-    if (anchor === null || !this.getLinkMode()) return null;
-    let end: THREE.Vector3 | null = null;
-    if (this.ghostAt !== null && this.canLink()) {
-      const planeY = anchor.y - 0.5 + 0.3;
-      if (this.groundPointAt(this.ghostAt.x, this.ghostAt.y, planeY, this.draftPoint)) {
-        end = this.draftPoint;
-      }
-    }
-    return { anchorX: anchor.x, anchorY: anchor.y, anchorZ: anchor.z, end };
-  }
-
-  /** Short synthesized click when an enemy steps on a doubloon (UX_UI_SPEC 3). */
-  private playDoubloonClick(): void {
-    try {
-      if (this.audioCtx === null) this.audioCtx = new AudioContext();
-      const ctx = this.audioCtx;
-      if (ctx.state === "suspended") void ctx.resume();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "square";
-      osc.frequency.setValueAtTime(1500, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(420, ctx.currentTime + 0.09);
-      gain.gain.setValueAtTime(0.2, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.15);
-    } catch {
-      // Sound is feedback only; the trap works without audio.
-    }
   }
 
   /**
@@ -1606,9 +1423,7 @@ export class VoxelScene {
     if (grid.isInBounds(gx, gy, gz)) {
       const idx = grid.getIndex(gx, gy, gz);
       const block = grid.blockType[idx] as BlockType;
-      if (block !== BlockType.Air && block !== BlockType.SluiceOpen && block !== BlockType.Doubloon) {
-        return true;
-      }
+      if (block !== BlockType.Air) return true;
       if (grid.propType[idx] !== 0) return true;
     }
     if (
@@ -1933,39 +1748,6 @@ export class VoxelScene {
     return this.sandBuilder.sampleSurface(wx, wz, out);
   }
 
-  private refreshWaterOccluders(dirty?: Set<string>): void {
-    const grid = this.sim.grid;
-    const W = grid.width;
-    const D = grid.depth;
-    const refreshRect = (x0: number, x1: number, z0: number, z1: number): void => {
-      for (let z = z0; z <= z1; z++) {
-        for (let x = x0; x <= x1; x++) {
-          let top = -1;
-          for (let y = grid.height - 1; y >= 0; y--) {
-            const type = grid.blockType[grid.getIndex(x, y, z)] as BlockType;
-            if (!isSolidBlock(type)) continue;
-            top = y;
-            break;
-          }
-          this.columnTopSolid[z * W + x] = top;
-        }
-      }
-    };
-    if (dirty === undefined) {
-      refreshRect(0, W - 1, 0, D - 1);
-      return;
-    }
-    for (const key of dirty) {
-      const [cx, cz] = parseChunkKey(key);
-      const x0 = cx * CHUNK_SIZE;
-      const x1 = Math.min(W - 1, x0 + CHUNK_SIZE - 1);
-      const z0 = cz * CHUNK_SIZE;
-      const z1 = Math.min(D - 1, z0 + CHUNK_SIZE - 1);
-      if (x0 > x1 || z0 > z1) continue;
-      refreshRect(x0, x1, z0, z1);
-    }
-  }
-
   private refreshHitTargets(): void {
     this.hitTargets.length = 0;
     const gridTargets = this.gridBuilder.getPickTargets();
@@ -1975,7 +1757,6 @@ export class VoxelScene {
   }
 
   public syncAndRender(): void {
-    this.syncLinkState();
     this.syncCameraMode();
     const cameraDt = this.updateCamera();
     this.controls.update();
@@ -2047,7 +1828,6 @@ export class VoxelScene {
       this.sandBuilder.rebuildAll(grid);
       this.mountainBuilder.rebuildAll(grid);
       this.gridBuilder.rebuildAll(grid, this.terrainGroup);
-      this.refreshWaterOccluders();
       const sampleSurface = (wx: number, wz: number, out: SurfaceProbe): boolean =>
         this.sampleRenderedSurface(wx, wz, out);
       this.propRenderer.rebuildAll(grid, sampleSurface);
@@ -2066,7 +1846,6 @@ export class VoxelScene {
       if (terrainChanged) {
         this.sandBuilder.rebuildDirty(grid, this.dirtyTerrain);
         this.gridBuilder.rebuildDirty(grid, this.dirtyTerrain);
-        this.refreshWaterOccluders(this.dirtyTerrain);
       }
       const sampleSurface = (wx: number, wz: number, out: SurfaceProbe): boolean =>
         this.sampleRenderedSurface(wx, wz, out);
@@ -2091,16 +1870,6 @@ export class VoxelScene {
       if (terrainChanged || propsChanged) this.refreshHitTargets();
       this.dirtyTerrain.clear();
       this.dirtyProps.clear();
-    }
-
-    const waterGrid = this.sim.grid;
-    if (
-      this.sim.tick !== this.waterBuildTick ||
-      waterGrid.terrainVersion !== this.waterBuildTerrainVersion
-    ) {
-      this.waterBuildTick = this.sim.tick;
-      this.waterBuildTerrainVersion = waterGrid.terrainVersion;
-      this.rebuildWaterMesh();
     }
 
     const timeTicks = this.sim.tick + this.sim.tickProgress;
@@ -2141,12 +1910,6 @@ export class VoxelScene {
     this.enemyRenderer.sync(this.sim.enemyManager.getAll(), this.sim.combatTick, this.sim.combatTickProgress);
     if (this.townHallRenderer.sync(this.sim.townHall, now)) this.invalidateShadows();
     this.cannonWarningRenderer.sync(this.sim.artillery.getPendingShots());
-    this.trapRenderer.sync(
-      this.sim.grid,
-      this.sim.doubloons.getAll(),
-      this.getDraftLink(),
-      this.sim.combatTick
-    );
     this.gpuTimer.begin();
     this.renderer.render(this.scene, this.camera);
     this.lastGpuFrameMs = this.gpuTimer.end();
@@ -2196,20 +1959,16 @@ export class VoxelScene {
       // The ring marks what just failed: a move order with no route, or a building that did not fit.
       if (
         event.type === "TEST_UNIT_PATH_FAILED" || event.type === "BUILD_REJECTED" ||
-        event.type === "SQUAD_PATH_FAILED" || event.type === "DOUBLOON_REJECTED" ||
-        event.type === "DOUBLOON_LINK_REJECTED"
+        event.type === "SQUAD_PATH_FAILED"
       ) {
         this.goalMarker.position.set(event.x, event.y - 0.5 + MARKER_LIFT, event.z);
         this.goalMarker.visible = true;
       } else if (
         event.type === "TEST_UNIT_MOVE_STARTED" || event.type === "TEST_UNIT_ARRIVED" ||
         event.type === "BUILDING_PLACED" || event.type === "SQUAD_MOVE_STARTED" ||
-        event.type === "SQUAD_ARRIVED" || event.type === "DOUBLOON_PLACED" ||
-        event.type === "DOUBLOON_LINKED"
+        event.type === "SQUAD_ARRIVED"
       ) {
         this.goalMarker.visible = false;
-      } else if (event.type === "DOUBLOON_PRESSED") {
-        this.playDoubloonClick();
       }
     }
 
@@ -2312,13 +2071,6 @@ export class VoxelScene {
     this.clickPress = null;
     if (this.roadStroke !== null) this.endRoadStroke(false);
     this.cancelAim();
-    this.linkAnchor = null;
-    if (this.getLinkMode()) this.setLinkMode(false);
-    if (this.audioCtx !== null) {
-      void this.audioCtx.close();
-      this.audioCtx = null;
-    }
-    this.trapRenderer.dispose();
     this.unitBlob.dispose();
     this.carrierRenderer.dispose();
     this.squadRenderer.dispose();

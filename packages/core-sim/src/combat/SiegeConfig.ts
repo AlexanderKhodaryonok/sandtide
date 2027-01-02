@@ -9,19 +9,6 @@ export enum SpawnSide {
   West = 3
 }
 
-export interface FallConfig {
-  readonly safeDrop: number;
-  readonly damageDrop: number;
-  readonly damagePerUnit: number;
-}
-
-export interface SluiceWaveConfig {
-  readonly minSluiceY: number;
-  readonly damagePerUnit: number;
-  readonly knockbackCells: number;
-  readonly waveSpeedCellsPerWaterTick: number;
-}
-
 export interface FalconetConfig {
   readonly damage: number;
   readonly rangeCells: number;
@@ -34,12 +21,6 @@ export interface FalconetConfig {
 export interface BomberConfig {
   readonly blastRadiusCells: number;
   readonly blockDamage: number;
-}
-
-export interface DoubloonConfig {
-  readonly costPlanks: number;
-  readonly delayTicks: number;
-  readonly cooldownTicks: number;
 }
 
 export interface WaveClearRewardConfig {
@@ -57,11 +38,8 @@ export interface WaveDef {
 }
 
 export interface SiegeConfig {
-  readonly fall: FallConfig;
-  readonly sluiceWave: SluiceWaveConfig;
   readonly falconet: FalconetConfig;
   readonly bomber: BomberConfig;
-  readonly doubloon: DoubloonConfig;
   readonly waveClearReward: WaveClearRewardConfig;
   readonly waves: readonly WaveDef[];
 }
@@ -111,30 +89,8 @@ const cooldownMs = positiveInt(siegeJson.falconet.cooldownMs, "falconet cooldown
 if (cooldownMs % COMBAT_TICK_MS !== 0) {
   throw new Error(`falconet cooldownMs must be a multiple of the ${COMBAT_TICK_MS} ms combat tick`);
 }
-const doubloonDelayMs = positiveInt(siegeJson.doubloon.triggerDelayMs, "doubloon.triggerDelayMs");
-if (doubloonDelayMs % COMBAT_TICK_MS !== 0) {
-  throw new Error(`doubloon triggerDelayMs must be a multiple of the ${COMBAT_TICK_MS} ms combat tick`);
-}
-const doubloonCooldownMs = positiveInt(siegeJson.doubloon.cooldownMs, "doubloon.cooldownMs");
-if (doubloonCooldownMs % COMBAT_TICK_MS !== 0) {
-  throw new Error(`doubloon cooldownMs must be a multiple of the ${COMBAT_TICK_MS} ms combat tick`);
-}
-
 /** Shared-data/siege.json, validated once at module load. */
 export const SIEGE_CONFIG: SiegeConfig = {
-  fall: {
-    safeDrop: nonNegativeInt(siegeJson.fall.safeDrop, "fall.safeDrop"),
-    damageDrop: positiveInt(siegeJson.fall.damageDrop, "fall.damageDrop"),
-    damagePerUnit: positiveInt(siegeJson.fall.damagePerUnit, "fall.damagePerUnit")
-  },
-  sluiceWave: {
-    minSluiceY: positiveInt(siegeJson.sluiceWave.minSluiceY, "sluiceWave.minSluiceY"),
-    damagePerUnit: positiveInt(siegeJson.sluiceWave.damagePerUnit, "sluiceWave.damagePerUnit"),
-    knockbackCells: nonNegativeInt(siegeJson.sluiceWave.knockbackCells, "sluiceWave.knockbackCells"),
-    waveSpeedCellsPerWaterTick: positiveInt(
-      siegeJson.sluiceWave.waveSpeedCellsPerWaterTick, "sluiceWave.waveSpeedCellsPerWaterTick"
-    )
-  },
   falconet: {
     damage: positiveInt(siegeJson.falconet.damage, "falconet.damage"),
     rangeCells: positiveNumber(siegeJson.falconet.rangeCells, "falconet.rangeCells"),
@@ -146,11 +102,6 @@ export const SIEGE_CONFIG: SiegeConfig = {
   bomber: {
     blastRadiusCells: positiveNumber(siegeJson.bomber.blastRadiusCells, "bomber.blastRadiusCells"),
     blockDamage: positiveInt(siegeJson.bomber.blockDamage, "bomber.blockDamage")
-  },
-  doubloon: {
-    costPlanks: nonNegativeInt(siegeJson.doubloon.costPlanks, "doubloon.costPlanks"),
-    delayTicks: doubloonDelayMs / COMBAT_TICK_MS,
-    cooldownTicks: doubloonCooldownMs / COMBAT_TICK_MS
   },
   waveClearReward: {
     planks: nonNegativeInt(siegeJson.waveClearReward.Planks, "waveClearReward.Planks"),

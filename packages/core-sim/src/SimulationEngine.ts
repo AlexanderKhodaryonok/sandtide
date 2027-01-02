@@ -14,15 +14,13 @@ import { SquadManager } from "./combat/SquadManager";
 import { isSquadFacing, SquadFacing, SquadType } from "./combat/SquadTypes";
 import { ArtillerySystem } from "./combat/ArtillerySystem";
 import { CombatEvent } from "./combat/CombatEvents";
-import { DoubloonTrapSystem } from "./combat/DoubloonTrapSystem";
 import { EnemyAI } from "./combat/EnemyAI";
 import { EnemyManager } from "./combat/EnemyManager";
 import { SIEGE_CONFIG } from "./combat/SiegeConfig";
 import { SiegeDirector } from "./combat/SiegeDirector";
 import { SquadCombat } from "./combat/SquadCombat";
-import { TrapEvent } from "./combat/TrapEvents";
 import { ResourceType } from "./economy/resources/Resources";
-import { BlockDamageCause, BlockEditor, GridBlockEvent } from "./grid/BlockEditor";
+import { BlockEditor, GridBlockEvent } from "./grid/BlockEditor";
 import { BlockType } from "./grid/BlockType";
 import { IslandGenerator } from "./grid/IslandGenerator";
 import { Pathfinder } from "./grid/Pathfinder";
@@ -34,26 +32,18 @@ import { VoxelGrid } from "./grid/VoxelGrid";
 import { SeededRandom } from "./math/SeededRandom";
 import { TestUnit } from "./units/TestUnit";
 import { MoveStatus, Walker } from "./units/Walker";
-import { WaterSystem } from "./water/WaterSystem";
-import { WaveSystem } from "./water/WaveSystem";
 
 export type SimCommand =
   | { type: "PLACE_BLOCK"; x: number; y: number; z: number; block: BlockType }
   | { type: "BUILD_ROAD"; fromX: number; fromZ: number; toX: number; toZ: number }
   | { type: "REMOVE_ROAD"; edgeId: number }
   | { type: "BUILD"; building: BuildingType; x: number; y: number; z: number; rotation?: BuildingRotation }
-  | { type: "TOGGLE_SLUICES" }
   | { type: "START_ASSAULT" }
   | { type: "MOVE_TEST_UNIT"; x: number; y: number; z: number }
   | { type: "RECRUIT_SQUAD"; squadType: SquadType }
   | { type: "HIRE_CARRIER"; buildingId: number }
   | { type: "SET_TRADE_OFFER"; buildingId: number; offer: TradeOffer }
-  | { type: "MOVE_SQUAD"; squadId: number; x: number; y: number; z: number; facing?: SquadFacing }
-  | {
-    type: "LINK_DOUBLOON";
-    x: number; y: number; z: number;
-    sluiceX: number; sluiceY: number; sluiceZ: number;
-  };
+  | { type: "MOVE_SQUAD"; squadId: number; x: number; y: number; z: number; facing?: SquadFacing };
 
 export type SimEvent =
   | { type: "TEST_UNIT_MOVE_STARTED"; x: number; y: number; z: number }
@@ -72,12 +62,10 @@ export type SimEvent =
   | TradeOfferEvent
   | SquadEvent
   | CombatEvent
-  | TrapEvent
   | GridBlockEvent;
 
 export class SimulationEngine {
   public readonly grid: VoxelGrid;
-  public readonly water: WaterSystem;
   public readonly rng: SeededRandom;
   public readonly buildings: BuildingManager;
   public readonly roads: RoadGraph;
@@ -86,11 +74,9 @@ export class SimulationEngine {
   public readonly testUnit: TestUnit;
   public readonly blockEditor: BlockEditor;
   public readonly enemyManager: EnemyManager;
-  public readonly doubloons: DoubloonTrapSystem;
   public readonly squadCombat: SquadCombat;
   public readonly enemyAI: EnemyAI;
   public readonly artillery: ArtillerySystem;
-  public readonly waves: WaveSystem;
   public readonly siege: SiegeDirector;
 
   private readonly pathfinder: Pathfinder;
@@ -100,14 +86,12 @@ export class SimulationEngine {
   private events: SimEvent[] = [];
   private tickCount = 0;
   private accumulatorMs = 0;
-  private waterAccumulatorMs = 0;
   private combatTickCount = 0;
   private combatAccumulatorMs = 0;
 
   constructor(seed = 1337, devStock = false) {
     this.rng = new SeededRandom(seed);
     this.grid = new VoxelGrid();
-    this.water = new WaterSystem(this.grid);
     this.initOrganicIsland();
     this.pathfinder = new Pathfinder(this.grid);
     const siege = SIEGE_CONFIG;
@@ -124,19 +108,14 @@ export class SimulationEngine {
     this.enemyManager = new EnemyManager(
       this.grid, this.pathfinder, siege, (x, y, z) => this.isUnitInCell(x, y, z)
     );
-    this.doubloons = new DoubloonTrapSystem(
-      this.grid, this.buildings, this.enemyManager, siege.doubloon,
-      (x, y, z) => this.isUnitInCell(x, y, z)
-    );
     this.squadCombat = new SquadCombat(
-      this.grid, this.squadManager, this.enemyManager, this.buildings, siege
+      this.grid, this.squadManager, this.enemyManager, this.buildings
     );
     this.enemyAI = new EnemyAI(
       this.grid, this.pathfinder, this.enemyManager, this.squadManager, this.buildings, siege,
       this.blockEditor, this.squadCombat
     );
     this.artillery = new ArtillerySystem(this.buildings, this.grid, this.enemyManager, siege);
-    this.waves = new WaveSystem(this.grid, this.blockEditor, this.squadCombat, siege);
     this.siege = new SiegeDirector(this.buildings, this.enemyManager, siege);
   }
 
@@ -158,20 +137,7 @@ export class SimulationEngine {
 
   public executeCommand(cmd: SimCommand): void {
     if (cmd.type === "PLACE_BLOCK") {
-      if (cmd.block === BlockType.Doubloon) {
-        this.pushEvents(this.doubloons.place(cmd.x, cmd.y, cmd.z));
-        this.syncRoads();
-        return;
-      }
-      // Replacing or digging out a plate removes its trigger and refunds half its cost.
-      this.doubloons.removeAt(cmd.x, cmd.y, cmd.z);
-      const previous = this.grid.isInBounds(cmd.x, cmd.y, cmd.z)
-        ? this.grid.blockType[this.grid.getIndex(cmd.x, cmd.y, cmd.z)]
-        : BlockType.Air;
-      const placed = this.grid.setBlock(cmd.x, cmd.y, cmd.z, cmd.block);
-      if (placed && previous === BlockType.SluiceClosed && cmd.block === BlockType.SluiceOpen) {
-        this.openSluiceAt(cmd.x, cmd.y, cmd.z);
-      }
+      this.grid.setBlock(cmd.x, cmd.y, cmd.z, cmd.block);
     } else if (cmd.type === "BUILD_ROAD") {
       const plan = this.roadPlanner.plan(
         this.grid, this.roads, { x: cmd.fromX, z: cmd.fromZ }, { x: cmd.toX, z: cmd.toZ }
@@ -181,17 +147,6 @@ export class SimulationEngine {
       this.roads.removePublicEdge(cmd.edgeId);
     } else if (cmd.type === "BUILD") {
       this.build(cmd.building, cmd.x, cmd.y, cmd.z, cmd.rotation ?? BuildingRotation.None);
-    } else if (cmd.type === "TOGGLE_SLUICES") {
-      for (let i = 0; i < this.grid.totalCells; i++) {
-        if (this.grid.blockType[i] === BlockType.SluiceClosed) {
-          this.grid.blockType[i] = BlockType.SluiceOpen;
-          this.openSluiceAt(this.grid.getX(i), this.grid.getY(i), this.grid.getZ(i));
-        } else if (this.grid.blockType[i] === BlockType.SluiceOpen) {
-          this.grid.blockType[i] = BlockType.SluiceClosed;
-        }
-      }
-      this.grid.touchTerrain();
-      this.grid.touchObstacles();
     } else if (cmd.type === "START_ASSAULT") {
       this.pushEvents(this.siege.startAssault());
     } else if (cmd.type === "MOVE_TEST_UNIT") {
@@ -204,10 +159,6 @@ export class SimulationEngine {
       this.setTradeOffer(cmd.buildingId, cmd.offer);
     } else if (cmd.type === "MOVE_SQUAD") {
       this.moveSquad(cmd.squadId, cmd.x, cmd.y, cmd.z, cmd.facing);
-    } else if (cmd.type === "LINK_DOUBLOON") {
-      this.pushEvents(
-        this.doubloons.link(cmd.x, cmd.y, cmd.z, cmd.sluiceX, cmd.sluiceY, cmd.sluiceZ)
-      );
     }
     this.syncRoads();
   }
@@ -217,11 +168,6 @@ export class SimulationEngine {
     if (this.grid.obstacleVersion === this.lastRoadObstacleVersion) return;
     this.lastRoadObstacleVersion = this.grid.obstacleVersion;
     revalidateRoads(this.roads, this.grid);
-  }
-
-  private openSluiceAt(x: number, y: number, z: number): void {
-    const events = this.waves.onSluiceOpened(x, y, z);
-    if (events.length > 0) this.pushEvents(events);
   }
 
   /** Whether a building of the type can go with its corner on the cell, and if not, why. */
@@ -289,14 +235,6 @@ export class SimulationEngine {
   private stepWorld(): void {
     this.tickCount++;
     this.pushEvents(this.siege.stepWorld());
-    this.waterAccumulatorMs += gridConfig.economyTickMs;
-    while (this.waterAccumulatorMs >= gridConfig.waterTickMs) {
-      this.waterAccumulatorMs -= gridConfig.waterTickMs;
-      this.water.step();
-      this.pushEvents(this.waves.step());
-      this.flushBlockEvents();
-      this.syncRoads();
-    }
     this.stepEconomy();
     this.stepTestUnit();
     this.syncRoads();
@@ -308,7 +246,6 @@ export class SimulationEngine {
     const tickMs = gridConfig.combatTickMs;
     if (this.siege.isCombatOngoing) {
       this.pushEvents(this.enemyAI.step(tickMs, this.combatTickCount));
-      this.stepDoubloons();
       const squadEvents = this.squadManager.step(
         tickMs, (squad) => this.squadCombat.playerIsEngaged(squad)
       );
@@ -323,25 +260,10 @@ export class SimulationEngine {
       const squadEvents = this.squadManager.step(tickMs);
       for (let i = 0; i < squadEvents.length; i++) this.events.push(squadEvents[i]);
       this.pushEvents(this.artillery.stepCombat(false));
-      this.stepDoubloons();
     }
     this.flushBlockEvents();
     this.syncRoads();
     this.notifyTownHallDestroyed();
-  }
-
-  /** Ticks the doubloon fuses and cooldowns; a fired plate opens its linked sluice into a wave. */
-  private stepDoubloons(): void {
-    const trapEvents = this.doubloons.step();
-    for (let i = 0; i < trapEvents.length; i++) {
-      const event = trapEvents[i];
-      this.events.push(event);
-      if (event.type !== "DOUBLOON_FIRED" || !event.opened) continue;
-      const idx = this.grid.getIndex(event.sluiceX, event.sluiceY, event.sluiceZ);
-      this.grid.blockType[idx] = BlockType.SluiceOpen;
-      this.grid.touchTerrain();
-      this.pushEvents(this.waves.onSluiceOpened(event.sluiceX, event.sluiceY, event.sluiceZ));
-    }
   }
 
   /** Credits the wave-clear reward to the warehouse for every cleared wave. */
@@ -363,7 +285,7 @@ export class SimulationEngine {
     }
   }
 
-  private pushEvents(events: readonly (CombatEvent | TrapEvent | GridBlockEvent)[]): void {
+  private pushEvents(events: readonly (CombatEvent | GridBlockEvent)[]): void {
     for (let i = 0; i < events.length; i++) this.events.push(events[i]);
   }
 

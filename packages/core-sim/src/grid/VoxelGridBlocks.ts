@@ -29,11 +29,8 @@ export class VoxelGridBlocks extends VoxelGridBase {
     // Rock is permanent island terrain: it cannot be dug out or replaced.
     if (isSlopeOrCliffBlock(previousType) && type !== previousType) return false;
     if (this.propType[idx] !== 0 && type !== BlockType.Air) return false;
-    if (previousType === BlockType.DrySand && type !== BlockType.DrySand) this.drySandCountValue--;
-    if (previousType !== BlockType.DrySand && type === BlockType.DrySand) this.drySandCountValue++;
     if (previousType !== type) this.terrainChanges++;
     this.blockType[idx] = type;
-    this.erosionProgress[idx] = 0;
 
     if (isSolidBlock(type)) {
       this.waterLevel[idx] = 0;
@@ -62,11 +59,9 @@ export class VoxelGridBlocks extends VoxelGridBase {
         if (above < this.totalCells && this.buildingId[above] !== NO_BUILDING) {
           continue;
         }
-        if (current === BlockType.DrySand) this.drySandCountValue--;
         this.blockType[idx] = BlockType.Air;
         this.terrainChanges++;
         this.blockHp[idx] = 0;
-        this.erosionProgress[idx] = 0;
         collapsedCount++;
       }
     }

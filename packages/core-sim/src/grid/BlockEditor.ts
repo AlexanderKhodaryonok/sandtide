@@ -2,8 +2,7 @@ import { BlockType, isSlopeOrCliffBlock, isSolidBlock } from "./BlockType";
 import { NO_BUILDING, VoxelGrid } from "./VoxelGrid";
 
 export enum BlockDamageCause {
-  Wave = 0,
-  Explosion = 1
+  Explosion = 0
 }
 
 export interface BlockDestroyedEvent {
@@ -50,11 +49,6 @@ export class BlockEditor {
     const destroyed = grid.damageBlock(x, y, z, amount);
     if (destroyed) this.collectChanges(x, z, before, new Set<number>([idx]), cause);
     return destroyed;
-  }
-
-  /** Destroys a block outright (used by the sluice wave for dry sand). */
-  public destroyBlock(x: number, y: number, z: number, cause: BlockDamageCause): boolean {
-    return this.damageBlock(x, y, z, 255, cause);
   }
 
   /**

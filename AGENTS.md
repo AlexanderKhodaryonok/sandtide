@@ -14,23 +14,23 @@ packages/
 Write all `packages/core-sim` code for 1:1 translation to C#:
 - **Forbidden:** `any`, dynamic dictionaries (`{ [k: string]: any }`), `Proxy`, `Reflect`, `window`, `document`, `THREE`, `setTimeout`, `setInterval`, `Date.now()`, `Math.random()`.
 - **Required:** Strict `class`/`interface`, numeric `enum`, `TypedArrays` (`Uint8Array`, `Int16Array`, `Float32Array`), `Map<number, T>`, `Set<number>`.
-- **Determinism:** `SeededRandom` only. State advances only through `SimulationEngine`: `step()` runs exactly one economy tick (10 Hz) including its two combat ticks (20 Hz); `update(deltaMs)` accumulates real time and drives the same ticks at the rates from `grid.json` (water every `200ms`).
+- **Determinism:** `SeededRandom` only. State advances only through `SimulationEngine`: `step()` runs exactly one economy tick (10 Hz) including its two combat ticks (20 Hz); `update(deltaMs)` accumulates real time and drives the same ticks at the rates from `grid.json`.
 - **Voxel Grid:** Flat 1D TypedArrays (`index = x + z * width + y * width * depth`). Dimensions come from `shared-data/grid.json` (currently `608 × 608 × 20`).
-- **I/O:** typed commands in through `executeCommand(SimCommand)` (`PLACE_BLOCK`, `BUILD_ROAD`, `REMOVE_ROAD`, `BUILD`, `TOGGLE_SLUICES`, `MOVE_TEST_UNIT`, `RECRUIT_SQUAD`, `HIRE_CARRIER`, `SET_TRADE_OFFER`, `MOVE_SQUAD`, `LINK_DOUBLOON`; `START_ASSAULT` is legacy and to be removed with raid waves); state readable from the engine's systems, typed events out through `drainEvents()` (`SimEvent`: `BlockCollapsedEvent`, `SluiceWaveStartedEvent`/`SluiceWaveFrontEvent`, `DeliveryEvent`, combat and trap events).
+- **I/O:** typed commands in through `executeCommand(SimCommand)` (`PLACE_BLOCK`, `BUILD_ROAD`, `REMOVE_ROAD`, `BUILD`, `MOVE_TEST_UNIT`, `RECRUIT_SQUAD`, `HIRE_CARRIER`, `SET_TRADE_OFFER`, `MOVE_SQUAD`; `START_ASSAULT` is legacy and to be removed with raid waves); state readable from the engine's systems, typed events out through `drainEvents()` (`SimEvent`: `BlockCollapsedEvent`, `DeliveryEvent`, combat events).
 - **Data-Driven:** no magic numbers in logic; all stats, costs, recipes, buffer sizes, timings and `nutrition` load from `packages/shared-data/*.json`.
-- **Modularity:** files under 250 lines inside `grid/`, `water/`, `economy/`, `combat/`.
+- **Modularity:** files under 250 lines inside `grid/`, `economy/`, `combat/`.
 
 ## 3. Domain Mechanics
 - **Biomes (coast → interior):**
-  1. **Beach Shore (`Y=0..1`, `DrySand`/`WetSand`):** landing, piers, fishing; salt works and sand quarrying are planned. Dry sand erodes in `2s` on water contact.
-  2. **Tropical Grove (`Y=1..2`, `GrassSoil`):** forest (`ForestTree`), farms; crab farms are planned. Resists normal water flow.
+  1. **Beach Shore (`Y=0..1`, `DrySand`/`WetSand`):** landing, piers, fishing; salt works and sand quarrying are planned. Wet sand stays static at the shore; dry sand does not erode.
+  2. **Tropical Grove (`Y=1..2`, `GrassSoil`):** forest (`ForestTree`), farms; crab farms are planned.
   3. **Rocky Massifs (interior):** three massifs; flat walkable `SlopeRock` foothill around indestructible `CliffRock` cores, carved mine yards and deposits (details: `documents/ISLAND_BIOMES.md`); citadel planned.
 - **Props Layer:** `propType: Uint8Array` (`0=None`, `1=PalmTree`, `2=ForestTree`, `3=Boulder`, `4=OreVein`, `5=SugarCaneCrop`, `6=GraniteDeposit`, `7=WheatCrop`) and `propGrowth: Uint8Array` (`0..100`). Trees and boulders block `A*` until harvested; crops are walkable but block buildings and roads; ore veins and granite deposits are non-blocking markers.
 - **Living field farms (`CaneFarm`, `WheatFarm`):** a `2×2` farm claims circular fields around it (`fieldCount`/`fieldRadius` from `economy.json`), reserving their cells in flat `fieldMask: Uint8Array` (walkable, closed to buildings, roads and block edits). The shared `FarmWorker` lives `Inside`, emerges to harvest mature beds (`propGrowth >= 100`, bed resets to `minGrowth`) into the configured output, plants free cells of its own fields when no bed is mature, and returns `Inside` when idle. Harvest/plant timings and crop growth come from `economy.json` / `terrain.json`. Demolition clears fields, crops and mask; placement rejects with `NotEnoughFieldSpace`.
 - **Workshops & heavy industry:** `Windmill`, `Bakery`, `PigFarm`, `Smokehouse`, `Distillery`, `Smeltery`, `PowderMill`, `Mint` use the generic `Workshop`. `CoalMine` on `SlopeRock` (endless rock); `IronMine` on `SlopeRock` next to a finite `OreVein` (`depositDamage` per cycle). Mines and quarry consume `Food`; where `boostInput` is set, `Rum` speeds the cycle. All recipes, costs, sizes, buffers and boosts (including `FalconetTurret` and `Shieldbearers`) live in `economy.json`.
 - **Trading Pier (`TradingPier`):** `3×3` over open sea (`waterFootprint: true`). Straight plank boardwalk (max `boardwalkMaxLength`) from the rotated access side to the first `Beach` cell: 1–4 water cells ending in a landing cell cleared of trees; roads/carriers connect at the shore end via `boardwalkAccessLayout` (`getDoorPoint/getLanternPoint`). Offers come from `economy.json → tradingPier.offers` via `TradingPierConfig`; carriers deliver the input and haul the output. Offers switch via `SET_TRADE_OFFER` only while idle, moving unspent input to the output buffer if it fits. `Building.acceptsInput/providesOutput` let dynamic buildings override static `BuildingDef` recipes.
 - **Gravity:** solid blocks at `Y > 0` require a solid block at `Y - 1`; unsupported columns collapse immediately.
-- **Hydraulics:** cell water `0..4`, ticks every `200ms`. Sluices opened at `Y >= 2` spawn a Wave (erodes dry sand, knocks squads back 2 tiles, deals fall/drowning damage).
+- **Static sea:** `IslandGenerator` marks sea columns in `seaMask` and fills `waterLevel` once at `Y=0`; water is not simulated (no flow, erosion, level changes or internal reservoirs). The static sea still counts for fishing, Trading Pier placement/boardwalk, shore rendering and no-build rules.
 - **Logistics:** `LogisticsManager` polls buildings every economy tick and builds requests in three phases (producer → consumer, hub → consumer, producer → hub). Free carriers route over `RoadGraph` (Dijkstra) to move crates; walkers, squads and enemies use the 4-directional `Pathfinder` A* (one level up/down). Turrets hold up to `inputBufferMax` ammo (currently `5`) and need physical carrier resupply in combat.
 - **Combat:** waves start only via `START_ASSAULT` (no raid timer), `20%` slow-mo in `VoxelScene` while aiming squad orders or holding Space, `1×1` grid-snapped squads with facing direction. **Legacy code note:** waves, wave rewards and `START_ASSAULT` remain and are to be removed. Target design «Smell of Gold» — `documents/BALANCE.md` §5.
 - **Territory (planned):** settlement claim from TownHall and watch posts; construction restrictions, perimeter breaches and idle buildings — `documents/BALANCE.md` §6.
@@ -43,10 +43,14 @@ Write all `packages/core-sim` code for 1:1 translation to C#:
 - **UI:** React + Zustand (inline styles; Tailwind is not wired) for 2D HUD only. Throttle state sync to `250ms` (4 Hz).
 
 ## 5. Testing Policy (Minimal & High-Value Only)
-- Tests ONLY for critical `core-sim` algorithms: A* pathfinding, road-graph routing, gravity collapse, water erosion/waves, production/logistics math, placement rules (terrain, deposits, rotation, boardwalk) and the economy rules of buildings without a timed recipe (tavern hiring, trading offers). Max 3–5 focused assertions per test case (`it`); scenario preconditions fail fast through `tests/testSetup.ts` (`ensure`, `lay`) instead of asserting.
+- Tests ONLY for critical `core-sim` algorithms: A* pathfinding, road-graph routing, gravity collapse, production/logistics math, placement rules (terrain, deposits, rotation, boardwalk) and the economy rules of buildings without a timed recipe (tavern hiring, trading offers). Max 3–5 focused assertions per test case (`it`); scenario preconditions fail fast through `tests/testSetup.ts` (`ensure`, `lay`) instead of asserting.
 - FORBIDDEN: tests for `client-web` (Three.js, React UI, Zustand), trivial getters/setters, repetitive edge cases.
 
 ## 6. DRY & Code Reuse Policy
 - Never duplicate existing functions, math helpers, noise generators or grid formulas; write new logic only when nothing suitable exists.
 - Before adding a helper, search existing files; extract reusable helpers to `packages/core-sim/src/utils/` (pure logic) or `packages/client-web/src/utils/` (rendering/DOM) and import them everywhere.
 - `core-sim/src/utils/` stays 100% pure, C#-portable TypeScript with zero `client-web` or browser imports.
+
+## 7. Documentation Rules
+- Documentation describes the current state only. When behavior is removed or changed, update or delete the affected text directly.
+- Never add history-preservation notes to documentation (for example "removed in this version", "previously...", "kept as historical specification", or old behavior archived in place). Only current behavior and explicitly marked planned work belong in docs.

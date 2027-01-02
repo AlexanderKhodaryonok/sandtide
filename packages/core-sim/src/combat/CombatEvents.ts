@@ -1,13 +1,10 @@
 import { EnemySquadType } from "./EnemySquadTypes";
-import { SiegeOutcome, SiegePhase, SquadSide } from "./SiegeTypes";
+import { SiegeOutcome, SiegePhase } from "./SiegeTypes";
 
 export enum DamageCause {
   Melee = 0,
   Musket = 1,
   Cannon = 2,
-  Wave = 3,
-  Fall = 4,
-  DeepSea = 5,
   Bomb = 6
 }
 
@@ -118,42 +115,6 @@ export interface BombExplodedEvent {
   readonly hitTownHall: boolean;
 }
 
-export interface SquadKnockedBackEvent {
-  readonly type: "SQUAD_KNOCKED_BACK";
-  readonly side: SquadSide;
-  readonly squadId: number;
-  readonly fromX: number;
-  readonly fromY: number;
-  readonly fromZ: number;
-  readonly toX: number;
-  readonly toY: number;
-  readonly toZ: number;
-  readonly fallHeight: number;
-  readonly waveDamagePerUnit: number;
-  readonly fallDamagePerUnit: number;
-  readonly killed: boolean;
-}
-
-export interface SluiceWaveStartedEvent {
-  readonly type: "SLUICE_WAVE_STARTED";
-  readonly waveId: number;
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-  readonly dx: number;
-  readonly dz: number;
-}
-
-export interface SluiceWaveFrontEvent {
-  readonly type: "SLUICE_WAVE_FRONT";
-  readonly waveId: number;
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-  readonly dx: number;
-  readonly dz: number;
-}
-
 export type CombatEvent =
   | PhaseChangedEvent
   | WaveStartedEvent
@@ -167,7 +128,4 @@ export type CombatEvent =
   | TownHallDestroyedEvent
   | FalconetFiredEvent
   | CannonImpactEvent
-  | BombExplodedEvent
-  | SquadKnockedBackEvent
-  | SluiceWaveStartedEvent
-  | SluiceWaveFrontEvent;
+  | BombExplodedEvent;

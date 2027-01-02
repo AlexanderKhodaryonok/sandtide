@@ -8,7 +8,7 @@ export type TreeRemovedCallback = (
 
 /**
  * Detects the cells whose block or prop data changed since the previous
- * sync. core-sim does not emit events for every mutation (water erosion, gravity,
+ * sync. core-sim does not emit events for every mutation (gravity,
  * player placement, prop growth/damage), so the renderer keeps compact byte
  * snapshots and diffs them word-wise whenever the grid version is bumped.
  */

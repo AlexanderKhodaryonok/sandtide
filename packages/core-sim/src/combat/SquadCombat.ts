@@ -1,7 +1,7 @@
 import { BuildingManager } from "../economy/buildings/BuildingManager";
 import { VoxelGrid } from "../grid/VoxelGrid";
 import {
-  CombatEvent, DamageCause, PlayerSquadDestroyedEvent, SquadKnockedBackEvent,
+  CombatEvent, DamageCause, PlayerSquadDestroyedEvent,
   TownHallDamagedEvent, TownHallDestroyedEvent
 } from "./CombatEvents";
 import {
@@ -9,16 +9,14 @@ import {
 } from "./CombatTargets";
 import { EnemyManager } from "./EnemyManager";
 import { EnemySquad } from "./EnemySquad";
-import { resolveKnockback } from "./Knockback";
 import { PlayerSquad } from "./PlayerSquad";
-import { SiegeConfig } from "./SiegeConfig";
 import { Squad } from "./Squad";
 import { SquadFacing, squadFacingFromVector } from "./SquadTypes";
 import { SquadManager } from "./SquadManager";
 import { SquadSide } from "./SiegeTypes";
 
 /**
- * Resolves automatic melee, musket fire, town hall attacks and sluice-wave impacts.
+ * Resolves automatic melee, musket fire and town hall attacks.
  * Damage is charged in whole hit points from continuous DPS; dead squads leave
  * their managers immediately so later attackers in the same tick cannot hit them.
  */
@@ -27,8 +25,7 @@ export class SquadCombat {
     private readonly grid: VoxelGrid,
     private readonly squadManager: SquadManager,
     private readonly enemyManager: EnemyManager,
-    private readonly buildings: BuildingManager,
-    private readonly config: SiegeConfig
+    private readonly buildings: BuildingManager
   ) {}
 
   public playerIsEngaged(player: PlayerSquad): boolean {
@@ -109,92 +106,6 @@ export class SquadCombat {
       events.push(destroyed);
     }
     return events;
-  }
-
-  /**
-   * Applies one wave's impact to every squad in its cell, at most once per squad
-   * per wave. The wave deals per-unit damage, then knocks survivors back.
-   */
-  public applyWaveImpact(
-    x: number, y: number, z: number, dx: number, dz: number,
-    hitPlayers: Set<number>, hitEnemies: Set<number>
-  ): CombatEvent[] {
-    const events: CombatEvent[] = [];
-    const players = this.squadManager.getAll().slice();
-    for (let i = 0; i < players.length; i++) {
-      const player = players[i];
-      if (!player.isAlive || hitPlayers.has(player.id)) continue;
-      if (player.x !== x || player.y !== y || player.z !== z) continue;
-      hitPlayers.add(player.id);
-      this.waveHit(player, SquadSide.Player, dx, dz, events);
-    }
-    const enemies = this.enemyManager.getAll().slice();
-    for (let i = 0; i < enemies.length; i++) {
-      const enemy = enemies[i];
-      if (!enemy.isAlive || hitEnemies.has(enemy.id)) continue;
-      if (enemy.x !== x || enemy.y !== y || enemy.z !== z) continue;
-      hitEnemies.add(enemy.id);
-      this.waveHit(enemy, SquadSide.Enemy, dx, dz, events);
-    }
-    return events;
-  }
-
-  private waveHit(squad: Squad, side: SquadSide, dx: number, dz: number, events: CombatEvent[]): void {
-    const fromX = squad.x;
-    const fromY = squad.y;
-    const fromZ = squad.z;
-    const waveDamage = this.config.sluiceWave.damagePerUnit;
-    squad.takeDamageToAll(waveDamage);
-    if (!squad.isAlive) {
-      this.removeDead(squad, side, DamageCause.Wave, events);
-      return;
-    }
-
-    const result = resolveKnockback(
-      this.grid, squad, dx, dz, this.config.sluiceWave.knockbackCells, (cx, cy, cz, moving) => {
-        const players = this.squadManager.getAll();
-        for (let i = 0; i < players.length; i++) {
-          const other = players[i];
-          if (other === moving || !other.isAlive) continue;
-          if (other.x === cx && other.y === cy && other.z === cz) return true;
-        }
-        const enemies = this.enemyManager.getAll();
-        for (let i = 0; i < enemies.length; i++) {
-          const other = enemies[i];
-          if (other === moving || !other.isAlive) continue;
-          if (other.x === cx && other.y === cy && other.z === cz) return true;
-        }
-        return false;
-      }
-    );
-    squad.displaceTo(result.x, result.y, result.z);
-
-    let fallDamagePerUnit = 0;
-    const maxDrop = this.grid.height;
-    if (result.deepSea || result.fallHeight > this.config.fall.damageDrop) {
-      squad.killAll();
-    } else if (result.fallHeight === this.config.fall.damageDrop) {
-      fallDamagePerUnit = this.config.fall.damagePerUnit;
-      squad.takeDamageToAll(fallDamagePerUnit);
-    }
-
-    const killed = !squad.isAlive;
-    const knocked: SquadKnockedBackEvent = {
-      type: "SQUAD_KNOCKED_BACK",
-      side,
-      squadId: squad.id,
-      fromX, fromY, fromZ,
-      toX: result.x, toY: result.y, toZ: result.z,
-      fallHeight: result.deepSea ? maxDrop : result.fallHeight,
-      waveDamagePerUnit: waveDamage,
-      fallDamagePerUnit,
-      killed
-    };
-    events.push(knocked);
-    if (killed) {
-      const cause = result.deepSea ? DamageCause.DeepSea : DamageCause.Fall;
-      this.removeDead(squad, side, cause, events);
-    }
   }
 
   private damageEnemy(enemy: EnemySquad, amount: number, cause: DamageCause, events: CombatEvent[]): void {

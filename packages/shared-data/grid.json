@@ -4,7 +4,6 @@
   "height": 20,
   "economyTickMs": 100,
   "combatTickMs": 50,
-  "waterTickMs": 200,
   "maxWaterLevel": 4,
   "island": { "radiusX": 232.8, "radiusZ": 222.7 }
 }

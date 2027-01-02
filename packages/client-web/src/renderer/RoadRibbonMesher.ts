@@ -37,7 +37,7 @@ function surfaceColor(grid: RoadGridSource, wx: number, wz: number): THREE.Color
   let top = 0;
   for (let y = grid.height - 1; y > 0; y--) {
     const b = grid.blockType[grid.getIndex(cx, y, cz)] as BlockType;
-    if (b !== BlockType.Air && b !== BlockType.SluiceOpen && b !== BlockType.SluiceClosed) {
+    if (b !== BlockType.Air) {
       top = b;
       break;
     }

@@ -19,7 +19,7 @@
 | **Ядро симуляции (`core-sim`)** | Чистый TypeScript без DOM/Web/Three/React | Тесты запускаются через `Vitest` (`npm test`). |
 | **Поиск пути** | Собственный A* поверх `VoxelGrid` | Сетка и её размеры берутся из `packages/shared-data/grid.json`; сейчас это `608 × 608 × 20`. |
 | **Симуляция и рендер** | Один поток браузера | `SimulationEngine` создаётся в `client-web/src/App.tsx`, `VoxelScene` читает его состояние напрямую. Вынос симуляции в `Web Worker` пока не реализован и остаётся плановой оптимизацией. |
-| **3D-рендеринг** | Чистый `Three.js` (без `@react-three/fiber`) + `InstancedMesh` | Террейн, вода, пропсы, здания, юниты и эффекты — процедурные модели и батчи. |
+| **3D-рендеринг** | Чистый `Three.js` (без `@react-three/fiber`) + `InstancedMesh` | Террейн, статическое море, пропсы, здания, юниты и эффекты — процедурные модели и батчи. |
 | **HUD** | `React 19` + `Zustand` + inline-стили | HUD синхронизируется с симуляцией раз в `250 мс` (`HUD_SYNC_MS`). Tailwind в текущем прототипе не подключён. |
 
 ---
@@ -33,7 +33,6 @@ packages/
 ├── core-sim/      # Детерминированная симуляция без браузерных API
 │   ├── src/grid/    # VoxelGrid, Pathfinder, RoadGraph, PropType, PropGrowthSystem,
 │   │                # MountainGenerator/MountainField/MountainBays/MountainAccess/MountainLayout
-│   ├── src/water/   # WaterSystem, WaveSystem
 │   ├── src/economy/ # BuildingManager, Workshop, FieldFarm/FarmField, CaneFarm, WheatFarm, логистика
 │   ├── src/combat/  # Отряды, враги, артиллерия (legacy-волны до перехода на «Запах золота»)
 │   ├── src/math/    # SeededRandom
@@ -78,8 +77,8 @@ index = x + z * width + y * width * depth;
 
 Основные массивы `VoxelGrid`:
 
-- `blockType: Uint8Array` — `0=Air`, `1=DrySand`, `2=WetSand`, `3=DriftwoodPlank`, `4=SluiceClosed`, `5=SlopeRock`, `6=GrassSoil`, `7=CliffRock`, `8=SluiceOpen`, `9=Doubloon`.
-- `blockHp: Uint8Array`, `waterLevel: Uint8Array` (`0..4`), `erosionProgress: Uint8Array`.
+- `blockType: Uint8Array` — `0=Air`, `1=DrySand`, `2=WetSand`, `3=DriftwoodPlank`, `5=SlopeRock`, `6=GrassSoil`, `7=CliffRock`.
+- `blockHp: Uint8Array`, `waterLevel: Uint8Array` (`0..4`; статическое море на `Y=0`, заполняется один раз в `IslandGenerator` и не симулируется).
 - `seaMask: Uint8Array` по колонкам `x/z`.
 - `buildingId: Int16Array` (`-1` — здания нет).
 - `propType: Uint8Array`, `propHp: Uint8Array`, `propGrowth: Uint8Array` (`0=None`, `1=PalmTree`, `2=ForestTree`, `3=Boulder`, `4=OreVein`, `5=SugarCaneCrop`, `6=GraniteDeposit`, `7=WheatCrop`).
@@ -89,7 +88,7 @@ index = x + z * width + y * width * depth;
 
 Симуляция не зависит от FPS экрана:
 
-- `SimulationEngine.update(deltaMs)` накапливает реальное время и вызывает боевые тики каждые `50 мс` (`combatTickMs`), а экономические/водные — каждые `100 мс` (`economyTickMs`); вода внутри экономического шага обновляется каждые `200 мс` (`waterTickMs`).
+- `SimulationEngine.update(deltaMs)` накапливает реальное время и вызывает боевые тики каждые `50 мс` (`combatTickMs`), а экономические — каждые `100 мс` (`economyTickMs`).
 - `SimulationEngine.step()` продвигает ровно один экономический тик (`100 мс`), включая два боевых тика по `50 мс`.
 - Рендер интерполирует положение между тиками через `tickProgress` / `combatTickProgress`.
 
@@ -97,8 +96,8 @@ index = x + z * width + y * width * depth;
 
 `core-sim` не знает, как рисуются объекты. Внешний мир работает через типизированные команды и события:
 
-- **Команды:** `SimCommand` в `SimulationEngine.ts` (`PLACE_BLOCK`, `BUILD_ROAD`, `REMOVE_ROAD`, `BUILD`, `TOGGLE_SLUICES`, `START_ASSAULT` — legacy-команда волн, запланирована к удалению, `MOVE_TEST_UNIT`, `RECRUIT_SQUAD`, `HIRE_CARRIER`, `SET_TRADE_OFFER`, `MOVE_SQUAD`, `LINK_DOUBLOON`).
-- **События:** `SimEvent` (`BUILDING_PLACED`, `BUILD_REJECTED`, `DeliveryEvent`, боевые/ловушечные события и события изменения блоков), забираются через `drainEvents()`.
+- **Команды:** `SimCommand` в `SimulationEngine.ts` (`PLACE_BLOCK`, `BUILD_ROAD`, `REMOVE_ROAD`, `BUILD`, `START_ASSAULT` — legacy-команда волн, запланирована к удалению, `MOVE_TEST_UNIT`, `RECRUIT_SQUAD`, `HIRE_CARRIER`, `SET_TRADE_OFFER`, `MOVE_SQUAD`).
+- **События:** `SimEvent` (`BUILDING_PLACED`, `BUILD_REJECTED`, `DeliveryEvent`, боевые события и события изменения блоков), забираются через `drainEvents()`.
 - **Состояние:** `VoxelGrid`, `BuildingManager`, `LogisticsManager`, `SquadManager` и другие системы доступны рендереру для чтения; `VoxelScene` синхронизирует изменения по версиям сетки и списку зданий.
 
 ### Правило 5: баланс и конфиги только в JSON
@@ -124,6 +123,6 @@ index = x + z * width + y * width * depth;
 ## 5. План миграции на Unity
 
 1. **Перенос данных:** копирование `shared-data/*.json` в Unity и генерация C# DTO-классов.
-2. **Конвертация ядра:** перенос `math/`, `grid/`, `water/`, `economy/`, `combat/`, `units/` в `Assets/Scripts/CoreSim/`; плоские массивы и фиксированный шаг упрощают построчный перенос.
+2. **Конвертация ядра:** перенос `math/`, `grid/`, `economy/`, `combat/`, `units/` в `Assets/Scripts/CoreSim/`; плоские массивы и фиксированный шаг упрощают построчный перенос.
 3. **3D-сцена:** префабы вокселей, зданий, фермеров, полей и крабов; URP для стилизованного освещения и воды; подписка `MonoBehaviour`-контроллеров на события `SimulationEngine`.
 4. **UI и интеграция:** HUD на Unity UI / UI Toolkit, подключение `Steamworks.NET`.

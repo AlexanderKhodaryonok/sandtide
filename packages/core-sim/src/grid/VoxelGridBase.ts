@@ -18,8 +18,8 @@ export class VoxelGridBase {
 
   public readonly blockType: Uint8Array;
   public readonly blockHp: Uint8Array;
+  /** Static sea water depth; generated once and never simulated. */
   public readonly waterLevel: Uint8Array;
-  public readonly erosionProgress: Uint8Array;
   public readonly seaMask: Uint8Array;
   /** Id of the building that occupies the cell (the cell a unit would stand in), NO_BUILDING elsewhere. */
   public readonly buildingId: Int16Array;
@@ -33,19 +33,14 @@ export class VoxelGridBase {
   public readonly fieldMask: Uint8Array;
   /** Bumped whenever any cell's block type changes, for renderers that rebuild cached meshes. */
   protected terrainChanges: number = 0;
-  /** Bumped whenever blocks, props, buildings or water may have changed road obstacles. */
+  /** Bumped whenever blocks, props or buildings may have changed road obstacles. */
   protected obstacleChanges: number = 0;
-  protected drySandCountValue: number = 0;
-
-  public get drySandCount(): number {
-    return this.drySandCountValue;
-  }
 
   public get obstacleVersion(): number {
     return this.obstacleChanges;
   }
 
-  /** Lets systems that edit walkability or water directly notify road validation. */
+  /** Lets systems that edit walkability directly notify road validation. */
   public touchObstacles(): void {
     this.obstacleChanges++;
   }
@@ -54,7 +49,7 @@ export class VoxelGridBase {
     return this.terrainChanges;
   }
 
-  /** Lets systems that edit blockType directly (e.g. sluice toggles) notify renderers. */
+  /** Lets systems that edit blockType directly notify renderers. */
   public touchTerrain(): void {
     this.terrainChanges++;
   }
@@ -64,7 +59,6 @@ export class VoxelGridBase {
     this.blockType = new Uint8Array(this.totalCells);
     this.blockHp = new Uint8Array(this.totalCells);
     this.waterLevel = new Uint8Array(this.totalCells);
-    this.erosionProgress = new Uint8Array(this.totalCells);
     this.seaMask = new Uint8Array(this.width * this.depth);
     this.buildingId = new Int16Array(this.totalCells).fill(NO_BUILDING);
     this.propType = new Uint8Array(this.totalCells);
@@ -97,11 +91,8 @@ export class VoxelGridBase {
     const idx = this.getIndex(x, y, z);
     const previous = this.blockType[idx] as BlockType;
     if (previous === type) return;
-    if (previous === BlockType.DrySand) this.drySandCountValue--;
-    if (type === BlockType.DrySand) this.drySandCountValue++;
     this.blockType[idx] = type;
     this.blockHp[idx] = this.maxHpOf(type);
-    this.erosionProgress[idx] = 0;
     if (isSolidBlock(type)) this.waterLevel[idx] = 0;
   }
 

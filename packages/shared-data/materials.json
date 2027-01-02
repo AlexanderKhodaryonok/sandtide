@@ -1,12 +1,9 @@
 {
-  "0": { "name": "Air", "solid": false, "maxHp": 0, "erodible": false },
-  "1": { "name": "DrySand", "solid": true, "maxHp": 30, "erodible": true, "erosionTicks": 10 },
-  "2": { "name": "WetSand", "solid": true, "maxHp": 100, "erodible": false },
-  "3": { "name": "DriftwoodPlank", "solid": true, "maxHp": 60, "erodible": false },
-  "4": { "name": "SluiceClosed", "solid": true, "maxHp": 80, "erodible": false },
-  "5": { "name": "SlopeRock", "solid": true, "maxHp": 255, "erodible": false, "indestructible": true },
-  "6": { "name": "GrassSoil", "solid": true, "maxHp": 120, "erodible": false },
-  "7": { "name": "CliffRock", "solid": true, "maxHp": 255, "erodible": false, "indestructible": true },
-  "8": { "name": "SluiceOpen", "solid": false, "maxHp": 80, "erodible": false },
-  "9": { "name": "Doubloon", "solid": false, "maxHp": 1, "erodible": false }
+  "0": { "name": "Air", "solid": false, "maxHp": 0 },
+  "1": { "name": "DrySand", "solid": true, "maxHp": 30 },
+  "2": { "name": "WetSand", "solid": true, "maxHp": 100 },
+  "3": { "name": "DriftwoodPlank", "solid": true, "maxHp": 60 },
+  "5": { "name": "SlopeRock", "solid": true, "maxHp": 255, "indestructible": true },
+  "6": { "name": "GrassSoil", "solid": true, "maxHp": 120 },
+  "7": { "name": "CliffRock", "solid": true, "maxHp": 255, "indestructible": true }
 }

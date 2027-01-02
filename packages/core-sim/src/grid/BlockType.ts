@@ -3,12 +3,9 @@ export enum BlockType {
   DrySand = 1,
   WetSand = 2,
   DriftwoodPlank = 3,
-  SluiceClosed = 4,
   SlopeRock = 5,
   GrassSoil = 6,
-  CliffRock = 7,
-  SluiceOpen = 8,
-  Doubloon = 9
+  CliffRock = 7
 }
 
 export function isSlopeOrCliffBlock(type: BlockType): boolean {
@@ -20,7 +17,6 @@ export function isSolidBlock(type: BlockType): boolean {
     type === BlockType.DrySand ||
     type === BlockType.WetSand ||
     type === BlockType.DriftwoodPlank ||
-    type === BlockType.SluiceClosed ||
     type === BlockType.SlopeRock ||
     type === BlockType.GrassSoil ||
     type === BlockType.CliffRock

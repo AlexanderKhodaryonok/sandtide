@@ -88,9 +88,6 @@ interface GameState {
   tradingPiers: TradingPierHud[];
   /** Siege phase, wave, town hall and enemy status. */
   siege: SiegeHud;
-  sluiceTriggerCounter: number;
-  /** Trigger-link mode: click a doubloon, then the sluice it should open. */
-  linkMode: boolean;
   /** Road tool in hand: LMB drags a vector road, RMB removes the nearest public edge. */
   roadTool: boolean;
   setSelectedBlock: (b: BlockType) => void;
@@ -105,8 +102,6 @@ interface GameState {
   ) => void;
   syncTradingPiers: (piers: TradingPierHud[]) => void;
   syncSiege: (siege: SiegeHud) => void;
-  triggerSluices: () => void;
-  setLinkMode: (on: boolean) => void;
   /** Back to a fresh island after a restart. */
   resetGame: () => void;
 }
@@ -142,20 +137,17 @@ export const useGameStore = create<GameState>((set) => ({
   buildings: [],
   tradingPiers: [],
   siege: INITIAL_SIEGE,
-  sluiceTriggerCounter: 0,
-  linkMode: false,
   roadTool: false,
   setSelectedBlock: (selectedBlock) =>
     set({
       selectedBlock, selectedBuilding: null, placementRotation: BuildingRotation.None,
-      selectedSquadId: null, linkMode: false, roadTool: false
+      selectedSquadId: null, roadTool: false
     }),
   setSelectedBuilding: (selectedBuilding) =>
     set((s) => ({
       selectedBuilding,
       placementRotation: BuildingRotation.None,
       roadTool: false,
-      linkMode: selectedBuilding !== null ? false : s.linkMode,
       selectedSquadId: selectedBuilding !== null ? null : s.selectedSquadId
     })),
   rotatePlacement: (delta) =>
@@ -167,16 +159,14 @@ export const useGameStore = create<GameState>((set) => ({
       selectedSquadId,
       roadTool: selectedSquadId !== null ? false : s.roadTool,
       selectedBuilding: selectedSquadId !== null ? null : s.selectedBuilding,
-      placementRotation: selectedSquadId !== null ? BuildingRotation.None : s.placementRotation,
-      linkMode: selectedSquadId !== null ? false : s.linkMode
+      placementRotation: selectedSquadId !== null ? BuildingRotation.None : s.placementRotation
     })),
   setRoadTool: (roadTool) =>
     set((s) => ({
       roadTool,
       selectedBuilding: roadTool ? null : s.selectedBuilding,
       placementRotation: roadTool ? BuildingRotation.None : s.placementRotation,
-      selectedSquadId: roadTool ? null : s.selectedSquadId,
-      linkMode: roadTool ? false : s.linkMode
+      selectedSquadId: roadTool ? null : s.selectedSquadId
     })),
   syncSquads: (squads) =>
     set((s) => ({
@@ -190,15 +180,6 @@ export const useGameStore = create<GameState>((set) => ({
     set({ stock, carriers, hasWarehouse, hasTownHall, hasTavern, tavernHires, buildings }),
   syncTradingPiers: (tradingPiers) => set({ tradingPiers }),
   syncSiege: (siege) => set({ siege }),
-  triggerSluices: () => set((s) => ({ sluiceTriggerCounter: s.sluiceTriggerCounter + 1 })),
-  setLinkMode: (linkMode) =>
-    set((s) => ({
-      linkMode,
-      roadTool: linkMode ? false : s.roadTool,
-      selectedBuilding: linkMode ? null : s.selectedBuilding,
-      placementRotation: linkMode ? BuildingRotation.None : s.placementRotation,
-      selectedSquadId: linkMode ? null : s.selectedSquadId
-    })),
   resetGame: () =>
     set({
       selectedBlock: BlockType.DrySand,
@@ -215,8 +196,6 @@ export const useGameStore = create<GameState>((set) => ({
       buildings: [],
       tradingPiers: [],
       siege: INITIAL_SIEGE,
-      sluiceTriggerCounter: 0,
-      linkMode: false,
       roadTool: false
     })
 }));

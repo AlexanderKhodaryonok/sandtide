@@ -8,14 +8,8 @@ import {
 } from "./ChunkGrid";
 
 const COLORS: Record<number, number> = {
-  [BlockType.DriftwoodPlank]: 0x92400e,
-  [BlockType.SluiceClosed]: 0xdc2626,
-  [BlockType.Doubloon]: 0xfbbf24
+  [BlockType.DriftwoodPlank]: 0x92400e
 };
-
-// A doubloon plate is a low flat tile on the floor of its cell, not a full block.
-const DOUBLOON_PLATE_HEIGHT = 0.18;
-const DOUBLOON_BEVEL = 0.26;
 
 interface TileBucket {
   geo: THREE.BufferGeometry;
@@ -81,7 +75,6 @@ export class DualGridBuilder {
   private readonly materialCache = new Map<string, THREE.MeshStandardMaterial>();
   private readonly pickGeometry = new THREE.BoxGeometry(1, 1, 1);
   private readonly pickMaterial = new THREE.MeshBasicMaterial();
-  private doubloonGeometry: THREE.BufferGeometry | null = null;
   private readonly dummy = new THREE.Object3D();
 
   private targetGroup: THREE.Group | null = null;
@@ -90,17 +83,6 @@ export class DualGridBuilder {
   private chunkCols = 0;
   private chunkRows = 0;
   private chunks: (DualChunk | null)[] = [];
-
-  private getDoubloonGeometry(): THREE.BufferGeometry {
-    if (this.doubloonGeometry === null) {
-      const geo = createRoundedTileGeometry(
-        false, false, false, false, DOUBLOON_PLATE_HEIGHT, DOUBLOON_BEVEL
-      );
-      geo.translate(0, -0.5 + DOUBLOON_PLATE_HEIGHT * 0.5, 0);
-      this.doubloonGeometry = geo;
-    }
-    return this.doubloonGeometry;
-  }
 
   private getGeometry(mask: number): THREE.BufferGeometry {
     let geo = this.geoCache.get(mask);
@@ -183,25 +165,13 @@ export class DualGridBuilder {
         for (let x = x0; x <= x1; x++) {
           const idx = grid.getIndex(x, y, z);
           const type = grid.blockType[idx] as BlockType;
-          if (type === BlockType.Air || type === BlockType.SluiceOpen) continue;
+          if (type === BlockType.Air) continue;
           pickCount++;
           if (
             type === BlockType.DrySand || type === BlockType.WetSand ||
             type === BlockType.GrassSoil ||
             type === BlockType.SlopeRock || type === BlockType.CliffRock
           ) continue;
-
-          if (type === BlockType.Doubloon) {
-            let plate = buckets.get("doubloon");
-            if (!plate) {
-              plate = {
-                geo: this.getDoubloonGeometry(), color: COLORS[type], flat: false, items: []
-              };
-              buckets.set("doubloon", plate);
-            }
-            plate.items.push({ x, y, z });
-            continue;
-          }
 
           const hasN = this.isSameGroup(grid, x, y, z - 1, type);
           const hasE = this.isSameGroup(grid, x + 1, y, z, type);
@@ -260,7 +230,7 @@ export class DualGridBuilder {
         for (let z = z0; z <= z1; z++) {
           for (let x = x0; x <= x1; x++) {
             const type = grid.blockType[grid.getIndex(x, y, z)] as BlockType;
-            if (type === BlockType.Air || type === BlockType.SluiceOpen) continue;
+            if (type === BlockType.Air) continue;
             this.dummy.position.set(x, y, z);
             this.dummy.rotation.set(0, 0, 0);
             this.dummy.scale.set(1, 1, 1);
@@ -303,10 +273,6 @@ export class DualGridBuilder {
     }
     for (const geo of this.geoCache.values()) geo.dispose();
     this.geoCache.clear();
-    if (this.doubloonGeometry !== null) {
-      this.doubloonGeometry.dispose();
-      this.doubloonGeometry = null;
-    }
     for (const mat of this.materialCache.values()) mat.dispose();
     this.materialCache.clear();
     this.pickGeometry.dispose();

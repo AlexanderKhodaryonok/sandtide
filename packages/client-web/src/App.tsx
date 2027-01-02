@@ -4,7 +4,6 @@ import {
   BuildingType,
   RESOURCE_ORDER,
   RESOURCE_TYPES,
-  SIEGE_CONFIG,
   SQUAD_ORDER,
   SiegeOutcome,
   SiegePhase,
@@ -31,16 +30,13 @@ import {
 } from "./utils/economyText";
 import { resourceColorCss } from "./utils/resourceColors";
 
-const DOUBLOON_COST = SIEGE_CONFIG.doubloon.costPlanks;
 const TAVERN_HIRE_TEXT = formatResourceCost(TAVERN_HIRE_COST);
 const TAVERN_QUEUE_MAX = getBuildingDef(BuildingType.Tavern).outputBufferMax;
 
-const TOOLS: { label: string; type: BlockType; note?: string }[] = [
+const TOOLS: { label: string; type: BlockType }[] = [
   { label: "Сухой песок", type: BlockType.DrySand },
   { label: "Влажный песок", type: BlockType.WetSand },
-  { label: "Доски", type: BlockType.DriftwoodPlank },
-  { label: "Шлюз", type: BlockType.SluiceClosed },
-  { label: "Дублон", type: BlockType.Doubloon, note: `${DOUBLOON_COST} досок` }
+  { label: "Доски", type: BlockType.DriftwoodPlank }
 ];
 
 function squadLabel(type: SquadType): string {
@@ -216,9 +212,9 @@ export function App() {
   const [runId, setRunId] = useState(0);
   const {
     selectedBlock, selectedBuilding, selectedSquadId, squads, stock, carriers, hasWarehouse, hasTownHall,
-    hasTavern, tavernHires, buildings, tradingPiers, siege, sluiceTriggerCounter, linkMode, roadTool,
+    hasTavern, tavernHires, buildings, tradingPiers, siege, roadTool,
     setSelectedBlock, setSelectedBuilding, selectSquad, rotatePlacement, setRoadTool, syncSquads,
-    setEconomy, syncTradingPiers, syncSiege, triggerSluices, setLinkMode, resetGame
+    setEconomy, syncTradingPiers, syncSiege, resetGame
   } = useGameStore();
   const [carrierTargetId, setCarrierTargetId] = useState<number | null>(null);
   const [pierTargetId, setPierTargetId] = useState<number | null>(null);
@@ -237,8 +233,6 @@ export function App() {
       () => useGameStore.getState().setSelectedBuilding(null),
       () => useGameStore.getState().selectedSquadId,
       (id) => useGameStore.getState().selectSquad(id),
-      () => useGameStore.getState().linkMode,
-      (on) => useGameStore.getState().setLinkMode(on),
       () => useGameStore.getState().roadTool
     );
 
@@ -333,18 +327,6 @@ export function App() {
     }
   }, [selectedBuilding, hasWarehouse, hasTownHall, setSelectedBuilding]);
 
-  // Linking belongs to the build phase: leave the mode as soon as the assault starts or the siege ends.
-  const canLink = siege.phase === SiegePhase.Build && siege.outcome === SiegeOutcome.Ongoing;
-  useEffect(() => {
-    if (linkMode && !canLink) setLinkMode(false);
-  }, [linkMode, canLink, setLinkMode]);
-
-  useEffect(() => {
-    if (sluiceTriggerCounter > 0) {
-      simRef.current?.executeCommand({ type: "TOGGLE_SLUICES" });
-    }
-  }, [sluiceTriggerCounter]);
-
   const recruit = (squadType: SquadType): void => {
     simRef.current?.executeCommand({ type: "RECRUIT_SQUAD", squadType });
   };
@@ -407,51 +389,20 @@ export function App() {
             <button
               key={t.type}
               onClick={() => setSelectedBlock(t.type)}
-              title={t.type === BlockType.Doubloon
-                ? `Нажимной дублон: ${DOUBLOON_COST} досок. Враг на плите открывает связанный шлюз.`
-                : undefined}
               style={buttonStyle(
-                !commandMode && selectedBuilding === null && !linkMode && !roadTool && selectedBlock === t.type
+                !commandMode && selectedBuilding === null && !roadTool && selectedBlock === t.type
               )}
             >
               <span>{t.label}</span>
-              {t.note !== undefined && (
-                <small style={{ fontWeight: 400, opacity: 0.82 }}>{t.note}</small>
-              )}
             </button>
           ))}
           <button
             onClick={() => setRoadTool(!roadTool)}
             title="Дорога: ЛКМ — протянуть от точки до точки, ПКМ — убрать ближайшее ребро. Дорога сама огибает препятствия и соединяется с фонарями зданий."
-            style={buttonStyle(!commandMode && selectedBuilding === null && !linkMode && roadTool)}
+            style={buttonStyle(!commandMode && selectedBuilding === null && roadTool)}
           >
             <span>Дорога</span>
             <small style={{ fontWeight: 400, opacity: 0.82 }}>огибает препятствия</small>
-          </button>
-          <button
-            onClick={() => setLinkMode(!linkMode)}
-            disabled={!canLink && !linkMode}
-            title="Связка триггера: клик по дублону, затем по шлюзу (ПКМ или Esc — отмена)"
-            style={{
-              padding: "8px 14px", borderRadius: 6, border: "none",
-              cursor: !canLink && !linkMode ? "default" : "pointer",
-              background: linkMode ? "#fbbf24" : "#334155",
-              color: linkMode ? "#0f172a" : "#fff", fontWeight: 700,
-              opacity: !canLink && !linkMode ? 0.45 : 1,
-              marginLeft: 12
-            }}
-          >
-            Связка
-          </button>
-          <button
-            onClick={triggerSluices}
-            title="Открыть или закрыть шлюзы"
-            style={{
-              padding: "8px 14px", borderRadius: 6, border: "none", cursor: "pointer",
-              background: "#ef4444", color: "#fff", fontWeight: 700, marginLeft: 4
-            }}
-          >
-            Шлюзы
           </button>
         </div>
         <div style={compactToolbarStyle}>
@@ -573,16 +524,6 @@ export function App() {
               сторону · ПКМ — отложить
             </div>
           )}
-          {linkMode && (
-            <div style={{
-              padding: "7px 14px", borderRadius: 12, textAlign: "center",
-              background: "rgba(120, 53, 15, 0.94)", border: "1px solid #fbbf24",
-              color: "#fef3c7", fontSize: 12, fontWeight: 700, lineHeight: 1.35,
-              boxShadow: "0 4px 16px rgba(15, 23, 42, 0.3)"
-            }}>
-              Связка: клик по дублону, затем по шлюзу · ПКМ / Esc — отмена
-            </div>
-          )}
           {pierTarget !== null && (
             <div style={pierPanelStyle}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12 }}>
@@ -678,7 +619,6 @@ export function App() {
         <div>ЛКМ — поставить блок / здание | R / Shift+R — повернуть здание | ПКМ (клик) — убрать блок / отложить здание | Shift+ЛКМ или СКМ (клик) — отправить носильщика</div>
         <div>Дорога: ЛКМ — протянуть между точками, ПКМ — убрать ближайший участок. Трасса сама огибает препятствия и соединяется с фонарями зданий.</div>
         <div>Отряд: 1/2 или клик — выбрать | ЛКМ по клетке — идти | зажать ЛКМ и потянуть — разворот | Space — замедление 20% | Esc — снять выбор</div>
-        <div>Дублон ({DOUBLOON_COST} досок) — клик по плите или «Связка», затем клик по шлюзу. Враг на плите открывает шлюз через 0.5 с, перезарядка 15 с.</div>
         <div>Таверна принимает ром и рыбу; в ней нанимают отряды ({TAVERN_HIRE_TEXT} из буфера таверны + железо и доски со склада) и второго носильщика для любого здания.</div>
         <div>Торговый пирс ставится в воду (R — повернуть настил к пляжу); сделка выбирается в его панели.</div>
         <div>Красное кольцо — пути нет или строить нельзя</div>
