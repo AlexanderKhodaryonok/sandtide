@@ -8,6 +8,18 @@
     "coastNoiseScale": 0.018,
     "coastNoiseAmplitude": 0.11
   },
+  "heightmap": {
+    "seaLevel": 0.5,
+    "seabedElevation": 0,
+    "beachElevation": 1,
+    "groveElevation": 2,
+    "slopeElevation": 2,
+    "maxWalkableStep": 1,
+    "maxFlatDelta": 0,
+    "accessMaxSteps": 26,
+    "bayAnchorMinSpacingCells": 8,
+    "bayOffsetClearanceCells": 7
+  },
   "beach": {
     "widthRatio": 0.13,
     "minWidthCells": 6,
@@ -77,16 +89,24 @@
   },
   "props": {
     "PalmTree": {
-      "maxHp": 30
+      "maxHp": 30,
+      "footprintWidth": 1,
+      "footprintDepth": 1
     },
     "ForestTree": {
-      "maxHp": 40
+      "maxHp": 40,
+      "footprintWidth": 1,
+      "footprintDepth": 1
     },
     "Boulder": {
-      "maxHp": 120
+      "maxHp": 120,
+      "footprintWidth": 1,
+      "footprintDepth": 1
     },
     "OreVein": {
-      "maxHp": 80
+      "maxHp": 80,
+      "footprintWidth": 1,
+      "footprintDepth": 1
     },
     "SugarCaneCrop": {
       "maxHp": 10,
@@ -101,7 +121,9 @@
       "growSec": 20
     },
     "GraniteDeposit": {
-      "maxHp": 85
+      "maxHp": 85,
+      "footprintWidth": 1,
+      "footprintDepth": 1
     }
   },
   "mountain": {

@@ -1,18 +1,14 @@
 import terrainConfig from "../../../shared-data/terrain.json";
 import { BlockType } from "./BlockType";
 import { PropType } from "./PropType";
+import { randomDiscPoint } from "../utils/TerrainMath";
 import {
-  FULL_TURN, GenerationContext, GridPoint, clamp, isExcluded
+  GenerationContext, GridPoint, clamp, isExcluded
 } from "./TerrainContext";
 import { VoxelGrid } from "./VoxelGrid";
 
 export function randomIslandPoint(ctx: GenerationContext): GridPoint {
-  const angle = ctx.rng.next() * FULL_TURN;
-  const dist = ctx.radius * Math.sqrt(ctx.rng.next());
-  return {
-    x: Math.round(ctx.centerX + Math.cos(angle) * dist),
-    z: Math.round(ctx.centerZ + Math.sin(angle) * dist)
-  };
+  return randomDiscPoint(ctx.rng, ctx.centerX, ctx.centerZ, ctx.radius);
 }
 
 function hasUsedWithin(ctx: GenerationContext, x: number, z: number, spacingSq: number): boolean {

@@ -9,7 +9,7 @@ import {
 } from "./PropPlacer";
 import { placeGraniteDeposits } from "./GraniteDepositPlacer";
 import { GenerationContext, createGenerationContext } from "./TerrainContext";
-import { valueNoise } from "./TerrainNoise";
+import { valueNoise } from "../utils/TerrainNoise";
 import { VoxelGrid } from "./VoxelGrid";
 
 /**

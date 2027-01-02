@@ -1,6 +1,6 @@
 import gridConfig from "../../../shared-data/grid.json";
 import terrainConfig from "../../../shared-data/terrain.json";
-import { fbm2, valueNoise } from "./TerrainNoise";
+import { fbm2, valueNoise } from "../utils/TerrainNoise";
 import { clamp, GenerationContext } from "./TerrainContext";
 import {
   inMountainReach, MountainKind, MountainMassifLayout

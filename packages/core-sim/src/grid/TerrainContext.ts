@@ -1,13 +1,12 @@
 import terrainConfig from "../../../shared-data/terrain.json";
 import unitsConfig from "../../../shared-data/units.json";
 import { SeededRandom } from "../math/SeededRandom";
+import { computeCoastDistance as computeSeaDistance } from "../utils/CoastDistance";
 import { BlockType } from "./BlockType";
 import { VoxelGrid } from "./VoxelGrid";
 
-export interface GridPoint {
-  readonly x: number;
-  readonly z: number;
-}
+export { DEG_TO_RAD, FULL_TURN, clamp } from "../utils/TerrainMath";
+export type { GridPoint } from "../utils/TerrainMath";
 
 export interface Exclusion {
   readonly x: number;
@@ -33,13 +32,7 @@ export interface GenerationContext {
   readonly exclusions: Exclusion[];
 }
 
-export const DEG_TO_RAD = Math.PI / 180;
-export const FULL_TURN = Math.PI * 2;
 export const GROUND_Y = 1;
-
-export function clamp(value: number, min: number, max: number): number {
-  return value < min ? min : value > max ? max : value;
-}
 
 export function createGenerationContext(
   grid: VoxelGrid, rng: SeededRandom, centerX: number, centerZ: number, radius: number
@@ -89,35 +82,5 @@ export function columnTopBlock(grid: VoxelGrid, x: number, z: number): BlockType
 
 /** Manhattan distance in cells from every flat cell to the nearest sea cell (0 on sea). */
 export function computeCoastDistance(grid: VoxelGrid): Int16Array {
-  const flatSize = grid.width * grid.depth;
-  const dist = new Int16Array(flatSize).fill(-1);
-  const queue = new Int32Array(flatSize);
-  let head = 0;
-  let tail = 0;
-  for (let i = 0; i < flatSize; i++) {
-    if (grid.seaMask[i] === 1) {
-      dist[i] = 0;
-      queue[tail++] = i;
-    }
-  }
-  while (head < tail) {
-    const flat = queue[head++];
-    const x = flat % grid.width;
-    const z = (flat / grid.width) | 0;
-    const next = dist[flat] + 1;
-    if (x > 0) tail = enqueueCoast(dist, queue, tail, flat - 1, next);
-    if (x + 1 < grid.width) tail = enqueueCoast(dist, queue, tail, flat + 1, next);
-    if (z > 0) tail = enqueueCoast(dist, queue, tail, flat - grid.width, next);
-    if (z + 1 < grid.depth) tail = enqueueCoast(dist, queue, tail, flat + grid.width, next);
-  }
-  return dist;
-}
-
-function enqueueCoast(
-  dist: Int16Array, queue: Int32Array, tail: number, flat: number, value: number
-): number {
-  if (flat < 0 || flat >= dist.length || dist[flat] !== -1) return tail;
-  dist[flat] = value;
-  queue[tail] = flat;
-  return tail + 1;
+  return computeSeaDistance(grid.width, grid.depth, grid.seaMask);
 }

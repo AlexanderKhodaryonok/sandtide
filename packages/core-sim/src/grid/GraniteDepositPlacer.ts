@@ -4,7 +4,7 @@ import { PropType } from "./PropType";
 import {
   FULL_TURN, GenerationContext, GridPoint, clamp, isExcluded
 } from "./TerrainContext";
-import { valueNoise } from "./TerrainNoise";
+import { valueNoise } from "../utils/TerrainNoise";
 import { VoxelGrid } from "./VoxelGrid";
 import { findStandableY, groundBlockAt, randomIslandPoint } from "./PropPlacer";
 

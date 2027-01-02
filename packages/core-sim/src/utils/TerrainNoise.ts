@@ -1,4 +1,4 @@
-import { integerHash2 } from "../utils/IntegerHash";
+import { integerHash2 } from "./IntegerHash";
 
 /** Smooth value noise on the integer lattice, result in [0, 1]. */
 export function valueNoise(x: number, z: number, seed: number): number {
